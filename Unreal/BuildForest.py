@@ -129,8 +129,10 @@ def populate(key, mesh, group):
         actor.set_actor_scale3d(scale)
         if key in ("Ground", "Cabin", "Mill"):
             comp.set_collision_profile_name("BlockAll")
-        elif key.startswith("F_") or key == "Sled":
-            comp.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+        elif key.startswith("F_") or key in ("Sled", "SkyDome"):
+            # A StaticMeshActor otherwise reapplies its mesh's profile on reload.
+            comp.set_collision_profile_name("NoCollision")
+            actor.set_actor_enable_collision(False)
         return comp
 
     # Use editor-owned components so instances persist when the level is reopened.

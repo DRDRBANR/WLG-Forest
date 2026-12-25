@@ -120,6 +120,42 @@ def sky():
     return save_material(mat)
 
 
+def prepare_surfaces(ground, dome):
+    editor = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
+    # Interchange can wrap the entire playable world in a single convex hull.
+    # Remove it from the mesh too, in case the component profile is ever reset.
+    if editor.get_convex_collision_count(dome) or editor.get_simple_collision_count(dome):
+        if not editor.remove_collisions(dome) or not LIB.save_loaded_asset(dome, False):
+            raise RuntimeError("Could not remove the sky collider")
+    # This map uses the original height grid for walking. The automatically
+    # simplified fallback mesh put the porch floor ~15 cm above that grid.
+    settings = editor.get_nanite_settings(ground)
+    if settings.get_editor_property("enabled"):
+        settings.set_editor_property("enabled", False)
+        editor.set_nanite_settings(ground, settings)
+        if not LIB.save_loaded_asset(ground, False):
+            raise RuntimeError("Could not save the terrain grid")
+    SH["ground_collision"](ground, True)
+
+
+def add_limits():
+    # Invisible walls end the first-person walk 4 m inside the 384 x 320 m
+    # terrain, at the same limits used by the optional C++ walker.
+    cube = LIB.load_asset("/Engine/BasicShapes/Cube.Cube")
+    if not cube:
+        raise RuntimeError("Map edge needs the engine's unit cube")
+    for label, x, y, sx, sy in (
+        ("West", -18900, 0, 2, 320), ("East", 18900, 0, 2, 320),
+        ("South", 0, -15700, 384, 2), ("North", 0, 15700, 384, 2),
+    ):
+        wall = populate("Edge" + label, cube, [
+            (ue.Vector(x, y, 2000), ue.Rotator(), ue.Vector(sx, sy, 60))])
+        wall.set_visibility(False, True)
+        wall.set_hidden_in_game(True)
+        wall.set_cast_shadow(False)
+        wall.set_collision_profile_name("InvisibleWall")
+
+
 def load():
     groups=defaultdict(list)
     for name in ("placements","details","festive"):
@@ -142,9 +178,9 @@ def load():
     extent=ground.get_bounds().box_extent
     if abs(extent.x-19200)>30 or abs(extent.y-16000)>30:
         raise RuntimeError(f"Terrain in wrong units: {extent}")
-    SH["ground_collision"](ground,True)
     meshes["Ground"]=ground
     dome=asset(DUSK/"Tw_Dome.glb",ue.StaticMesh)
+    prepare_surfaces(ground, dome)
     return groups,meshes,dome,start,yaw
 
 
@@ -243,7 +279,7 @@ def build():
     sky_comp=populate("SkyDome",dome,[(ue.Vector(0,0,0),ue.Rotator(),ue.Vector(1,1,1))])
     sky_comp.set_material(0,mat_sky)
     sky_comp.set_cast_shadow(False)
-    sky_comp.set_collision_enabled(ue.CollisionEnabled.NO_COLLISION)
+    add_limits()
     changed=0
     for key,group in groups.items():
         comp=populate(key,meshes[key],group)
@@ -272,4 +308,5 @@ def build():
     note("SAVED "+LEVEL+" | "+str(sum(map(len,groups.values())))+" placements, "+str(changed)+" warm slots")
 
 
-build()
+if __name__ != "wlg_dusk_shared":
+    build()
