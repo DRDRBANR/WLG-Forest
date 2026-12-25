@@ -1,6 +1,7 @@
 """Build the separate blue-hour level with UE 5.9 Editor Python.
 Run from File > Execute Python Script. Never replaces an existing level.
 """
+import math
 import json
 import runpy
 from pathlib import Path
@@ -89,13 +90,13 @@ def emit(name, rgb):
     return save_material(mat)
 
 
-def snow():
-    albedo = asset(DUSK/"T_Drift.png", ue.Texture2D)
+def snow(albedo=None, name="M_DriftingSnow"):
+    albedo = albedo or asset(DUSK/"T_Drift.png", ue.Texture2D)
     n = asset(DUSK/"T_Sastrugi_N.png", ue.Texture2D)
     n.set_editor_property("compression_settings", ue.TextureCompressionSettings.TC_NORMALMAP)
     n.set_editor_property("srgb",False)
     LIB.save_loaded_asset(n,False)
-    mat = new_material("M_DriftingSnow")
+    mat = new_material(name)
     base = node(mat,ue.MaterialExpressionTextureSample,-510,-180,texture=albedo)
     connect(base,ue.MaterialProperty.MP_BASE_COLOR)
     uv = node(mat,ue.MaterialExpressionTextureCoordinate,-890,140,u_tiling=44.,v_tiling=37.)
@@ -103,18 +104,18 @@ def snow():
               sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     link(uv,"",ns,"UVs")
     connect(ns,ue.MaterialProperty.MP_NORMAL)
-    rough = node(mat,ue.MaterialExpressionConstant,-320,35,r=.84)
+    rough = node(mat,ue.MaterialExpressionConstant,-320,35,r=.91)
     connect(rough,ue.MaterialProperty.MP_ROUGHNESS)
     return save_material(mat)
 
 
-def sky():
-    tex = asset(DUSK/"T_BlueHour.png", ue.Texture2D)
-    mat = new_material("M_BlueHour", True)
+def sky(tex=None, name="M_BlueHour", brightness=None):
+    tex = tex or asset(DUSK/"T_BlueHour.png", ue.Texture2D)
+    mat = new_material(name, True)
     mat.set_editor_property("two_sided",True)
     mat.set_editor_property("is_sky",True)
     t = node(mat,ue.MaterialExpressionTextureSample,-650,-20,texture=tex)
-    gain = node(mat,ue.MaterialExpressionMultiply,-320,-20,const_b=float(PROFILE["sky_gain"]))
+    gain = node(mat,ue.MaterialExpressionMultiply,-320,-20,const_b=float(PROFILE["sky_gain"] if brightness is None else brightness))
     link(t,"",gain,"A")
     connect(gain,ue.MaterialProperty.MP_EMISSIVE_COLOR)
     return save_material(mat)
@@ -192,15 +193,17 @@ def point(name,p,power,radius,clr):
     light.set_intensity(float(power))
     light.set_light_color(C(*clr,1))
     light.set_cast_shadows(False)
+    # Tiny bright reflected light discs alias and pop on distant snow and glass.
+    light.set_specular_scale(0.0)
     light.set_attenuation_radius(float(radius))
-    light.set_editor_property("source_radius",13.)
+    light.set_editor_property("source_radius",19.)
     light.set_editor_property("soft_source_radius",24.)
-    light.set_editor_property("max_draw_distance",7300.)
-    light.set_editor_property("max_distance_fade_range",1750.)
+    light.set_editor_property("max_draw_distance",9200.)
+    light.set_editor_property("max_distance_fade_range",4200.)
     light.set_volumetric_scattering_intensity(.16)
 
 
-def setup_post():
+def setup_post(profile):
     volume=spawn(ue.PostProcessVolume,"DuskExposure")
     volume.set_editor_property("unbound",True)
     volume.set_editor_property("priority",10.)
@@ -208,12 +211,12 @@ def setup_post():
     for prop, val in {
         "auto_exposure_method":ue.AutoExposureMethod.AEM_MANUAL,
         "auto_exposure_apply_physical_camera_exposure":False,
-        "auto_exposure_bias":float(PROFILE["exposure_ev"]),
-        "bloom_intensity":.14, "bloom_threshold":.82,
+        "auto_exposure_bias":float(profile["exposure_ev"]),
+        "bloom_intensity":.095, "bloom_threshold":.9,
         "vignette_intensity":.21, "motion_blur_amount":0.,
         "ambient_occlusion_intensity":.77,
         "ambient_occlusion_radius":62.,
-        "lens_flare_intensity":0.
+        "screen_space_reflection_intensity":0., "lens_flare_intensity":0.
     }.items():
         ps.set_editor_property("override_"+prop,True)
         ps.set_editor_property(prop,val)
@@ -221,20 +224,25 @@ def setup_post():
     note("fixed exposure " + str(ps.get_editor_property("auto_exposure_bias")))
 
 
-def lights(groups):
-    setup_post()
+def lights(groups, layout=None):
+    profile=layout["lights"] if layout else PROFILE
+    setup_post(profile)
     sun=spawn(ue.DirectionalLight,"BlueMoon",ue.Vector(0,0,3600),ue.Rotator(pitch=-19.2,yaw=-164.5))
     d=sun.get_component_by_class(ue.DirectionalLightComponent)
     d.set_mobility(ue.ComponentMobility.MOVABLE)
     d.set_light_color(C(.49,.666,1,1))
-    d.set_intensity(float(PROFILE["moon_lux"]))
+    d.set_intensity(float(profile["moon_lux"]))
+    d.set_specular_scale(.32)
+    d.set_editor_property("cascade_transition_fraction",.26)
+    d.set_editor_property("shadow_distance_fadeout_fraction",.30)
+    d.set_editor_property("cascade_distribution_exponent",2.4)
     d.set_editor_property("atmosphere_sun_light",False)
     d.set_editor_property("light_source_angle",2.3)
-    d.set_editor_property("dynamic_shadow_distance_movable_light",10200.)
+    d.set_editor_property("dynamic_shadow_distance_movable_light",8500.)
     d.set_editor_property("dynamic_shadow_cascades",4)
     fog=spawn(ue.ExponentialHeightFog,"BlueHaze",ue.Vector(0,0,360))
     fc=fog.get_component_by_class(ue.ExponentialHeightFogComponent)
-    fc.set_fog_density(.057)
+    fc.set_fog_density(.069)
     fc.set_fog_height_falloff(.122)
     fc.set_start_distance(560.)
     fc.set_fog_max_opacity(.87)
@@ -243,19 +251,23 @@ def lights(groups):
     fc.set_directional_inscattering_color(C(.084,.082,.14,1.))
     fc.set_volumetric_fog(False)
     for i,(p,_,_) in enumerate(groups["Marker"]):
-        point("Path_%02d"%(i+1),ue.Vector(p.x,p.y,p.z+216),PROFILE["trail_cd"],532,(1.,.419,.136))
-    for label,p,key,r in [
-        ("Porch",(-10813,-3800,481),"porch_cd",550),
-        ("Star",(-10705,-4116,440),"star_cd",350),
-        ("MillYard",(9920,4600,1360),"mill_cd",620)]:
-        point(label,vec(p),PROFILE[key],r,(1.,.39,.122))
-    for i, side in enumerate((-1,1)):
-        point("WarmSill"+str(i),ue.Vector(-10873,-3800+side*235,408),1.95,284,(1.,.48,.19))
+        point("Path_%02d"%(i+1),ue.Vector(p.x,p.y,p.z+216),profile["trail_cd"],532,(1.,.419,.136))
+    # All local lights follow the building's transform, including a rotated facade.
+    def local(key,x,y,z):
+        p,rot,_=groups[key][0]
+        a=math.radians(rot.yaw)
+        return ue.Vector(p.x+x*math.cos(a)-y*math.sin(a),p.y+x*math.sin(a)+y*math.cos(a),p.z+z)
+    warm=(1.,.39,.122)
+    point("Porch",local("Cabin",587,0,241),profile["porch_cd"],550,warm)
+    point("Star",local("Cabin",695,-316,200),profile["star_cd"],350,warm)
+    point("MillYard",local("Mill",880,0,300),profile["mill_cd"],620,warm)
+    for i,side in enumerate((-1,1)):
+        point("WarmSill"+str(i),local("Cabin",527,side*235,168),1.95,284,(1.,.48,.19))
     sky_light=spawn(ue.SkyLight,"Twilight",ue.Vector(0,0,3000))
     sc=sky_light.get_component_by_class(ue.SkyLightComponent)
     sc.set_mobility(ue.ComponentMobility.MOVABLE)
     sc.set_editor_property("sky_distance_threshold",29000.)
-    sc.set_intensity(float(PROFILE["ambient_gain"]))
+    sc.set_intensity(float(profile["ambient_gain"]))
     if hasattr(sc,"recapture_sky"):
         sc.recapture_sky()
 

@@ -1,20 +1,31 @@
-"""Run via Execute Python Script after reopening L_BlueHour. Does not edit the map."""
+"""Run via Execute Python Script after reopening the generated map. Read-only."""
+import json
+import math
+from pathlib import Path
 import unreal as ue
 
 
 def require(condition, reason):
     if not condition:
-        raise RuntimeError("WLG collision check: " + reason)
+        raise RuntimeError("WLG check: " + reason)
 
 
 def check(world):
-    require(world.get_name().endswith("L_BlueHour"), "Open L_BlueHour first.")
+    data = Path(__file__).resolve().parents[1] / "Data" / "Boreal"
+    name = world.get_name().removeprefix("L_")
+    layout = data / ("Layout_" + name + ".json")
+    require(layout.is_file(), "Open a generated level with its named layout.")
+    doc = json.loads(layout.read_text(encoding="utf-8-sig"))
+    level = "L_" + doc["level"]
+    require(world.get_name() == level, "Open " + level + " for the current Layout.json.")
     actors = ue.GameplayStatics.get_all_actors_of_class(world, ue.Actor)
+    labels = {a.get_actor_label(): a for a in actors}
     starts = [a for a in actors if isinstance(a, ue.PlayerStart)]
     require(len(starts) == 1, "Expected one PlayerStart.")
     start = starts[0].get_actor_location()
-    require(abs(start.x + 10600) < 1 and abs(start.y + 3800) < 1, "Start moved away from the porch.")
-    sky = next(a for a in actors if a.get_actor_label() == "WLG_SkyDome")
+    require(all(abs(a - b * 100) < 1 for a, b in zip((start.x, start.y, start.z), doc["start"])),
+            "Start moved away from the porch.")
+    sky = labels["WLG_SkyDome"]
     comp = sky.static_mesh_component
     require(not sky.get_actor_enable_collision(), "The sky actor can collide.")
     require(str(comp.get_collision_profile_name()) == "NoCollision" and
@@ -22,31 +33,59 @@ def check(world):
     meshes = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
     require(meshes.get_convex_collision_count(comp.static_mesh) == 0 and
             meshes.get_simple_collision_count(comp.static_mesh) == 0, "Solid sky hull found.")
+    require(not meshes.get_nanite_settings(comp.static_mesh).get_editor_property("enabled") and
+            meshes.get_lod_build_settings(comp.static_mesh, 0).get_editor_property("use_full_precision_u_vs"),
+            "The sky mesh lost its high precision UVs or uses a fallback mesh.")
+    for key, count in doc["counts"].items():
+        obj = labels["WLG_" + key]
+        if count > 1:
+            batch = obj.get_component_by_class(ue.InstancedStaticMeshComponent)
+            require(batch and batch.get_instance_count() == count, "Missing instances in " + key)
+    lamps = [a.get_component_by_class(ue.PointLightComponent) for a in actors if isinstance(a, ue.PointLight)]
+    require(len(lamps) == doc["counts"].get("Marker", 0) + 5, "Missing light sources.")
+    for light in lamps:
+        require(light.get_editor_property("specular_scale") == 0 and
+                0 < light.get_editor_property("max_distance_fade_range") < light.get_editor_property("max_draw_distance"),
+                "Specular flash or hard cut on a point light.")
 
     def sweep(a, b, expected):
-        # A complex visibility ray missed the original bug. Match the simple
-        # collision query used by a walking character and check initial overlap.
+        # Match the character's simple collision query. Visibility rays miss initial overlaps.
         hit = ue.SystemLibrary.capsule_trace_single_by_profile(
             world, a, b, 40., 96., "Pawn", False, starts, ue.DrawDebugTrace.NONE, True)
-        require(hit is not None, "No hit on " + expected)
+        require(hit is not None, f"No hit on {expected} at {a}.")
         result = hit.to_tuple()
         blocking, overlap, point, normal, actor = result[0], result[1], result[5], result[7], result[9]
         actual = actor.get_actor_label() if actor else "none"
-        require(blocking and not overlap and actual == expected,
-                f"Expected {expected}, hit {actual}, initial overlap={overlap}.")
+        require(blocking and not overlap and actual in (expected if isinstance(expected, tuple) else (expected,)),
+                f"Expected {expected} at {a}, hit {actual}, initial overlap={overlap}.")
         return point, normal
 
-    for p, height in ((start, 240.), (ue.Vector(0, 0, 180), 0.),
-                      (ue.Vector(9800, 4600, 1300), 1060.)):
-        point, normal = sweep(p, p - ue.Vector(0, 0, 600), "WLG_Ground")
-        require(abs(point.z - height) < 2 and normal.z > .71, f"Unexpected floor at {point}.")
-
+    point, normal = sweep(start, start - ue.Vector(0, 0, 500), "WLG_Ground")
+    require(abs(point.z - doc["cabin"]["floor"] * 100) < 2 and normal.z > .99, "Uneven start.")
+    lake = doc["lake"]
+    cx, cy = lake["xy"]
+    sx, sy = lake["scale"]
+    water = lake["water"] * 100
+    for ox, oy in ((0, 0), (-34, 0), (34, 0), (0, -24), (0, 24)):
+        p = ue.Vector((cx + sx * ox) * 100, (cy + sy * oy) * 100, water + 180)
+        point, normal = sweep(p, p - ue.Vector(0, 0, 400), "WLG_Lake")
+        require(abs(point.z - water) < 1 and normal.z > .99, f"Bad ice at {point}.")
+    nodes = 0
+    for path in doc["paths"]:
+        for x, y, z in path:
+            p = ue.Vector(x * 100, y * 100, z * 100 + 180)
+            # The mill's last stretch of path lie on a 28 cm timber doorstep.
+            near_step = math.dist((x, y), doc["mill"]["xy"]) < 9.1
+            floor = ("WLG_Ground", "WLG_Mill") if near_step else "WLG_Ground"
+            point, normal = sweep(p, p - ue.Vector(0, 0, 400), floor)
+            require(abs(point.z - z * 100) < (30 if near_step else 27) and normal.z > .71,
+                    f"Unexpected floor at {point}.")
+            nodes += 1
     for side, x, y in (("West", -18800, 0), ("East", 18800, 0),
                        ("South", 0, -15600), ("North", 0, 15600)):
-        # Probe above treetops so the test is independent of tree placement.
         sweep(ue.Vector(x * .97, y * .97, 4300), ue.Vector(x * 1.03, y * 1.03, 4300),
               "WLG_Edge" + side)
-    ue.log("WLG: PASS. Sky, porch, lake, mill and all four map edges.")
+    ue.log(f"WLG: PASS {level}. Sky, {len(lamps)} lights, porch, 5 ice samples, {nodes} trail points, 4 edges.")
 
 
 if __name__ == "__main__":

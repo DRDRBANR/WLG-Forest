@@ -13,8 +13,31 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-LEVEL = ("/Game/WLG_Prototype/Maps/L_WinterForest" if os.environ.get("WLG_ORIGINAL") == "1"
-         else "/Game/WLG_Dusk/Maps/L_BlueHour")
+
+
+def selected_level():
+    """Only accept the same identifiers as Tools/boreal.py, never a path or URL."""
+    if os.environ.get("WLG_ORIGINAL") == "1":
+        return "/Game/WLG_Prototype/Maps/L_WinterForest"
+    name = os.environ.get("WLG_MAP") or "BlueHour"
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", name):
+        raise SystemExit("WLG: invalid WLG_MAP. Use 1-24 ASCII letters, digits or underscores, starting with a letter.")
+    return "/Game/WLG_Dusk/Maps/L_" + name
+
+
+def require_map(root, level):
+    relative = Path("Content") / (level[len("/Game/"):] + ".umap")
+    path = root / "Unreal" / relative
+    if not path.is_file():
+        raise ValueError(f"Missing Unreal/{relative.as_posix()}. Build and save that map or clear WLG_MAP.")
+    with path.open("rb") as stream:
+        header = stream.read(64)
+    if not header or header.startswith(b"version https://git-lfs.github.com/spec/"):
+        raise ValueError(f"Incomplete map {path.name}. Run git lfs pull.")
+    return relative
+
+
+LEVEL = selected_level()
 MAP_FILE = Path("Content") / (LEVEL[len("/Game/"):] + ".umap")
 GAME_MODE = "/Game/FirstPerson/Blueprints/BP_FirstPersonGameMode.BP_FirstPersonGameMode_C"
 MARKER = ".wlg-local-first-person"
@@ -66,8 +89,7 @@ def prepare(root, engine):
     project = read_json(base / "WLGForest.uproject")
     if project.get("EngineAssociation") != "5.9" or project.get("Modules"):
         raise ValueError("Expected the Blueprint-only WLGForest 5.9 project.")
-    if not (base / MAP_FILE).is_file():
-        raise ValueError(f"Missing Unreal/{MAP_FILE.as_posix()}. Build the map in the main project first.")
+    require_map(root, LEVEL)
 
     # Only the first-person controller and its dependencies. No demo level or gameplay variants.
     template = engine / "Templates/TP_FirstPersonBP"
@@ -153,13 +175,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, default=os.environ.get("WLG_UE", DEFAULT_UE))
     parser.add_argument("--play", action="store_true", help="Windows only. Start the local first-person preview.")
+    parser.add_argument("--print-map", action="store_true", help="Validate and print the map URL without preparing a preview.")
     args = parser.parse_args()
+    if args.print_map:
+        require_map(ROOT, LEVEL)
+        print(LEVEL)
+        return 0
     if not args.engine:
         parser.error("Use Preview.cmd or provide --engine PATH.")
     if args.play and sys.platform != "win32":
         parser.error("On Mac, omit --play. Open the generated project in UE 5.9 and press Play.")
     project = prepare(ROOT, args.engine)
-    print(f"Local preview: {project}")
+    print(f"Local preview: {project} ({LEVEL})")
     if args.play:
         exe = args.engine / "Engine/Binaries/Win64/UnrealEditor.exe"
         subprocess.Popen([str(exe), str(project), LEVEL + "?game=" + GAME_MODE,

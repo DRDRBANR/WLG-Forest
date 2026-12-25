@@ -7,8 +7,10 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-MAP_NAME = "WLG_Dusk/Maps/L_BlueHour"
-MAP = "/Game/" + MAP_NAME
+sys.path.insert(0, str(HERE))  # Walk.cmd uses isolated Python.
+from preview import require_map, selected_level
+
+MAP = selected_level()
 MODE = "/Script/WLGForest.WLGWalkMode"
 MARK = ".wlg-generated"
 
@@ -18,7 +20,7 @@ def read_json(path):
 
 
 def check_path(path):
-    if path.is_symlink() or path.is_junction():
+    if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
         raise ValueError(f"Refusing a linked path: {path}")
 
 
@@ -30,8 +32,7 @@ def prepare(root, engine):
     project = read_json(base / "WLGForest.uproject")
     if project.get("EngineAssociation") != "5.9" or project.get("Modules"):
         raise ValueError("Expected the Blueprint-only WLGForest 5.9 project.")
-    if not (base / "Content" / (MAP_NAME + ".umap")).is_file():
-        raise ValueError("Missing L_BlueHour.umap. Build and save the forest in the base editor first.")
+    require_map(root, MAP)
     # Keep the source project untouched and allow incremental UBT builds in a marked scratch directory.
     local = root / "Local"
     target = local / "Walk"

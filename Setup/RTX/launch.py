@@ -9,8 +9,10 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-LEVEL = ("/Game/WLG_Prototype/Maps/L_WinterForest" if os.environ.get("WLG_ORIGINAL") == "1"
-         else "/Game/WLG_Dusk/Maps/L_BlueHour")
+sys.path.insert(0, str(ROOT / "Setup/Playtest"))  # Play-RTX.cmd uses isolated Python.
+from preview import require_map, selected_level
+
+LEVEL = selected_level()
 MAP_FILE = "Content/" + LEVEL.removeprefix("/Game/") + ".umap"
 
 
@@ -54,13 +56,11 @@ def inspect_plugin(path, engine_id):
 
 
 def choose_project(engine_id):
-    source = ROOT / "Unreal" / MAP_FILE
+    source = ROOT / "Unreal" / require_map(ROOT, LEVEL)
 
     def current(directory):
         if not (directory / "WLGForest.uproject").is_file() or not (directory / MAP_FILE).is_file():
             return False
-        if not source.is_file():
-            return True
         a, b = source.stat(), (directory / MAP_FILE).stat()
         return (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
 

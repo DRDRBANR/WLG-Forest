@@ -28,7 +28,7 @@ MESHES = ROOT/"Data/Meshes"
 
 
 def source_paths():
-    return [ROOT/"Data/placements.json", ROOT/"Tools/generate.py", HERE/"nvforest.py",
+    return [*nvforest.layout_files(), ROOT/"Tools/generate.py", HERE/"nvforest.py",
             HERE/"wlg_biome.py", HERE/"nvidia_forest.py",
             *(MESHES/("Tw_"+name+".glb") for name in wlg_biome.SPECIES)]
 
@@ -40,22 +40,25 @@ def write_json(path, obj):
 def export(base, budget):
     # A new content key invalidates the NVIDIA cache even for same-size edits.
     key = hashlib.sha256(f"{REV}/{budget}".encode())
-    for item in source_paths():
+    sources = source_paths()
+    for item in sources:
         key.update(item.name.encode())
         key.update(hashlib.sha256(item.read_bytes()).digest())
-    dest = base/("Dusk-"+key.hexdigest()[:16])
+    kind = "Boreal" if sources[0].parent.name == "Boreal" else "Dusk"
+    dest = base/(kind+"-"+key.hexdigest()[:16])
     scene = dest/"WLG.nvforest"
     if not dest.exists():
         base.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             out = Path(tmp)/"stage"
+            views = []
             with contextlib.redirect_stdout(io.StringIO()):
-                config_path = nvforest.generate(out)
+                config_path = nvforest.generate(out, bench_views=views)
             plants = wlg_biome.export(MESHES, out/"WLG-Plants")
             data = json.loads(config_path.read_text(encoding="utf-8"))
             data.update({
                 "biome": "WLG-Plants", "forestPtlasMaxInstanceCountPercentage": budget,
-                "maxPlantsPerHectareLarge": 650, "maxPlantsPerHectareMedium": 0,
+                "maxPlantsPerHectareMedium": 0,
                 "maxPlantsPerHectareSmall": 0, "maxPlantsPerHectareGroundCover": 0,
                 "hdr": False, "hdrCompositing": False,
                 "environment": {"dayOfYear": 359, "timeOfDay": 16.25,
@@ -69,7 +72,6 @@ def export(base, budget):
             write_json(out/"PlantCounts.json", plants)
             # Camera offset is constant for all WLG views. Camera axes in
             # NVIDIA are (x,height,y) relative to the minimum terrain height.
-            views = json.loads((ROOT/"Data/placements.json").read_text(encoding="utf-8-sig"))["views"]
             y0 = next(v for v in views if v["name"] == "BlueIce")["pos"][2]-data["camera"]["eye"][1]
             def camera_space(v):
                 return [v[0], round(v[2]-y0, 4), v[1]]
@@ -79,7 +81,7 @@ def export(base, budget):
                         "eye": camera_space(v["pos"]), "ctr": camera_space(v["target"]),
                         "up": [0,1,0], "fov": 63}, "time": 0}
                         for v in views if v["name"] in ("Porch", "BlueIce", "Mill")],
-                     "variants": [{"name": "WLG-Dusk"}]}
+                     "variants": [{"name": "WLG-"+kind}]}
             write_json(out/"WLG-Bench.json", bench)
             out.rename(dest)
     for name in ("Height.exr", "Zones.png", "Canopy.png", "Snow.png", "WLG.nvforest",
