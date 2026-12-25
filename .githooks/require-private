@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+deny(){ echo "WLG: $*" >&2; exit 1; }
+repo='DRDRBANR/WLG-Forest'
+url="https://github.com/$repo.git"
+if [ "${1:-}" != --check-github ]; then
+  [ "$(git remote get-url --all origin)" = "$url" ] && [ "$(git remote get-url --all --push origin)" = "$url" ] || deny 'unexpected fetch or push URL'
+  [ ! -e .lfsconfig ] || deny 'unexpected LFS endpoint configuration'
+  if git config --get-regexp '^lfs\.(pushurl|url)$|^remote\.origin\.(lfspushurl|lfsurl)$' >/dev/null 2>&1; then
+    deny 'custom LFS endpoint, verify setup first'
+  fi
+fi
+command -v gh >/dev/null 2>&1 || deny 'GitHub CLI is missing'
+owner=$(gh api --hostname github.com user --jq '.id' </dev/null) || deny 'GitHub account check failed'
+[ "$owner" = '63965977' ] || deny 'unexpected GitHub account'
+check=$(gh api --hostname github.com "repos/$repo" --jq 'select(.private == true and .visibility == "private" and .owner.id == 63965977 and .owner.type == "User" and .full_name == "DRDRBANR/WLG-Forest" and .permissions.push == true and .archived == false and .disabled != true) | .full_name' </dev/null) || deny 'repository check failed'
+[ "$check" = "$repo" ] || deny 'the repository is not private or its owner/permissions changed'
