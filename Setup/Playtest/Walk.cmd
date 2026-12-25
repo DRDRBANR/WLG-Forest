@@ -10,7 +10,7 @@ call "%WLG_UE%\Engine\Build\BatchFiles\Build.bat" WLGForestEditor Win64 Developm
 if errorlevel 1 goto failed
 if /i "%~1"=="build" exit /b 0
 echo WASD or arrows: move. Mouse: look. Shift: brisk walk. R: porch. Esc: quit.
-start "" "%WLG_UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" "/Game/WLG_Prototype/Maps/L_WinterForest?game=/Script/WLGForest.WLGWalkMode" -game -windowed -ResX=1600 -ResY=900 -dx11
+start "" "%WLG_UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" "/Game/WLG_Dusk/Maps/L_BlueHour?game=/Script/WLGForest.WLGWalkMode" -game -windowed -ResX=1600 -ResY=900 -dx11
 if errorlevel 1 goto failed
 exit /b 0
 :failed

@@ -1,0 +1,27 @@
+{
+  "exposure_ev": -0.5,
+  "sky_gain": 0.79,
+  "ambient_gain": 2.05,
+  "moon_lux": 1.54,
+  "trail_cd": 9.25,
+  "porch_cd": 12.0,
+  "star_cd": 2.8,
+  "mill_cd": 17.0,
+  "emissive": {
+    "Lantern": [
+      2.19,
+      0.84,
+      0.209
+    ],
+    "Window": [
+      1.1,
+      0.405,
+      0.102
+    ],
+    "Bulb": [
+      2.41,
+      0.82,
+      0.105
+    ]
+  }
+}

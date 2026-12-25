@@ -9,7 +9,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-LEVEL = "/Game/WLG_Prototype/Maps/L_WinterForest"
+LEVEL = ("/Game/WLG_Prototype/Maps/L_WinterForest" if os.environ.get("WLG_ORIGINAL") == "1"
+         else "/Game/WLG_Dusk/Maps/L_BlueHour")
 MAP_FILE = "Content/" + LEVEL.removeprefix("/Game/") + ".umap"
 
 

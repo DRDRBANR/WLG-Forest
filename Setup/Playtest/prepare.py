@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-MAP_NAME = "WLG_Prototype/Maps/L_WinterForest"
+MAP_NAME = "WLG_Dusk/Maps/L_BlueHour"
 MAP = "/Game/" + MAP_NAME
 MODE = "/Script/WLGForest.WLGWalkMode"
 MARK = ".wlg-generated"
@@ -31,7 +31,7 @@ def prepare(root, engine):
     if project.get("EngineAssociation") != "5.9" or project.get("Modules"):
         raise ValueError("Expected the Blueprint-only WLGForest 5.9 project.")
     if not (base / "Content" / (MAP_NAME + ".umap")).is_file():
-        raise ValueError("Missing L_WinterForest.umap. Build and save the forest in the base editor first.")
+        raise ValueError("Missing L_BlueHour.umap. Build and save the forest in the base editor first.")
     # Keep the source project untouched and allow incremental UBT builds in a marked scratch directory.
     local = root / "Local"
     target = local / "Walk"

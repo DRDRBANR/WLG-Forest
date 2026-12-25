@@ -277,4 +277,5 @@ def build():
            (MAP, sum(map(len, groups.values())), len(groups), emission_count))
 
 
-build()
+if __name__ != 'wlg_shared':
+    build()
