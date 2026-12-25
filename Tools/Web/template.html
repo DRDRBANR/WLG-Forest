@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WLG · Зимний лес</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;color:#f9f8f3;background:#13243d;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;user-select:none}canvas{display:block;width:100%;height:100%;outline:none;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+header,footer,#shade,#spot{position:fixed;pointer-events:none}
+#shade{inset:0;background:linear-gradient(180deg,#0b172b80,transparent 19%,transparent 68%,#0b172b80),radial-gradient(ellipse at center,transparent 43%,#060c1f3b)}header{display:flex;gap:14px;align-items:center;top:clamp(22px,4.2vh,50px);left:clamp(20px,3.8vw,68px);text-shadow:0 2px 6px #0005}header strong{font-size:21px;letter-spacing:.19em;font-weight:650}header svg{color:#ffdc9b}header span{font-size:13px;border-left:1px solid #fff5;padding-left:17px;font-weight:450;letter-spacing:.04em}
+#spot{right:4vw;top:5vh;font:italic 20px Georgia,serif;text-shadow:0 1px 5px #172038;transition:opacity 1s}
+footer{bottom:clamp(24px,5vh,64px);width:100%;text-align:center;transition:opacity .55s}
+button{color:#1e2839;font:600 15px system-ui;cursor:pointer;background:#ffebc5;border:1px solid #fff2d6;padding:14px 28px;border-radius:60px;box-shadow:0 8px 36px #07152540;pointer-events:auto;transition:background .2s,transform .2s}
+button:hover{background:#fff6e6;transform:translateY(-2px)}button:disabled{opacity:.55;cursor:wait}.tip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:13px 22px;margin-top:24px;padding:0 5vw;text-shadow:0 2px 6px #0009;font-size:13px;color:#fafafaeb}.tip b{font-weight:600;letter-spacing:.04em;color:#ffebc5;margin-right:5px}
+.playing footer{opacity:0}.playing button{pointer-events:none}.playing canvas{cursor:none}
+#fail{position:fixed;inset:30% 10% auto;text-align:center;padding:24px;background:#17283ede;border-radius:12px;line-height:1.55;white-space:pre-line}
+@media(max-width:620px){header{gap:9px}header strong{font-size:16px}header span{font-size:11px;padding-left:11px}.tip{font-size:11px;gap:8px 13px}#spot{font-size:16px;top:27px}}
+</style>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="Зимний лес WLG, прогулка от первого лица"></canvas>
+<div id="shade"></div>
+<header><svg viewBox="0 0 32 36" width="31" height="35" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M16 5 7 17h5L3 28h26l-9-11h5L16 5ZM16 23v10M27 1v9M22.5 5.5h9"/></svg><strong>WLG</strong><span>Зимний лес</span></header>
+<div id="spot">Крыльцо</div>
+<footer><button id="go" type="button" disabled>Собираем лес…</button>
+<div class="tip"><span><b>W A S D</b>идти</span><span><b>Мышь</b>осмотреться</span><span><b>Shift</b>быстрее</span><span><b>1–3</b>виды</span><span><b>R</b>к дому</span><span><b>Esc</b>пауза</span></div></footer>
+<div id="fail" role="alert" hidden></div>
+<script>
+'use strict';
+const D=__META__, packed='__DATA__';
+const canvas=document.getElementById('scene'),button=document.getElementById('go'),spot=document.getElementById('spot'),fail=document.getElementById('fail');
+function showError(error){console.error(error);fail.hidden=false;fail.textContent='Не удалось открыть прогулку. Запусти файл в актуальной версии Edge или Chrome с аппаратным ускорением.\n'+error.message}
+const camera=`uniform vec3 eye,front,rightV,upV;
+uniform vec2 lens;
+uniform float time;
+vec4 project(vec3 v){
+  float w=dot(v,front);
+  return vec4(dot(v,rightV)*lens.x,dot(v,upV)*lens.y,1.00055*w-0.11003,w);
+}
+`;
+const sun=`
+const vec3 sun=vec3(-0.749,0.531,0.396);
+const vec3 moonDir=vec3(-0.822,-0.397,0.408);
+vec3 shadowClip(vec3 p){
+  vec3 u=normalize(vec3(-sun.y,sun.x,0.));
+  vec3 v=cross(u,sun);
+  return vec3(dot(p,u)/265.,dot(p,v)/137.,-dot(p,sun)/280.);
+}
+`;
+const skyFn=`
+float hash(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+float noise2(vec2 p){
+  vec2 i=floor(p),a=fract(p); a=a*a*(3.-2.*a);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),a.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),a.x),a.y);
+}
+vec3 fogColor(vec3 ray){
+  float light=pow(max(0.,dot(ray,normalize(vec3(sun.xy,.085)))),6.);
+  return mix(vec3(.59,.704,.827),vec3(.995,.757,.65),light);
+}
+`;
+const skyVS=`
+out vec2 uv;
+void main(){
+  uv=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+  gl_Position=vec4(uv,1.,1.);
+}`;
+const skyFS=camera+sun+skyFn+`
+in vec2 uv;
+out vec4 frag;
+void main(){
+  vec3 ray=normalize(front+rightV*uv.x/lens.x+upV*uv.y/lens.y);
+  float h=max(ray.z,0.);
+  vec3 col=mix(fogColor(ray),vec3(.27,.40,.63),smoothstep(.0,.45,h));
+  col=mix(col,vec3(.054,.102,.244),smoothstep(.22,.96,h));
+  vec2 plane=ray.xy/(h+.19);
+  vec2 drift=plane*vec2(2.5,5.)+vec2(time*.004,0.);
+  float veil=noise2(drift)*.57+noise2(drift*2.7)*.29+noise2(drift*6.3)*.14;
+  col+=smoothstep(.44,.8,veil)*vec3(.15,.128,.145)*smoothstep(.025,.35,h);
+  float d=distance(ray,normalize(moonDir));
+  col+=vec3(.52,.65,.79)*(.13*exp(-d*6.)+.41*exp(-d*31.));
+  col=mix(col,vec3(1.,.972,.863),1.-smoothstep(.031,.0326,d));
+  vec2 stars=plane*102.;
+  float star=hash(floor(stars));
+  col+=smoothstep(.976,1.,star)*smoothstep(.14,.66,h)*(1.-smoothstep(.032,.19,length(fract(stars)-.5)))*.95;
+  col+=.008*(hash(gl_FragCoord.xy)-.5);
+  frag=vec4(col,1.);
+}`;
+const baseVS=sun+`
+layout(location=0)in vec3 vertex;
+layout(location=1)in vec4 albedo;
+layout(location=2)in vec3 offset;
+layout(location=3)in vec2 rot;
+layout(location=4)in vec3 scale;
+uniform vec3 origin,extent;
+vec3 transform(){
+  vec3 v=(origin+extent*vertex)*scale;
+  v.xy=mat2(rot.x,rot.y,-rot.y,rot.x)*v.xy;
+  return v+offset;
+}
+`;
+const shadowVS=baseVS+`
+void main(){gl_Position=vec4(shadowClip(transform()),1.);}`;
+const meshVS=baseVS+camera+`
+out vec3 pos;
+flat out vec4 paint;
+void main(){
+  pos=transform();
+  paint=albedo;
+  gl_Position=project(pos-eye);
+}`;
+const meshFS=camera+sun+skyFn+`
+uniform highp sampler2DShadow depthMap;
+uniform vec4 lamps[8];
+in vec3 pos;
+flat in vec4 paint;
+out vec4 frag;
+float visible(vec3 p, float incidence){
+  vec3 uv=shadowClip(p)*.5+.5;
+  uv.z-=.00016+.00030*(1.-incidence);
+  vec2 delta=vec2(.000156,.000156);
+  return .25*(texture(depthMap,uv+vec3(delta,0.))+
+              texture(depthMap,uv-vec3(delta,0.))+
+              texture(depthMap,uv+vec3(delta.x,-delta.y,0.))+
+              texture(depthMap,uv+vec3(-delta.x,delta.y,0.)));
+}
+void main(){
+  vec3 ray=pos-eye;
+  float dd=length(ray);ray/=max(dd,.00001);
+  vec3 normal=normalize(cross(dFdx(pos),dFdy(pos)));
+  if(dot(normal,ray)>0.)normal=-normal;
+  float ndl=max(0.,dot(normal,sun));
+  float lit=visible(pos+normal*.055,ndl);
+  int kind=int(255.*paint.a+.5);
+  float hemi=.58+.42*normal.z;
+  vec3 light=vec3(.31,.43,.63)*(.42+.64*hemi);
+  light+=vec3(.47,.329,.218)*lit*(.085+ndl);
+  vec3 warm=vec3(0.);
+  for(int i=0;i<8;i++){
+    vec3 lv=lamps[i].xyz-pos;
+    float sq=dot(lv,lv);
+    float L=max(dot(lv,normal)*inversesqrt(sq+.001),0.);
+    warm+=vec3(1.,.49,.18)*lamps[i].w*(.15+.85*L)*2.65*max(0.,1.-sq/56.)/(2.35+sq);
+  }
+  light+=warm;
+  vec3 c=paint.rgb*(light+vec3(.035,.045,.052));
+  float rim=pow(clamp(1.+dot(ray,normal),0.,1.),3.);
+  if(kind==1){
+    c=vec3(1.,.79,.396)+vec3(.33,.077,.055)*(.5+.5*normal.z);
+  }else if(kind==2){
+    vec2 wave=pos.xy*vec2(.65,3.8);
+    float frost=noise2(wave)+noise2(wave*5.)*.18;
+    c=mix(vec3(.114,.23,.33),vec3(.364,.558,.722),.57*frost+.39*lit);
+    c=mix(c,fogColor(ray),.54*rim);
+    c+=warm*.46;
+    c+=vec3(.36,.44,.55)*pow(max(0.,dot(reflect(ray,normal),moonDir)),112.);
+  }else if(kind==3){
+    float bump=noise2(pos.xy*1.6)+.25*noise2(pos.xy*5.);
+    c+=vec3(.088,.103,.137)*(.72+.45*bump)+.044*rim;
+    c+=max(0.,(hash(floor(pos.xy*133.))-.991)*21.)*max(0.,normal.z)*max(0.,1.-dd*.09);
+  }else if(kind==4){
+    c=paint.rgb*(light+.4)+vec3(.8,.71,.44)*pow(rim,2.);
+  }else if(kind==5){
+    c+=vec3(.02,.062,.069)*hemi;
+  }else{
+    c+=paint.rgb*vec3(.095,.075,.05);
+  }
+  vec3 excess=max(c-.77,vec3(0.));
+  c=min(c,vec3(.77))+.23*(1.-exp(-4.3*excess));
+  float fog=1.-exp(-.000106*dd*dd*(1.12-.40*smoothstep(0.,18.,pos.z)));
+  c=mix(c,fogColor(ray),fog);
+  c+=.007*(hash(gl_FragCoord.xy)-.5);
+  frag=vec4(c,1.);
+}`;
+const pointVS=camera+`
+layout(location=0)in vec4 particle;
+uniform float viewportH;
+uniform bool snow;
+out float opacity;
+void main(){
+  vec3 p=particle.xyz;
+  if(snow){
+    float seed=particle.w;
+    p+=vec3(.27*time+.38*sin(time*.78+seed*31.),.45*sin(seed*98.+time*.43),-(.43+.58*seed)*time);
+    p=mod(p-eye+vec3(16.,16.,10.),vec3(32.,32.,20.))-vec3(16.,16.,10.);
+    float d=length(p);
+    gl_Position=project(p);
+    gl_PointSize=clamp(viewportH*.023*(.55+seed)/max(1.,d),1.,13.);
+    opacity=(.27+.54*seed)*smoothstep(.5,2.,d)*(1.-smoothstep(10.,16.,d));
+  }else{
+    float radius=particle.w;
+    vec3 delta=p-eye;float d=length(delta);
+    gl_Position=project(delta*(1.-min(.3,radius*.32/max(d,.01))));
+    gl_PointSize=clamp(viewportH*lens.y*(.15+1.29*radius)/max(d,.05),3.,235.);
+    opacity=(1.-smoothstep(20.,85.,d))*(radius>.4?.44:.68);
+  }
+}`;
+const pointFS=`
+uniform bool snow;
+in float opacity;
+out vec4 frag;
+void main(){
+  vec2 q=2.*gl_PointCoord-1.;
+  float r=dot(q,q);
+  if(r>1.) discard;
+  if(snow)frag=vec4(.91,.957,1.,opacity*(1.-smoothstep(.035,1.,r)));
+  else frag=vec4(1.,.504,.138,opacity*(exp(-r*7.)*.43+exp(-r*23.)*.5)*(1.-r));
+}`;
+async function main(){
+ const gl=canvas.getContext('webgl2',{alpha:false, antialias:true, stencil:false, powerPreference:'high-performance'});
+ if(!gl)throw Error('WebGL 2 недоступен.');
+ if(!window.DecompressionStream)throw Error('Браузер не поддерживает распаковку данных.');
+ const bytes=Uint8Array.from(atob(packed),x=>x.charCodeAt(0));
+ const raw=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ const PI=Math.PI,clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+ function program(vs,fs){
+   const p=gl.createProgram();
+   for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+      const sh=gl.createShader(type);
+      gl.shaderSource(sh,'#version 300 es\nprecision highp float;\nprecision highp int;\n'+src);gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(p,sh);gl.deleteShader(sh);
+   }
+   gl.linkProgram(p);
+   if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+   const u={};
+   for(const k of ['eye','front','rightV','upV','lens','time','origin','extent','lamps[0]','depthMap','snow','viewportH'])u[k]=gl.getUniformLocation(p,k);
+   return {p,u};
+ }
+ const sky=program(skyVS,skyFS),mesh=program(meshVS,meshFS),shadow=program(shadowVS,'void main(){}'),points=program(pointVS,pointFS);
+ const upload=(data,mode=gl.STATIC_DRAW,target=gl.ARRAY_BUFFER)=>{
+   let b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,mode);return b
+ };
+ function attr(loc,n,type,norm,stride,off,div=0){
+   gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,type,norm,stride,off);gl.vertexAttribDivisor(loc,div)
+ }
+ const heights=new Float32Array(193*161);
+ const collision=new Map();
+ function obstacle(x,y,r){
+   const k=Math.floor(x/4)+256*Math.floor(y/4);
+   if(!collision.has(k))collision.set(k,[]);
+   collision.get(k).push([x,y,r]);
+ }
+ for(const m of D.meshes){
+   m.vao=gl.createVertexArray();gl.bindVertexArray(m.vao);
+   const v=new Uint8Array(raw,m.v,m.n*10);
+   upload(v);attr(0,3,gl.UNSIGNED_SHORT,true,10,0);attr(1,4,gl.UNSIGNED_BYTE,true,10,6);
+   upload(new Uint16Array(raw,m.e,m.t),gl.STATIC_DRAW,gl.ELEMENT_ARRAY_BUFFER);
+   m.all=new Float32Array(raw,m.i,m.m*8);
+   m.sub=new Float32Array(m.all.length);
+   m.vbo=upload(m.all,gl.DYNAMIC_DRAW);
+   attr(2,3,gl.FLOAT,false,32,0,1);attr(3,2,gl.FLOAT,false,32,12,1);attr(4,3,gl.FLOAT,false,32,20,1);
+   m.tree=/^(Fir|Pine)/.test(m.k);
+   m.fixed=m.k==='Ground'||m.m<6;
+   m.bound=m.tree?14:(m.k.startsWith('D_')?5:3);
+   m.max=m.tree?153:(m.k.startsWith('D_')?81:128);
+   if(m.k==='Ground'){
+     const dv=new DataView(raw,m.v,v.length);
+     for(let id=0;id<m.n;id++){
+       const q=j=>m.l[j]+dv.getUint16(id*10+j*2,true)*m.d[j]/65535;
+       heights[Math.round((q(0)+192)*.5)+193*Math.round((q(1)+160)*.5)]=q(2);
+     }
+   }
+   const radius=({Boulder:1.04,Marker:.36,D_Stump:.48,F_NewYearTree:.69,Sled:.59,D_Waypost:.35,D_Sapling:.25})[m.k] || (m.tree?.43:0);
+   for(let j=0;j<m.all.length;j+=8){
+     let a=m.all;
+     if(radius)obstacle(a[j],a[j+1],radius*a[j+5]+.15);
+     if(m.k==='D_Fence'||m.k==='LogPile')for(let t=-1.8;t<=1.81;t+=.45)obstacle(a[j]+t*a[j+3],a[j+1]+t*a[j+4],m.k==='D_Fence'?.36:.85);
+   }
+ }
+ function floorAt(x,y){
+   const fx=(x+192)/2,fy=(y+160)/2, ix=Math.floor(fx),iy=Math.floor(fy);
+   const i=iy*193+ix,u=fx-ix,v=fy-iy,H=heights;
+   return u+v<=1?H[i]*(1-u-v)+H[i+1]*u+H[i+193]*v:H[i+194]*(u+v-1)+H[i+1]*(1-v)+H[i+193]*(1-u)
+ }
+ function pass(x,y){
+    if(Math.abs(x)>178||Math.abs(y)>146)return false;
+    if((Math.abs(x+114)<5.03&&Math.abs(y+38)<4.16)||(Math.abs(x-108)<7.69&&Math.abs(y-46)<5.02))return false;
+    let key=Math.floor(x/4)+256*Math.floor(y/4);
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const group=collision.get(key+i+256*j);
+      if(group)for(const [cx,cy,r] of group)if((cx-x)**2+(cy-y)**2<r*r)return false;
+    }
+    return true
+ }
+ function sprites(arr){
+   const vao=gl.createVertexArray();gl.bindVertexArray(vao);upload(arr);attr(0,4,gl.FLOAT,false,16,0);gl.bindVertexArray(null);return vao
+ }
+ let seed=14513;
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const flakes=new Float32Array(4800*4);
+ for(let i=0;i<flakes.length;i++)flakes[i]=random()*[32,32,20,1][i%4];
+ const snowVAO=sprites(flakes),lightVAO=sprites(new Float32Array(D.glow.flat()));
+ const mapSize=Math.min(3072,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+ const depth=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,depth);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,mapSize,mapSize,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+ for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+ const fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
+ gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Не удалось создать карту теней.');
+ gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.viewport(0,0,mapSize,mapSize);gl.clear(gl.DEPTH_BUFFER_BIT);
+ function submit(m,p,n){
+   gl.uniform3fv(p.u.origin,m.l);gl.uniform3fv(p.u.extent,m.d);gl.bindVertexArray(m.vao);
+   gl.drawElementsInstanced(gl.TRIANGLES,m.t,gl.UNSIGNED_SHORT,0,n);
+ }
+ gl.useProgram(shadow.p);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.05,1.);
+ for(const m of D.meshes)submit(m,shadow,m.m);
+ gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fbo);
+ let eye=[0,0,0],front,right,up,lens,yaw,pitch,walk=false,active=false,sway=0,velX=0,velY=0,last=0,drag=null,step=0,quality=1,avg=.017,nextCheck=0;
+ const keys=new Set();
+ const locations=[
+   {name:'Крыльцо',p:[-100.3,-38.7],look:[-109.3,-38.45,5.04]},
+   {name:'Озеро',p:[-43,23],look:[35,-17,5.]},
+   {name:'Лесопилка',p:[84,34],look:[108,46,14.4]},
+   {name:'Начало тропы',p:D.start,look:[-76,-40.62,4.2]}];
+ let spotTimer;
+ function jump(id){
+   const v=locations[id];let [x,y]=v.p;if(!pass(x,y)){
+     outer:for(let r=.25;r<4;r+=.25)for(let a=0;a<6.28;a+=.4)if(pass(x+r*Math.cos(a),y+r*Math.sin(a))){x+=r*Math.cos(a);y+=r*Math.sin(a);break outer}
+   }
+   eye=[x,y,floorAt(x,y)+1.62];
+   const dx=v.look[0]-x,dy=v.look[1]-y;
+   yaw=Math.atan2(dy,dx);pitch=Math.atan2(v.look[2]-eye[2],Math.hypot(dx,dy));
+   velX=velY=step=sway=0;spot.textContent=v.name;spot.style.opacity=1;
+   clearTimeout(spotTimer);spotTimer=setTimeout(()=>spot.style.opacity=0,3700)
+ }
+ function resize(){
+   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight),s=Math.min(devicePixelRatio||1.0,Math.sqrt(2350000/(w*h)))*quality;
+   canvas.width=Math.max(1,Math.round(w*s));canvas.height=Math.max(1,Math.round(h*s));
+   gl.viewport(0,0,canvas.width,canvas.height);
+   const a=w/h; lens=[Math.min(1.52,1.58/a),Math.min(1.52*a,1.58)];
+ }
+ function look(x,y){
+   yaw+=clamp(x,-140,140)*.00235;pitch=clamp(pitch-y*.00235,-1.34,1.39)
+ }
+ function play(){
+   active=true;button.blur();canvas.focus();document.body.classList.add('playing');
+   try{const p=canvas.requestPointerLock?.();if(p&&p.catch)p.catch(()=>{});}catch{}
+ }
+ function pause(){
+   active=false;keys.clear();velX=velY=0;drag=null;document.body.classList.remove('playing');button.textContent='Продолжить';
+ }
+ button.onclick=play;
+ canvas.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];if(!active||!document.pointerLockElement)play()});
+ document.addEventListener('mousemove',e=>{
+   if(!active)return;
+   if(document.pointerLockElement===canvas)look(e.movementX,e.movementY);
+   else if(drag&&e.buttons===1){look(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY]}
+ });
+ document.addEventListener('pointerup',()=>drag=null);
+ document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement)pause()});
+ window.addEventListener('blur',()=>{if(active){pause();document.exitPointerLock?.()}});
+ window.addEventListener('keydown',e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey)return;
+   const k=e.code;
+   if(k==='Escape'){pause();document.exitPointerLock?.();return}
+   if(/^Digit[123]$/.test(k)){jump(+k.slice(-1)-1);return}
+   if(k==='KeyR'){jump(3);return}
+   if(!active&&['Enter','Space'].includes(k)){e.preventDefault();play();return}
+   if(!active&&/^Key[WASD]$/.test(k)){active=true;document.body.classList.add('playing')}
+   if(active){keys.add(k);if(k.startsWith('Arrow'))e.preventDefault()}
+ });
+ window.addEventListener('keyup',e=>keys.delete(e.code));
+ window.addEventListener('resize',resize);
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();showError(Error('Графический контекст потерян. Обнови страницу.'))});
+ function update(dt){
+   const down=k=>keys.has(k)?1:0;
+   yaw+=(down('ArrowRight')-down('ArrowLeft'))*1.6*dt;
+   pitch=clamp(pitch+(down('PageUp')-down('PageDown'))*dt,-1.34,1.39);
+   let a=down('KeyW')-down('KeyS')+down('ArrowUp')-down('ArrowDown'),b=down('KeyD')-down('KeyA');
+   let v=(down('ShiftLeft')||down('ShiftRight')?5.0:2.42)/Math.max(1,Math.hypot(a,b)),k=1-Math.exp(-dt*13.);
+   velX+=((a*Math.cos(yaw)-b*Math.sin(yaw))*v-velX)*k;
+   velY+=((a*Math.sin(yaw)+b*Math.cos(yaw))*v-velY)*k;
+   let nx=eye[0]+velX*dt,ny=eye[1]+velY*dt;
+   if(pass(nx,eye[1]))eye[0]=nx;
+   if(pass(eye[0],ny))eye[1]=ny;
+   const speed=Math.hypot(velX,velY);
+   step+=dt*speed*4.8;sway+=k*((speed>.15?.019:0)-sway);
+   const h=floorAt(eye[0],eye[1])+1.62+Math.sin(step)*sway;
+   eye[2]+=(h-eye[2])*(1.-Math.exp(-dt*22.));
+   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.sin(pitch),v2=Math.cos(pitch);
+   front=[c*v2,s*v2,u];right=[-s,c,0];up=[-c*u,-s*u,v2];
+ }
+ function use(prog,tm){
+    gl.useProgram(prog.p);const u=prog.u;
+    gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.front,front);gl.uniform3fv(u.rightV,right);gl.uniform3fv(u.upV,up);
+    gl.uniform2fv(u.lens,lens);gl.uniform1f(u.time,tm);
+ }
+ const distSq=p=>(p[0]-eye[0])**2+(p[1]-eye[1])**2+(p[2]-eye[2])**2;
+ const nearby=new Float32Array(32);
+ function drawModel(m){
+   if(m.fixed){submit(m,mesh,m.m);return}
+   const data=m.all;let n=0;
+   for(let i=0;i<data.length;i+=8){
+      let x=data[i]-eye[0],y=data[i+1]-eye[1],z=data[i+2]-eye[2]+(m.tree?6:1);
+      if(x*x+y*y>m.max*m.max)continue;
+      const d=x*front[0]+y*front[1]+z*front[2];
+      if(d< -m.bound||Math.abs(x*right[0]+y*right[1])*lens[0]>d+2*m.bound||
+        Math.abs(x*up[0]+y*up[1]+z*up[2])*lens[1]>d+2*m.bound)continue;
+      for(let j=0;j<8;j++)m.sub[n++]=data[i+j];
+   }
+   if(!n)return;
+   gl.bindBuffer(gl.ARRAY_BUFFER,m.vbo);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.sub,0,n);
+   submit(m,mesh,n/8);
+ }
+ let first=true;
+ function tick(now){
+   const tm=now*.001;
+   if(!active&&tm-last<.033){requestAnimationFrame(tick);return}
+   const dt=clamp(tm-last,.001,.075);last=tm;
+   if(active){
+     avg+=(dt-avg)*.04;
+     if(tm>nextCheck&&avg>.042&&quality>.63){quality*=.83;nextCheck=tm+3;avg=.017;resize()}
+   }
+   update(dt);
+   gl.clear(gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
+   gl.bindVertexArray(null);use(sky,tm);gl.drawArrays(gl.TRIANGLES,0,3);
+   gl.enable(gl.DEPTH_TEST);use(mesh,tm);
+   D.light.sort((a,b)=>distSq(a)-distSq(b));
+   for(let i=0;i<8;i++)nearby.set(D.light[i],4*i);
+   gl.uniform4fv(mesh.u['lamps[0]'],nearby);
+   gl.uniform1i(mesh.u.depthMap,0);
+   for(const m of D.meshes)drawModel(m);
+   gl.enable(gl.BLEND);gl.depthMask(false);use(points,tm);gl.uniform1f(points.u.viewportH,canvas.height);
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.uniform1i(points.u.snow,0);gl.bindVertexArray(lightVAO);gl.drawArrays(gl.POINTS,0,D.glow.length);
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.uniform1i(points.u.snow,1);gl.bindVertexArray(snowVAO);gl.drawArrays(gl.POINTS,0,flakes.length/4);
+   gl.disable(gl.BLEND);gl.depthMask(true);
+   if(first){
+     const issue=gl.getError();if(issue!==gl.NO_ERROR){showError(Error('Ошибка WebGL '+issue));return}
+     button.textContent='Начать прогулку';button.disabled=false;first=false
+   }
+   requestAnimationFrame(tick);
+ }
+ resize();jump(0);tick(performance.now());
+}
+main().catch(showError);
+</script>
+</body>
+</html>
