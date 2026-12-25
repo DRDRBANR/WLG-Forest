@@ -66,13 +66,107 @@ def ice():
     return save(mat)
 
 
-def bank():
-    mat=make('M_Drift_'+name)
-    base=node(mat,ue.MaterialExpressionConstant3Vector,-450,-180,constant=ue.LinearColor(.713,.752,.791,1))
-    connect(base,MP.MP_BASE_COLOR)
-    connect(node(mat,ue.MaterialExpressionConstant,-290,0,r=.95),MP.MP_ROUGHNESS)
-    connect(node(mat,ue.MaterialExpressionConstant,-290,160,r=.16),MP.MP_SPECULAR)
-    return save(mat)
+def family(key):
+    if key.startswith('Fir'):return 'TaigaFir'
+    if key.startswith('Pine'):return 'TaigaPine'
+    if key=='YoungFir':return 'TaigaYoung'
+    return None
+
+
+def canopy_materials():
+    """One set of draw materials shared by all growth stages and both mesh LODs."""
+    result={}
+    for part in ('Bark','Needle','Snow','Tips'):
+        mname='M_Taiga'+part
+        path='/Game/WLG_Dusk/Materials/'+mname
+        if LIB.does_asset_exist(path):
+            previous=LIB.load_asset(path)
+            if ue.MaterialEditingLibrary.has_material_usage(previous,ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES):
+                result[part]=previous
+                continue
+        mat=make(mname)
+        mat.set_editor_property('dithered_lod_transition',True)
+        mat.set_editor_property('two_sided',part!='Bark')
+        if part=='Needle':
+            tex=texture('NeedleAtlas',srgb=True,compression_settings=TC.TC_BC7,
+                        max_texture_size=4096,do_scale_mips_for_alpha_coverage=True,
+                        alpha_coverage_thresholds=ue.Vector4(0.,0.,0.,.32))
+            mat.set_editor_property('blend_mode',ue.BlendMode.BLEND_MASKED)
+            mat.set_editor_property('opacity_mask_clip_value',.32)
+            mat.set_editor_property('shading_model',ue.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+            base=node(mat,ue.MaterialExpressionTextureSample,-830,-295,texture=tex)
+            connect(base,MP.MP_OPACITY_MASK,'A')
+            tint=node(mat,ue.MaterialExpressionMultiply,-385,165,const_b=.24)
+            link(base,'RGB',tint,'A')
+            connect(tint,MP.MP_SUBSURFACE_COLOR)
+        elif part=='Bark':
+            base=node(mat,ue.MaterialExpressionTextureSample,-720,-230,texture=texture('TaigaTrunk',srgb=True))
+            normal=texture('TaigaTrunk_N',srgb=False,compression_settings=TC.TC_NORMALMAP)
+            connect(node(mat,ue.MaterialExpressionTextureSample,-720,235,texture=normal,
+                         sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_NORMAL),MP.MP_NORMAL)
+        elif part=='Tips':
+            base=node(mat,ue.MaterialExpressionTextureSample,-780,-180,texture=texture('TaigaBud',srgb=True))
+            # The blue-hour trees stay fully foliated underneath this close layer.
+            # Fade only the freestanding needles, starting at their fine points.
+            mat.set_editor_property('blend_mode',ue.BlendMode.BLEND_MASKED)
+            fade=node(mat,ue.MaterialExpressionPerInstanceFadeAmount,-830,260)
+            diff=node(mat,ue.MaterialExpressionSubtract,-425,260)
+            uv=node(mat,ue.MaterialExpressionTextureCoordinate,-1180,455)
+            v=node(mat,ue.MaterialExpressionComponentMask,-820,455,r=False,g=True,b=False,a=False)
+            link(uv,'',v,'')
+            link(fade,'',diff,'A')
+            link(v,'',diff,'B')
+            mat.set_editor_property('opacity_mask_clip_value',.012)
+            connect(diff,MP.MP_OPACITY_MASK)
+        else:
+            base=node(mat,ue.MaterialExpressionConstant3Vector,-575,-140,constant=ue.LinearColor(.631,.726,.806,1.))
+        connect(base,MP.MP_BASE_COLOR)
+        connect(node(mat,ue.MaterialExpressionConstant,-320,0,r=.88),MP.MP_ROUGHNESS)
+        connect(node(mat,ue.MaterialExpressionConstant,-320,-85,r=.13),MP.MP_SPECULAR)
+        ue.MaterialEditingLibrary.set_base_material_usage(mat,ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES,True)
+        result[part]=save(mat)
+    return result
+
+
+def conifer(key,palette):
+    """Reuse the same detailed tree regardless of its original distance to a path."""
+    tree=mesh(key)
+    tips=mesh(key+'Tips')
+    slots=['TaigaBark','TaigaNeedle','TaigaSnow']
+    if EDITOR.get_lod_count(tree)<2:
+        far=mesh(key+'Far')
+        for part in (tree,far):
+            if [str(m.material_slot_name) for m in part.static_materials]!=slots:
+                raise RuntimeError('Unexpected conifer slots on '+part.get_name())
+            for i,slot in enumerate(slots):
+                part.set_material(i,palette[slot[5:]])
+        if EDITOR.set_lod_from_static_mesh(tree,1,far,0,True)!=1:
+            raise RuntimeError('Cannot attach the distant crown to '+key)
+        if not EDITOR.set_lod_screen_sizes(tree,[1.,.145 if key=='TaigaYoung' else .285]):
+            raise RuntimeError('Missing LOD transition for '+key)
+        if not LIB.save_loaded_asset(far,False):raise RuntimeError('Cannot save '+far.get_name())
+    for lod in (0,1):
+        for i,slot in enumerate(slots):
+            if EDITOR.get_lod_material_slot(tree,lod,i)!=i:
+                raise RuntimeError('Wrong LOD slot on '+key)
+    for i,slot in enumerate(slots):
+        if tree.get_material(i)!=palette[slot[5:]]:tree.set_material(i,palette[slot[5:]])
+    if tips.get_material(0)!=palette['Tips']:tips.set_material(0,palette['Tips'])
+    for model in (tree,tips):
+        if not LIB.save_loaded_asset(model,True):raise RuntimeError('Cannot save '+model.get_name())
+    ue.log(f'WLG: {key} {tree.get_num_triangles(0)}/{tree.get_num_triangles(1)} {EDITOR.get_lod_screen_sizes(tree)}')
+    return tree,tips
+
+
+def decorated_spruce(palette):
+    tree=mesh('TaigaFestive')
+    bindings={'TaigaBark':'Bark','TaigaNeedle':'Needle','TaigaSnow':'Snow','PorchTips':'Tips'}
+    for slot,part in bindings.items():
+        i=tree.get_material_index(slot)
+        if i<0:raise RuntimeError('Missing tree material '+slot)
+        if tree.get_material(i)!=palette[part]:tree.set_material(i,palette[part])
+    if not LIB.save_loaded_asset(tree,True):raise RuntimeError('Cannot save the porch spruce')
+    return tree
 
 
 def surfaces():
@@ -84,7 +178,7 @@ def surfaces():
                    mip_gen_settings=ue.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
     return {'SkyDome':D['sky'](skytex,'M_Night_'+name,doc['lights']['sky_gain']),
             'Ground':D['snow'](texture('Snow_'+name,srgb=True),'M_WindSnow_'+name),
-            'Lake':ice(),'SnowBank':bank()}
+            'Lake':ice()}
 
 
 def build():
@@ -100,7 +194,15 @@ def build():
     if any(len(groups[k])!=1 for k in ('Ground','Lake','Cabin','Mill')):
         raise RuntimeError('Missing unique landmarks.')
     groups['SkyDome']=[(ue.Vector(),ue.Rotator(),ue.Vector(1,1,1))]
-    props={'BoughA','BoughB','YoungFir','FrostReed','IceShards','SnowBank'}
+    props={'FrostReed','IceShards'}
+    palette=canopy_materials()
+    # Consolidate the additional needle layers to one HISM per species.
+    crowns={}
+    for k in list(groups):
+        species=family(k)
+        if not species:continue
+        if species not in crowns:crowns[species]=conifer(species,palette)
+        groups[species+'Tips'].extend(groups[k])
     models={'Ground':mesh('Land_'+name,True),'Lake':mesh('IceSurface',True),'SkyDome':mesh('BorealSky')}
     for k in groups:
         if k in models:continue
@@ -112,12 +214,16 @@ def build():
             else:
                 models[k]=LIB.duplicate_asset(SH['get_mesh'](k).get_path_name(),dst)
             SH['ground_collision'](models[k],True)
+        elif k=='F_NewYearTree':
+            models[k]=decorated_spruce(palette)
         elif k in props:
             models[k]=mesh(k)
-        elif k.startswith(('Fir','Pine')) or k in ('D_Sapling','Marker'):
-            key='FirDistant' if k=='D_Sapling' else k
-            folder=ROOT.parent/'Data'/('Dusk' if k=='Marker' else 'Meshes')
-            models[k]=asset(folder/('Tw_'+key+'.glb'),ue.StaticMesh)
+        elif family(k):
+            models[k]=crowns[family(k)][0]
+        elif k.endswith('Tips') and k[:-4] in crowns:
+            models[k]=crowns[k[:-4]][1]
+        elif k=='Marker':
+            models[k]=asset(ROOT.parent/'Data'/'Dusk'/'Tw_Marker.glb',ue.StaticMesh)
         else:
             models[k]=SH['get_mesh'](k)
     mats=surfaces()
@@ -128,17 +234,17 @@ def build():
     for key,group in groups.items():
         comp=populate(key,models[key],group)
         if key in mats:comp.set_material(0,mats[key])
-        if key in props or key=='SkyDome' or key.startswith(('D_','F_','Pine','Fir')):
+        if key in props or key=='SkyDome' or family(key) or key.startswith(('D_','F_','Taiga')):
             comp.set_collision_profile_name('NoCollision')
             comp.get_owner().set_actor_enable_collision(False)
         elif key in ('Ground','Lake'):
             comp.set_collision_profile_name('BlockAll')
             comp.set_editor_property('can_ever_affect_navigation',False)
-        if key in ('SkyDome','BoughA','BoughB','YoungFir','FrostReed','IceShards','Lake'):
+        if key.endswith('Tips') or key in ('SkyDome','FrostReed','IceShards','Lake'):
             comp.set_cast_shadow(False)
         if isinstance(comp,ue.InstancedStaticMeshComponent):
-            limits={'YoungFir':(25,34),'SnowBank':(64,84),'IceShards':(51,68),'FrostReed':(63,80)}
-            if key.startswith('Bough'):
+            limits={'YoungFir':(49,67),'IceShards':(51,68),'FrostReed':(63,80)}
+            if key.endswith('Tips'):
                 end=doc['needle_range']
                 comp.set_cull_distances(int((end-4)*100),int(end*100))
             elif key in limits:
@@ -159,9 +265,6 @@ def build():
     ue.get_editor_subsystem(ue.UnrealEditorSubsystem).set_level_viewport_camera_info(
         start+ue.Vector(0,0,42),ue.Rotator(pitch=6,yaw=doc['start_yaw']))
     if not SAVE.save_map(world,LEVEL):raise RuntimeError('Cannot save '+LEVEL)
-    # UE marks the new bank material for instancing when it renders the first group.
-    if not LIB.save_loaded_asset(mats['SnowBank'],True):
-        raise RuntimeError('Cannot save instanced snow material for '+LEVEL)
     ue.log(f'WLG: saved {LEVEL}, {len(doc["objects"])} placements')
 
 

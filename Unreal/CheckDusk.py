@@ -41,6 +41,47 @@ def check(world):
         if count > 1:
             batch = obj.get_component_by_class(ue.InstancedStaticMeshComponent)
             require(batch and batch.get_instance_count() == count, "Missing instances in " + key)
+    # Every layout group must get the same crown regardless of its distance
+    # to the trail. Old scene labels survive as addresses for custom layouts.
+    require("WLG_SnowBank" not in labels and "SnowBank" not in doc["counts"],
+            "Found separate snow banks instead of the continuous terrain.")
+    require(not any(k.startswith("WLG_Bough") for k in labels), "Old branch overlay is still present.")
+    require(labels["WLG_Ground"].static_mesh_component.static_mesh.get_num_triangles(0) == 245760,
+            "The continuous metre-grid terrain was simplified.")
+    tree_count = 0
+    for kind, prefix in (("TaigaFir", "Fir"), ("TaigaPine", "Pine"), ("TaigaYoung", "YoungFir")):
+        total = 0
+        for key, amount in doc["counts"].items():
+            if not key.startswith(prefix):
+                continue
+            obj = labels["WLG_" + key]
+            comp = obj.get_component_by_class(ue.StaticMeshComponent)
+            model = comp.static_mesh
+            require(model.get_name() == kind and meshes.get_lod_count(model) == 2,
+                    "Old or incomplete tree in " + key)
+            require(model.get_num_triangles(0) > model.get_num_triangles(1) > 160,
+                    "Missing reduced canopy for " + key)
+            for lod in (0, 1):
+                slot = meshes.get_lod_material_slot(model, lod, 1)
+                mat = comp.get_material(slot)
+                require(mat.get_name() == "M_TaigaNeedle" and mat.get_editor_property("two_sided")
+                        and mat.get_editor_property("blend_mode") == ue.BlendMode.BLEND_MASKED,
+                        f"Needle material missing from {key} LOD {lod}.")
+            total += amount
+        if not total:
+            continue
+        tree_count += total
+        detail = labels["WLG_" + kind + "Tips"].get_component_by_class(ue.StaticMeshComponent)
+        require(detail.static_mesh.get_name() == kind + "Tips" and not detail.get_owner().get_actor_enable_collision(),
+                "Wrong close-up model for " + kind)
+        if total > 1:
+            require(detail.get_instance_count() == total and
+                    detail.get_editor_property("instance_end_cull_distance") == int(100 * doc["needle_range"]),
+                    "Missing or uncapped shoots on " + kind)
+    festive = labels["WLG_F_NewYearTree"].static_mesh_component
+    require(festive.static_mesh.get_name() == "TaigaFestive" and
+            festive.get_material(festive.static_mesh.get_material_index("Lamp")).get_name() == "M_Bulb",
+            "Porch spruce or its lights are missing.")
     lamps = [a.get_component_by_class(ue.PointLightComponent) for a in actors if isinstance(a, ue.PointLight)]
     require(len(lamps) == doc["counts"].get("Marker", 0) + 5, "Missing light sources.")
     for light in lamps:
@@ -85,7 +126,7 @@ def check(world):
                        ("South", 0, -15600), ("North", 0, 15600)):
         sweep(ue.Vector(x * .97, y * .97, 4300), ue.Vector(x * 1.03, y * 1.03, 4300),
               "WLG_Edge" + side)
-    ue.log(f"WLG: PASS {level}. Sky, {len(lamps)} lights, porch, 5 ice samples, {nodes} trail points, 4 edges.")
+    ue.log(f"WLG: PASS {level}. Sky, {tree_count} trees with shoots, {len(lamps)} lights, porch, 5 ice samples, {nodes} trail points, 4 edges.")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,56 @@ def routes(paths, x, y):
 def rounded(vals):
     return [round(float(v),4) for v in vals]
 
+def snow_surface(x,y,trail,shore,curl,wind,objects,ridges,spec):
+    """Wind-packed snow depth in metres on the same vertices as the walkable land."""
+    collect=np.zeros_like(curl)
+    gust=random.Random(spec['seed']+7921).uniform
+    axis=gust(-.85,.85)
+    down_x,down_y=m.cos(axis),m.sin(axis)
+    # A shared wind field warps neighbouring ridges together. Elongated tails
+    # taper behind trunks, with a shorter face looking upwind.
+    def deposit(a,b,angle,length,width,amount):
+        radius=3.6*max(length,width)+1
+        ix=slice(*x[0].searchsorted((a-radius,a+radius)))
+        iy=slice(*y[:,0].searchsorted((b-radius,b+radius)))
+        u=x[:,ix]-a+.45*curl[iy,ix]
+        v=y[iy,:]-b+.28*wind[iy,ix]
+        c,s=m.cos(angle),m.sin(angle)
+        t=(u*c+v*s)/length
+        across=(v*c-u*s)/width-.19*np.sin(t*2.35)
+        collect[iy,ix]+=amount*np.exp(-((t/np.where(t>0,1.31,.84))**2+across**2))
+
+    for obj in objects:
+        key=obj['mesh']
+        if not (key.startswith(('Fir','Pine')) or key in
+                ('YoungFir','D_Willow','D_Rowan','D_Fallen','Boulder','D_Stump')):
+            continue
+        a,b,_=obj['p']
+        size=min(1.25,max(.4,obj['s'][0]))
+        if gust(0,1)>.38+.38*size:continue
+        gap=gust(.65,1.55)*size
+        deposit(a+gap*down_x,b+gap*down_y,axis+gust(-.4,.4),
+                gust(1.45,3.8)*size+.55,gust(.9,1.5)*size+.55,gust(.19,.62)*size)
+    # Only some stretches of the trail and shore trap wind-blown snow.
+    # Overlapping deposits merge into broad lips, without a chain of mounds.
+    for a,b,angle,length,width,height in ridges:
+        if gust(0,1)<.47:continue
+        if m.cos(angle-axis)<0:angle+=m.pi
+        deposit(a,b,angle+gust(-.3,.3),length*gust(1.2,2.1),width+.65,height*1.35)
+    loose=.34+.22*curl+.105*wind
+    cover=loose*ease(1.15,4.6,trail)*ease(1.006,1.21,shore)
+    cover+=1.13*np.tanh(collect*(1.0+.38*curl))
+    # One short smoothing pass removes sub-cell ridges at the 1 m resolution.
+    for dim in (0,1):
+        pad=np.pad(cover,((1,1),(1,1)),mode='edge')
+        cover=.6*cover+.2*((pad[2:,1:-1]+pad[:-2,1:-1]) if dim==0 else
+                           (pad[1:-1,2:]+pad[1:-1,:-2]))
+    mask=ease(1.1,3.3,trail)*ease(1.0,1.075,shore)
+    for building in (spec['cabin'],spec['mill']):
+        a,b=building['xy']
+        mask*=ease(11,17,np.hypot(x-a,y-b))
+    return spec['relief']['drift']*mask*cover
+
 def build(spec,dest):
     name=spec['level']
     if not re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,23}',name): raise ValueError('Unsafe or long level name')
@@ -79,16 +129,12 @@ def build(spec,dest):
     U,V=(x+W)/(2*W),(y+H)/(2*H)
     curl=geo.noise(U,V,38,33)
     wind=geo.noise(U,V,133,91)
-    bank=(.6+.26*curl+.16*wind)*np.exp(-((D-2.27+.29*wind)/1.07)**2)
-    drift=ease(1.3,4,D)*(.67+.34*curl+.23*wind+.1*np.sin(x*.71+y*1.72))
-    z=np.maximum(z,.24)+rel['drift']*(bank+drift)
-    z=water+(z-water)*ease(1.025,1.6,S)
+    z=water+(np.maximum(z,.24)-water)*ease(1.025,1.6,S)
     # Snow covers the perimeter of the ice. Keep every interior triangle below the lake.
     z+=-.21*(1-ease(.944,1.015,S))+ease(.975,1.045,S)*(.19+.05*wind)*(1-ease(1.055,1.24,S))
     for b in C,M:
         bx,by=b['xy']
         z=b['floor']+(z-b['floor'])*ease(11,28,np.hypot(x-bx,y-by))
-    if z.min() < -6 or z.max()>44: raise ValueError('Terrain outside the supported play volume')
     def sample(field,x,y):
         i,j=m.floor(x),m.floor(y)
         a,b=x-i,y-j
@@ -98,28 +144,12 @@ def build(spec,dest):
     def ground(x,y):return sample(z,x,y)
     def distance(x,y):return sample(D,x,y)
     def clearance(x,y):return min(m.dist((x,y),b['xy']) for b in (C,M))
-    for path in paths:
-        for a,b in zip(path,path[1:]):
-            if abs(ground(*a)-ground(*b))>max(.04,.64*m.dist(a,b)):
-                raise ValueError(f'Trail too steep near {a}, adjust control points or hills')
-    u,v,uv,idx=geo.grid(W*2,H*2)
-    gy,gx=np.gradient(z)
-    n=np.stack([-gx,-gy,np.ones_like(z)],axis=-1).reshape(-1,3)
-    n/=np.linalg.norm(n,axis=1,keepdims=True)
-    geo.glb('Land_'+name,np.stack([u*2*W-W,v*2*H-H,z],axis=-1).reshape(-1,3),n,uv,idx)
-    # Shared snow bank mesh with curved normals, submerged skirt, asymmetric lee side.
-    bu,bv,buv,bidx=geo.grid(22,16)
-    bx,by=bu*2-1,bv*2-1
-    bz=np.exp(-2.95*((bx-.14*np.cos(4*by))**2+(by-.12*bx)**2))*(1+.12*np.sin(bx*5+by*2))-.16
-    bz-=.62*ease(.62,1.,np.maximum(abs(bx),abs(by)))
-    gy,gx=np.gradient(bz,2./16,2./22)
-    ns=np.stack([-gx,-gy,np.ones_like(bz)],axis=-1).reshape(-1,3)
-    ns/=np.linalg.norm(ns,axis=1,keepdims=True)
-    geo.glb('SnowBank',np.stack([bx,by,bz],axis=-1).reshape(-1,3),ns,buv,bidx)
-    objects=[]
+    # Choose XY positions first, then settle the props on the final snow surface.
+    objects,anchored,ridges=[],[],[]
     def place(key,x,y,yaw=0,s=1,dz=0,height=None):
-        p=[x,y,(ground(x,y) if height is None else height)+dz]
+        p=[x,y,(0 if height is None else height)+dz]
         objects.append(dict(mesh=key,p=rounded(p),yaw=round(yaw,3),s=rounded(s if isinstance(s,(tuple,list)) else [s]*3)))
+        if height is None:anchored.append((objects[-1],dz))
     place('Ground',0,0,height=0)
     place('Lake',cx,cy,s=(sx,sy,1),height=water)
     place('Cabin',*C['xy'],C['yaw'])
@@ -157,11 +187,10 @@ def build(spec,dest):
     def tree(x,y,sc,pine,near,angle):
         kind=('Pine' if pine else 'Fir')+(rng.choice('AB') if near else 'Distant')
         place(kind,x,y,angle,(sc,sc,sc*r(.9,1.16)))
+        # Keep the original seed sequence when upgrading a saved 0.4 layout.
+        # The old three boughs consumed six draws on this subset of the trees.
         if near and not pine and sc>.51 and distance(x,y)<8.7:
-            for i in range(3):
-                rot=angle+120*i+r(-24,24)
-                scale=sc*r(.81,1.06)
-                place('BoughA' if i%2 else 'BoughB',x,y,rot,scale,dz=sc*(1.46+i*.46))
+            for _ in range(6):rng.random()
     # Frame the walk with two close but off-axis firs near the start.
     for a,b in ((3.85,-3.42),(6.75,3.98),(12.3,-4.65)):
         X,Y=frame(C,8+a,b)
@@ -190,7 +219,7 @@ def build(spec,dest):
         if d<4.2 or (d<6.5 and rng.random()<.32):
             place('YoungFir',X,Y,r(0,360),sc)
         else:
-            place('D_Sapling',X,Y,r(0,360),(.257*sc,.257*sc,.194*sc))
+            place('YoungFir',X,Y,r(0,360),(1.05*sc,1.05*sc,1.16*sc))
         young+=1
     for path in paths:
         for i,((a,b),(xx,yy)) in enumerate(zip(path,path[1:])):
@@ -198,7 +227,7 @@ def build(spec,dest):
             for sgn in (-1,1):
                 X,Y=xx-sgn*m.sin(rot)*r(2.6,4.1),yy+sgn*m.cos(rot)*r(2.6,4.1)
                 if distance(X,Y)<2.38 or clearance(X,Y)<10 or lampdist(X,Y)<1.2 or shore(X,Y)<1.025:continue
-                place('SnowBank',X,Y,m.degrees(rot)+r(-18,18),(r(1.65,3.2),r(.85,1.48),r(.24,.81)),dz=-.055)
+                ridges.append((X,Y,rot+m.radians(r(-18,18)),r(1.65,3.2),r(.85,1.48),r(.24,.81)))
                 if i%23==7 and sgn==1:place('D_Waypost',X,Y,m.degrees(rot))
     for i in range(510):
         theta=r(0,m.tau);a,b=m.cos(theta),m.sin(theta)
@@ -213,11 +242,26 @@ def build(spec,dest):
             place('IceShards',X,Y,r(0,360),r(.42,1.4),height=water)
         elif i%4==0:
             X,Y=pos(r(.66,2.1))
-            place('SnowBank',X,Y,m.degrees(theta)+90,(r(1.4,3.15),r(.65,1.43),r(.28,.71)),dz=-.035)
+            ridges.append((X,Y,theta+m.pi/2,r(1.4,3.15),r(.65,1.43),r(.28,.71)))
         else:
             X,Y=pos(r(-.7,1.25))
             if m.sin(6*theta+1.1)+m.sin(11*theta)<-.15: continue
-            place('FrostReed',X,Y,r(0,360),r(.45,1.17),height=max(water,ground(X,Y))-.022)
+            place('FrostReed',X,Y,r(0,360),r(.45,1.17),dz=-.022)
+    z+=snow_surface(x,y,D,S,curl,wind,objects,ridges,spec)
+    if z.min() < -6 or z.max()>44: raise ValueError('Terrain outside the supported play volume')
+    for obj,offset in anchored:
+        floor=ground(*obj['p'][:2])
+        if obj['mesh']=='FrostReed':floor=max(floor,water)
+        obj['p'][2]=round(floor+offset,4)
+    for line in paths:
+        for a,b in zip(line,line[1:]):
+            if abs(ground(*a)-ground(*b))>max(.04,.64*m.dist(a,b)):
+                raise ValueError(f'Trail too steep near {a}, adjust control points or hills')
+    u,v,uv,idx=geo.grid(W*2,H*2)
+    gy,gx=np.gradient(z)
+    n=np.stack([-gx,-gy,np.ones_like(z)],axis=-1).reshape(-1,3)
+    n/=np.linalg.norm(n,axis=1,keepdims=True)
+    geo.glb('Land_'+name,np.stack([u*2*W-W,v*2*H-H,z],axis=-1).reshape(-1,3),n,uv,idx)
     # A seamless snow field with fine wind-scouring and two shallow sled grooves.
     U,V=geo.axes(2048,2048)
     d=routes(paths,U*2*W-W,V*2*H-H)
@@ -227,7 +271,6 @@ def build(spec,dest):
     value=.876+.029*geo.noise(U,V,31,24)+.033*wind+.016*rough
     packed=1-ease(1.04,1.89,trail)
     value-=.107*packed+.096*np.exp(-((trail-.41)/.135)**2)*packed
-    value+=.04*np.exp(-((trail-2.2)/.39)**2)
     geo.png('Snow_'+name,np.stack([value-.035*packed,value+.017,value+.037],axis=-1))
     spawn=[*start,C['floor']+1.40]
     doc=dict(level=name,seed=seed,start=rounded(spawn),start_yaw=C['yaw']-5,objects=objects,

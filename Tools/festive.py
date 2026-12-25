@@ -135,15 +135,15 @@ def star(g,z,r):
                 g.tri(mat,ring[j-1],p,apex)
 
 
-def new_year_tree(g,rng):
-    g.rod('Bark',(0,0,-.095),(0,0,3.12),.113,.023,9)
+def new_year_tree(g,rng,branch=None):
+    if not branch:g.rod('Bark',(0,0,-.095),(0,0,3.12),.113,.023,9)
     # Whorls have gaps between the boughs, flecks of snow sit above dark skirts.
     for i,(h,r,n) in enumerate(((.86,1.03,14),(1.24,.963,14),(1.62,.819,13),
                                  (1.96,.707,12),(2.28,.573,10),(2.56,.438,9),
                                  (2.79,.325,7),(2.976,.181,6))):
         def pt(a,d,z):
             return d*cos(a),d*sin(a),z
-        g.rod('PineNeedles',(0,0,h-.248),(0,0,h+.23),r*.688,r*.195,10)
+        if not branch:g.rod('PineNeedles',(0,0,h-.248),(0,0,h+.23),r*.688,r*.195,10)
         balls=[]
         for j in range(n):
             angle=tau*(j+.45*(i%2)+rng.uniform(-.064,.064))/n
@@ -151,23 +151,29 @@ def new_year_tree(g,rng):
             width=.87*radius*3.14159/n
             tip_z=h-.37*radius+rng.uniform(-.037,.034)
             tip=pt(angle,radius,tip_z)
-            def span(a,w):
-                return (-sin(a)*w,cos(a)*w,0)
-            leaf(g,(0,0,h+.086),tip,span(angle,width*1.27),
-                 (0,0,.115),'PineNeedles',True)
-            for d in (-1,1):
-                theta=angle+d*tau*.376/n
-                leaf(g,pt(angle,radius*.32,h-.061),
-                     pt(theta,radius*.893,tip_z-.062),span(theta,width*.732),
-                     (0,0,.078),'SilverFir',j%3!=1)
+            if branch:
+                branch((0,0,h+.086),tip,angle,width)
+            else:
+                def span(a,w):
+                    return (-sin(a)*w,cos(a)*w,0)
+                leaf(g,(0,0,h+.086),tip,span(angle,width*1.27),
+                     (0,0,.115),'PineNeedles',True)
+                for d in (-1,1):
+                    theta=angle+d*tau*.376/n
+                    leaf(g,pt(angle,radius*.32,h-.061),
+                         pt(theta,radius*.893,tip_z-.062),span(theta,width*.732),
+                         (0,0,.078),'SilverFir',j%3!=1)
             if (j+i)%2==0 and i<6:
                 # Suspend a red or gold bauble from the upper edge of the tip.
-                size=.092-.006*i
-                base=add(tip,.024*cos(angle),.024*sin(angle),-.069)
+                size=(.063-.004*i) if branch else (.092-.006*i)
+                drop=.056 if branch else .069
+                base=add(tip,.024*cos(angle),.024*sin(angle),-drop)
                 g.rod(GOLD,add(tip,0,0,.019),base,.012,.014,5,False)
                 g.rod(GOLD,base,add(base,0,0,-.029),size*.29,size*.29,6)
-                bead(g,RED if (j//2+i)%2 else GOLD,add(base,0,0,-size-.021),
-                     size,9,6)
+                center=add(base,0,0,-size-.021)
+                bead(g,RED if (j//2+i)%2 else GOLD,center,
+                     size,18 if branch else 9,12 if branch else 6)
+                if branch:g.centers.append((center,size))
             balls.append(pt(angle,radius*.982,tip_z+.021))
         # Dip a string of lights between each pair of neighbouring branches.
         for j,p in enumerate(balls):
@@ -175,8 +181,9 @@ def new_year_tree(g,rng):
             mid=add(tuple((a+b)*.5 for a,b in zip(p,q)),0,0,-.064)
             g.rod('PineNeedles',p,mid,.007,.007,3,False)
             g.rod('PineNeedles',mid,q,.007,.007,3,False)
-            bead(g,'Lamp',mid,.043 if i<5 else .034,6,4,(1.,1.,1.13))
-    g.rod('FreshSnow',(0,0,2.928),(0,0,3.13),.128,.021,7)
+            bead(g,'Lamp',mid,((.028 if i<5 else .024) if branch else (.043 if i<5 else .034)),
+                 10 if branch else 6,6 if branch else 4,(1.,1.,1.13))
+    if not branch:g.rod('FreshSnow',(0,0,2.928),(0,0,3.13),.128,.021,7)
     g.rod(GOLD,(0,0,3.04),(0,0,3.35),.026,.018,6)
     star(g,3.346,.307)
 
