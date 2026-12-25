@@ -66,6 +66,10 @@ def prepare(root, engine):
 
     ini = target / "Config/DefaultEngine.ini"
     original = (base / "Config/DefaultEngine.ini").read_text(encoding="utf-8-sig")
+    section = "[/Script/EngineSettings.GameMapsSettings]"
+    if section in original:
+        head, rest = original.split(section, 1)
+        original = head + ("[" + rest.split("[", 1)[1] if "[" in rest else "")
     ini.write_text(original.rstrip() + "\n\n[/Script/EngineSettings.GameMapsSettings]\n"
                    f"EditorStartupMap={MAP}\nGameDefaultMap={MAP}\nGlobalDefaultGameMode={MODE}\n",
                    encoding="utf-8")

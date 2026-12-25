@@ -53,19 +53,35 @@ def inspect_plugin(path, engine_id):
 
 
 def choose_project(engine_id):
+    source = ROOT / "Unreal" / MAP_FILE
+
+    def current(directory):
+        if not (directory / "WLGForest.uproject").is_file() or not (directory / MAP_FILE).is_file():
+            return False
+        if not source.is_file():
+            return True
+        a, b = source.stat(), (directory / MAP_FILE).stat()
+        return (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+
     walk = ROOT / "Local/Walk"
     module_file = walk / "Binaries/Win64/UnrealEditor.modules"
-    if module_file.is_file() and (walk / "WLGForest.uproject").is_file() and (walk / MAP_FILE).is_file():
+    if module_file.is_file() and current(walk):
         manifest = read(module_file)
         name = manifest.get("Modules", {}).get("WLGForest")
         if name and manifest.get("BuildId") == engine_id and (module_file.parent / name).is_file():
-            source = ROOT / "Unreal" / MAP_FILE
-            if source.is_file():
-                a, b = source.stat(), (walk / MAP_FILE).stat()
-                require((a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns),
-                        "Walk map is out of date. Run Setup/Playtest/Walk.cmd build.")
             return walk, LEVEL + "?game=/Script/WLGForest.WLGWalkMode"
-    print("Walk module not built. Running the map with its default pawn.")
+    preview = ROOT / "Local/Preview"
+    if (preview / ".wlg-local-first-person").is_file() and current(preview):
+        mode = "/Game/FirstPerson/Blueprints/BP_FirstPersonGameMode.BP_FirstPersonGameMode_C"
+        require((preview / "Content/FirstPerson/Blueprints/BP_FirstPersonGameMode.uasset").is_file()
+                and (preview / "Content/Input/IMC_Default.uasset").is_file(),
+                "Incomplete preview. Run Setup/Playtest/Preview.cmd build.")
+        print("Using local UE first-person template.")
+        return preview, LEVEL + "?game=" + mode
+    for directory, name in ((walk, "Walk"), (preview, "Preview")):
+        if (directory / MAP_FILE).is_file() and not current(directory):
+            raise ValueError(f"{name} map is out of date. Run Setup/Playtest/{name}.cmd build.")
+    print("No prepared walk or preview. Running the map with its default pawn.")
     return ROOT / "Unreal", LEVEL
 
 
