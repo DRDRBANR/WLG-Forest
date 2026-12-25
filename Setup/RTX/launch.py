@@ -10,7 +10,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Setup/Playtest"))  # Play-RTX.cmd uses isolated Python.
-from preview import require_map, selected_level
+from preview import require_map, selected_level, prepare, GAME_MODE
+sys.path.insert(0, str(ROOT / "Setup/RTX"))
+import ue_clas
+import clas_log
 
 LEVEL = selected_level()
 MAP_FILE = "Content/" + LEVEL.removeprefix("/Game/") + ".umap"
@@ -114,14 +117,22 @@ def report(lines):
     return state, (failures or creation or matches)[-4:]
 
 
+def session_command(cmd, cvars, log, clas=False):
+    # UE parses -Key="value with spaces", not a quoted entire switch.
+    options = ' -ExecCmds="' + ",".join(cvars) + '" -abslog="' + str(log) + '"'
+    return subprocess.list2cmdline(cmd) + options + (ue_clas.PROBE if clas else "")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--safe", action="store_true", help="DX11 with DLSS disabled")
+    parser.add_argument("--clas", action="store_true", help="NVIDIA cluster ray tracing for Nanite foliage")
     parser.add_argument("--check", action="store_true", help="validate only")
     parser.add_argument("descriptor", type=Path, nargs="?", help="local official DLSS.uplugin")
     args = parser.parse_args()
-    require(not (args.safe and args.descriptor), "Do not combine --safe with DLSS.")
+    require(not (args.safe and (args.descriptor or args.clas)), "DX11 cannot run CLAS or DLSS.")
+    require(not (args.clas and "WLG_Prototype/" in LEVEL), "Select a Boreal map for CLAS.")
     engine = args.engine.resolve() / "Engine"
     exe = engine / "Binaries/Win64/UnrealEditor.exe"
     require(exe.is_file(), "Win64 UnrealEditor.exe not found.")
@@ -130,7 +141,16 @@ def main():
             and "+Release-5.9" in build.get("BranchName", ""), "Use the UE 5.9 release from Epic.")
     engine_id = read(exe.with_name("UnrealEditor.modules"))["BuildId"]
     require(engine_id and str(engine_id) != "0", "No editor BuildId.")
-    directory, url = choose_project(engine_id)
+    if args.clas:
+        if os.name == "nt":
+            names = gpu_names()
+            if names:
+                print("NVIDIA:", names)
+                require("RTX" in names.upper(), "No RTX detected. Use Play-Windows.cmd.")
+        directory = prepare(ROOT, engine.parent, profile=ue_clas).parent
+        url = LEVEL + "?game=" + GAME_MODE
+    else:
+        directory, url = choose_project(engine_id)
     project = directory / "WLGForest.uproject"
     require(read(project)["EngineAssociation"] == "5.9", "Check the project engine version.")
     print("Engine BuildId:", engine_id, " | Project:", project)
@@ -140,6 +160,11 @@ def main():
     cmd = [str(exe), str(project), url, "-game", "-windowed", "-ResX=1600", "-ResY=900",
            "-dx11" if args.safe else "-dx12"]
     cvars = ["stat fps"]
+    if args.clas:
+        cmd += ["-sm6"]
+        cvars += ["r.RayTracing.Nanite.Mode", "r.RayTracing.Shadows"]
+        print("Requesting NVIDIA CLAS and ray traced moon shadows. F7: stats, F8: log a sample.")
+        print("First run can take time to compile DX12 shaders. Alt+F4 closes the game.")
     if args.descriptor:
         path = args.descriptor.resolve(strict=True)
         other = [p for p in plugin_dirs(engine, directory) if p.resolve() != path]
@@ -155,7 +180,7 @@ def main():
         cmd.append("-EnablePlugins=DLSS")
         cvars += ["r.AntiAliasingMethod 2", "r.TemporalAA.Upsampling 1",
                   "r.NGX.DLSS.Enable 1", "r.ScreenPercentage 66.667", "r.NGX.DLSS.Enable"]
-        print("Requesting DLSS Super Resolution. No frame generation or ray tracing requested.")
+        print("Requesting DLSS Super Resolution. Frame generation is off.")
     else:
         cmd.append("-DisablePlugins=DLSS")
         cvars += ["r.AntiAliasingMethod 2" if args.safe else "r.AntiAliasingMethod 4",
@@ -174,11 +199,17 @@ def main():
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".log")
     print("Local session log:", log, flush=True)
-    # UE parses -Key="value with spaces", not a quoted entire switch.
-    options = ' -ExecCmds="' + ",".join(cvars) + '" -abslog="' + str(log) + '"'
-    process = subprocess.run(subprocess.list2cmdline(cmd) + options, executable=str(exe),
+    process = subprocess.run(session_command(cmd, cvars, log, args.clas), executable=str(exe),
                              env=env, cwd=exe.parent, shell=False)
     status = process.returncode
+    if args.clas:
+        lines = log.read_text(encoding="utf-8-sig", errors="replace").splitlines() if log.is_file() else []
+        state, hints = clas_log.report(lines)
+        summary = [state, *hints, f"Map: {LEVEL}", f"Exit: {status}", f"Log: {log.name}"]
+        print(*summary, sep="\n")
+        log.with_suffix(".txt").write_text("\n".join(summary)+"\n", encoding="utf-8")
+        if not state.startswith("CLAS activity confirmed") or status:
+            print("For the standard renderer start Play-Windows.cmd.")
     if args.descriptor and log.exists():
         state, hints = report(log.read_text(encoding="utf-8-sig", errors="replace").splitlines())
         print(state, *hints, sep="\n")

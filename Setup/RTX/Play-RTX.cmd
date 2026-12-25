@@ -9,6 +9,6 @@ if errorlevel 1 goto failed
 pause
 exit /b 0
 :failed
-echo Setup stopped. Check the message above. To play without DLSS, run Play-RTX.cmd --safe.
+echo Setup stopped. Check the message above. For normal play use Play-Windows.cmd or Play-Windows.cmd --safe.
 pause
 exit /b 1

@@ -19,18 +19,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # The Unreal interpreter runs isolated.
 import nvforest
 import wlg_biome
+import wlg_scatter
 
 ROOT = HERE.parents[1]
 LOCAL = ROOT/"Local/RTX"
 BINARY = "dx12_forest_ray_tracing.exe"
 REV = "86e32b7be0cdea001c2f5ec675ee4dffe64e331d"
-MESHES = ROOT/"Data/Meshes"
+MESHES = ROOT/"Data/Boreal"
 
 
 def source_paths():
     return [*nvforest.layout_files(), ROOT/"Tools/generate.py", HERE/"nvforest.py",
             HERE/"wlg_biome.py", HERE/"nvidia_forest.py",
-            *(MESHES/("Tw_"+name+".glb") for name in wlg_biome.SPECIES)]
+            *wlg_biome.source_paths(MESHES), *wlg_scatter.source_paths()]
 
 
 def write_json(path, obj):
@@ -55,11 +56,16 @@ def export(base, budget):
             with contextlib.redirect_stdout(io.StringIO()):
                 config_path = nvforest.generate(out, bench_views=views)
             plants = wlg_biome.export(MESHES, out/"WLG-Plants")
+            world = json.loads(sources[0].read_text(encoding="utf-8-sig"))
+            total = wlg_scatter.export(world, out)
+            print(f"WLG layout: {total} trees, species + ground coordinates.")
             data = json.loads(config_path.read_text(encoding="utf-8"))
             data.update({
                 "biome": "WLG-Plants", "forestPtlasMaxInstanceCountPercentage": budget,
                 "maxPlantsPerHectareMedium": 0,
-                "maxPlantsPerHectareSmall": 0, "maxPlantsPerHectareGroundCover": 0,
+                "maxPlantsPerHectareGroundCover": 0,
+                "player": {"mode": 1, "preventBelowGround": True, "restrictToTerrainBounds": True},
+                "dlss": {"mode": 3, "useRR": True},
                 "hdr": False, "hdrCompositing": False,
                 "environment": {"dayOfYear": 359, "timeOfDay": 16.25,
                                 "cloudCover": 0.32, "skyBrightness": 0.82, "useSkylight": True},
@@ -68,13 +74,15 @@ def export(base, budget):
                               "bloom": {"intensity": 0.035, "threshold": 1.65}},
                 "lights": {"enabled": False}
             })
-            write_json(config_path, data)
             write_json(out/"PlantCounts.json", plants)
             # Camera offset is constant for all WLG views. Camera axes in
             # NVIDIA are (x,height,y) relative to the minimum terrain height.
             y0 = next(v for v in views if v["name"] == "BlueIce")["pos"][2]-data["camera"]["eye"][1]
             def camera_space(v):
                 return [v[0], round(v[2]-y0, 4), v[1]]
+            first = next(v for v in views if v["name"] == "Porch")
+            data["camera"].update(eye=camera_space(first["pos"]), ctr=camera_space(first["target"]))
+            write_json(config_path, data)
             bench = {"warmupFrames": 60, "frames": 120, "rounds": 2, "fps": 60,
                      "order": "rotate", "output": "stats.csv",
                      "views": [{"name": v["name"], "camera": {
@@ -85,7 +93,8 @@ def export(base, budget):
             write_json(out/"WLG-Bench.json", bench)
             out.rename(dest)
     for name in ("Height.exr", "Zones.png", "Canopy.png", "Snow.png", "WLG.nvforest",
-                 "WLG-Bench.json", *("WLG-Plants/Tw_"+k+".xml" for k in wlg_biome.SPECIES)):
+                 "WLG-Bench.json", "PlantCounts.json", wlg_scatter.FILENAME,
+                 *("WLG-Plants/"+k for k in wlg_biome.output_names())):
         item = dest/name
         if not item.is_file() or not item.stat().st_size:
             raise ValueError(f"Incomplete local output {item}. Rename {dest.name} and retry.")
@@ -177,6 +186,10 @@ def main():
             errors.append(f"Path outside the system code page: {path}")
     if errors:
         raise ValueError("\n".join(errors))
+    if wlg_scatter.has_importer(exe):
+        print("WLG placement importer detected. Look for WLGPTLAS_POSITION_V1 in the renderer log.")
+    else:
+        print("Stock renderer: procedural placement only. Run Build-NVIDIA.cmd for WLG positions.")
     print("Basic checks passed. No system settings changed.")
     if not (args.run or args.bench):
         return

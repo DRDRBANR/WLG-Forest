@@ -81,7 +81,7 @@ def write_text(dest, data):
     dest.write_text(data, encoding="utf-8")
 
 
-def prepare(root, engine):
+def prepare(root, engine, *, profile=None):
     version = read_json(engine / "Engine/Build/Build.version")
     if (version["MajorVersion"], version["MinorVersion"]) != (5, 9):
         raise ValueError("This playtest requires UE 5.9.")
@@ -119,7 +119,7 @@ def prepare(root, engine):
         raise ValueError("Template does not use Enhanced Input. Verify the UE 5.9 installation.")
 
     local = checked(root / "Local")
-    target = checked(local / "Preview")
+    target = checked(local / (profile.FOLDER if profile else "Preview"))
     marker = checked(target / MARKER)
     if target.exists() and not marker.is_file():
         raise ValueError(f"Destination already in use: {target}. Move it aside and retry.")
@@ -145,7 +145,13 @@ def prepare(root, engine):
             if relative in copies:
                 raise ValueError(f"Map content overlaps the local UE template: {relative}")
             copies[relative] = path
-    copies[Path("Config/DefaultInput.ini")] = input_ini
+    if profile:
+        replaces = profile.overrides(base)
+        if not replaces.keys() <= copies.keys():
+            raise ValueError("The renderer variant references unknown project packages.")
+        copies.update(replaces)
+    else:
+        copies[Path("Config/DefaultInput.ini")] = input_ini
 
     project_plugins = project.setdefault("Plugins", [])
     for name in ("EnhancedInput", "ControlRig", "FullBodyIK"):
@@ -165,6 +171,10 @@ def prepare(root, engine):
     write_text(marker, "Local UE template preview. Do not distribute or add to version control.\n")
     for relative, path in copies.items():
         copy_input(path, local_file(target, relative))
+    if profile:
+        ini = profile.engine_ini(ini)
+        write_text(local_file(target, Path("Config/DefaultInput.ini")),
+                   profile.input_ini(input_ini.read_text(encoding="utf-8-sig")))
     write_text(local_file(target, Path("Config/DefaultEngine.ini")), ini)
     descriptor = checked(target / "WLGForest.uproject")
     write_text(descriptor, json.dumps(project, indent=2, ensure_ascii=False) + "\n")

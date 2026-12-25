@@ -1,4 +1,4 @@
-"""Opt-in build of the pinned NVIDIA reference application. Never install SDKs."""
+"""Opt-in Windows build of NVIDIA's pinned renderer with the WLG placement reader."""
 import ctypes
 import json
 import os
@@ -7,6 +7,9 @@ import re
 import shutil
 import subprocess as sp
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # UE runs Python with -I.
+import wlg_scatter
 
 URL = "https://github.com/nvpro-samples/dx12_forest_ray_tracing.git"
 REV = "86e32b7be0cdea001c2f5ec675ee4dffe64e331d"
@@ -82,6 +85,22 @@ def verify(git, folder, env):
     print("Source revision verified:", REV)
 
 
+def build_renderer(root, run, cmake, gen, vs):
+    # Keep the vendor source unchanged throughout dependency downloads.
+    run(cmake,"-S",".","-B","_build","-G",gen,"-A","x64",
+        "-DCMAKE_GENERATOR_INSTANCE="+vs, "-DDXFOREST_ENABLE_AUDIO=OFF")
+    try:
+        wlg_scatter.install(root)
+        run(cmake,"--build","_build","--config","RelWithDebInfo","--target",NAME,"--parallel","4")
+    finally:
+        # Only undo the known edit. A concurrent manual change is never reset.
+        wlg_scatter.restore(root)
+    exe = root/"_bin/RelWithDebInfo"/(NAME+".exe")
+    require(exe.is_file(), "Build ended without the expected EXE.")
+    require(wlg_scatter.has_importer(exe), "EXE has no WLG positioning reader. Check the build output.")
+    return exe
+
+
 def main():
     require(sys.platform == "win32" and ctypes.sizeof(ctypes.c_void_p)==8, "Requires 64-bit Windows.")
     git, cmake, gen, vs = prerequisites()
@@ -108,6 +127,9 @@ def main():
     print("\nNVIDIA reference sample:", URL, "\nRevision:", REV, "\nDestination:", TARGET)
     print("This builds local C++ code. Git downloads pinned submodules from GitHub/GitLab.")
     print("CMake downloads the Agility SDK, DXC, Slang, DLSS and Streamline from their upstream sources.")
+    print("During compilation WLG temporarily patches the verified forest_generator.cpp, then restores it.")
+    print("The resulting EXE reads WLG-Positions.csv for tree species and positions in the terrain plane.")
+    print("Height, scale and rotation still use the NVIDIA renderer's rules.")
     print("Review NVIDIA-Forest.md and component licenses first. No SDK installation or system changes.")
     if input("Type BUILD and press Enter to proceed, or press Enter to cancel: ").strip()!="BUILD":
         print("Cancelled.")
@@ -126,12 +148,9 @@ def main():
             "Submodule verification failed.")
     verify(git, TARGET, env)
     (TARGET/".git"/"WLG-build").touch(exist_ok=True)
-    run(cmake,"-S",".","-B","_build","-G",gen,"-A","x64",
-        "-DCMAKE_GENERATOR_INSTANCE="+vs, "-DDXFOREST_ENABLE_AUDIO=OFF")
-    run(cmake,"--build","_build","--config","RelWithDebInfo","--parallel","4")
-    exe = TARGET/"_bin/RelWithDebInfo"/(NAME+".exe")
-    require(exe.is_file(), "Build ended without the expected EXE.")
-    print("Built:",exe,"\nNext: NVIDIA-Forest.cmd --check, then NVIDIA-Forest.cmd --run")
+    exe = build_renderer(TARGET, run, cmake, gen, vs)
+    verify(git, TARGET, env)
+    print("Built WLG renderer:",exe,"\nNext: NVIDIA-Forest.cmd --check, then NVIDIA-Forest.cmd --run")
 
 
 if __name__=="__main__":

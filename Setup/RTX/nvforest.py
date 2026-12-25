@@ -210,13 +210,18 @@ def generate(out, biome=None, *, bench_views=None):
     maps = {"height": {"file": "Height.exr", "format": "exr"}, "albedo": "Snow.png",
             "attributes": [{"file": "Zones.png", "channelOrder": "rgba", "threshold": 0.5,
                             "channels": {"r": "water", "g": "trail", "b": "snow"}}],
-            "highVegetationDensityMap": "Canopy.png"}
+            "highVegetationDensityMap": "Canopy.png",
+            "mediumVegetationDensityMap": "Canopy.png",
+            "lowVegetationDensityMap": "Canopy.png"}
     view = next(v for v in views if v["name"] == "BlueIce")
-    large = 650
+    large, small = 650, 145
     if land:
-        # Match the intended count over the effective weighted hectares.
-        area = sum(forest) / 255.
-        large = round(adult_count * 10000 / area) if area else 0
+        # Stock scatter counts eligible square metres. Grayscale weights
+        # contribute to the sampling CDF, not the hectare denominator.
+        area = sum(value > 0 for value in forest)
+        young = sum(o["mesh"] in ("YoungFir","D_Sapling") for o in world["objects"])
+        large = (adult_count + .5) * 10000 / area if area and adult_count else 0
+        small = (young + .5) * 10000 / area if area and young else 0
         print(f'{world["level"]}: {adult_count} mature conifers; {large} per masked hectare.')
     base = min(map(min, heights))
     def xyz(p):
@@ -224,7 +229,7 @@ def generate(out, biome=None, *, bench_views=None):
     config = {"terrain": {"geometry": {"terrainsizex": w, "terrainsizey": h, "maps": maps}},
               "camera": {"eye": xyz(view["pos"]), "ctr": xyz(view["target"]), "up": [0, 1, 0], "fov": 63},
               "cachePath": "Cache", "maxPlantsPerHectareLarge": large,
-              "maxPlantsPerHectareMedium": 95, "maxPlantsPerHectareSmall": 145,
+              "maxPlantsPerHectareMedium": 95, "maxPlantsPerHectareSmall": small,
               "maxPlantsPerHectareGroundCover": 215, "forestPtlasMaxInstanceCountPercentage": 75}
     if biome:
         config["biome"] = str(biome)
