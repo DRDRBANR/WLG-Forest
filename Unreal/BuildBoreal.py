@@ -159,6 +159,9 @@ def build():
     ue.get_editor_subsystem(ue.UnrealEditorSubsystem).set_level_viewport_camera_info(
         start+ue.Vector(0,0,42),ue.Rotator(pitch=6,yaw=doc['start_yaw']))
     if not SAVE.save_map(world,LEVEL):raise RuntimeError('Cannot save '+LEVEL)
+    # UE marks the new bank material for instancing when it renders the first group.
+    if not LIB.save_loaded_asset(mats['SnowBank'],True):
+        raise RuntimeError('Cannot save instanced snow material for '+LEVEL)
     ue.log(f'WLG: saved {LEVEL}, {len(doc["objects"])} placements')
 
 
