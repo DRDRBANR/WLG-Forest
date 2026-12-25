@@ -9,6 +9,8 @@ url="https://github.com/$repo.git"
 fail(){ echo "WLG: $*" >&2; exit 1; }
 [ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_INDEX_FILE:-}${GIT_COMMON_DIR:-}" ] || fail "Open a clean terminal first."
 git lfs version
+fresh=no
+staging=
 mode=${1:-}
 case "$mode" in
   mac)
@@ -39,15 +41,17 @@ else
   if [ ! -e "$target" ] && [ ! -L "$target" ]; then
     mkdir -p "$(dirname "$target")"
     [ "$(git ls-remote --get-url "$url")" = "$url" ] || fail "Unexpected URL rewrite."
+    staging=$(mktemp -d "$(dirname "$target")/.WLG-setup-XXXXXX")
     git clone --single-branch --branch main --no-tags --no-checkout \
       -c http.followRedirects=false -c core.autocrlf=false \
       -c credential.https://github.com.helper= \
       -c 'credential.https://github.com.helper=!gh auth git-credential' \
-      -- "$url" "$target"
+      -- "$url" "$staging"
     fresh=yes
   fi
-  [ -d "$target/.git" ] && [ ! -L "$target" ] && [ ! -L "$target/.git" ] || fail "Check the existing destination folder."
-  cd "$target"
+  checkout_dir=${staging:-$target}
+  [ -d "$checkout_dir/.git" ] && [ ! -L "$checkout_dir" ] && [ ! -L "$checkout_dir/.git" ] || fail "Check the existing destination folder."
+  cd "$checkout_dir"
 fi
 [ "$(git rev-parse --show-prefix)" = '' ] && [ -d .git ] || fail "Missing checkout."
 [ "$(git branch --show-current)" = main ] || fail "Switch to main first."
@@ -96,5 +100,12 @@ git lfs pull origin
 git lfs fsck
 remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
 [ "$(git rev-parse HEAD)" = "$remote" ] || fail "Heads differ. Check the history."
+if [ "$fresh" = yes ]; then
+  cd "$(dirname "$target")"
+  [ ! -e "$target" ] && [ ! -L "$target" ] || fail "Target appeared during setup. Keeping both copies."
+  mv -T -n -- "$staging" "$target"
+  [ ! -e "$staging" ] || fail "Could not move the checkout. Close the other window and retry."
+  cd "$target"
+fi
 echo "WLG: connected to the private repository $repo. main = $remote"
 echo "Project: $PWD/Unreal/WLGForest.uproject"
