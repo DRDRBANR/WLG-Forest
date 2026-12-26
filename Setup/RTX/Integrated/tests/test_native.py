@@ -68,7 +68,16 @@ class Integration(unittest.TestCase):
             source = Path(os.environ["WLG_NVIDIA_SOURCE"]).resolve(strict=True)
             originals = {p:native.sha(source/p) for p in native.scene_patch.PATCHES}
             native.stage_sample(source,target)
+            # A change in the Python launcher alone must not trigger a move
+            # of the CMake cache or a fresh download of the same SDKs.
+            saved = target/"_build/_deps/cache"
+            saved.parent.mkdir(parents=True)
+            saved.write_bytes(b"already downloaded")
+            (target/".wlg-native-source").write_text("prior-key")
             native.stage_sample(source,target)
+            self.assertEqual(saved.read_bytes(), b"already downloaded")
+            self.assertEqual((target/".wlg-native-source").read_text().strip(),native.code_key())
+            self.assertFalse(list(target.parent.glob("Previous-*")))
             for name in native.runtime_patch.SOURCES:
                 self.assertEqual(native.sha(target/"src"/name), native.sha(native.HERE/"Runtime"/name))
             self.assertEqual(native.sha(target/"src/WLGForestABI.h"),native.sha(native.ABI))
