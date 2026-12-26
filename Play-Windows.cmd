@@ -1,6 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 if /i "%~1"=="--clas" goto launch
+if /i "%~1"=="--forest" goto launch
 call "%~dp0Setup\Playtest\FindUE.cmd"
 if errorlevel 1 (
   pause

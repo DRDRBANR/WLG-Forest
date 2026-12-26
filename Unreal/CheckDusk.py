@@ -48,6 +48,25 @@ def check(world):
     require(not any(k.startswith("WLG_Bough") for k in labels), "Old branch overlay is still present.")
     require(labels["WLG_Ground"].static_mesh_component.static_mesh.get_num_triangles(0) == 245760,
             "The continuous metre-grid terrain was simplified.")
+    # Both profiles share the maps. A mixed installation must fail inspection.
+    dense = (ue.SystemLibrary.get_console_variable_int_value("r.Nanite.ProjectEnabled") == 1)
+
+    def check_spatial(comp, kind):
+        mesh = comp.static_mesh
+        require(meshes.get_lod_count(mesh) == 1 and mesh.has_valid_nanite_data()
+                and mesh.get_num_nanite_triangles() > 100000,
+                f"Old Nanite or card model for {kind}")
+        require(not comp.get_editor_property("disallow_nanite")
+                and comp.get_editor_property("visible_in_ray_tracing")
+                and mesh.get_editor_property("support_ray_tracing"), f"Hidden crown {kind}")
+        slot = mesh.get_material_index("TaigaNeedle")
+        material = comp.get_material(slot)
+        require(slot == 1 and material.get_name() == "M_TaigaNeedle"
+                and material.get_editor_property("blend_mode") == ue.BlendMode.BLEND_OPAQUE
+                and material.get_editor_property("two_sided")
+                and ue.MaterialEditingLibrary.has_material_usage(material,ue.MaterialUsage.MATUSAGE_NANITE),
+                f"Unexpected leaf cards on {kind}")
+
     tree_count = 0
     for kind, prefix in (("TaigaFir", "Fir"), ("TaigaPine", "Pine"), ("TaigaYoung", "YoungFir")):
         total = 0
@@ -57,16 +76,20 @@ def check(world):
             obj = labels["WLG_" + key]
             comp = obj.get_component_by_class(ue.StaticMeshComponent)
             model = comp.static_mesh
-            require(model.get_name() == kind and meshes.get_lod_count(model) == 2,
-                    "Old or incomplete tree in " + key)
-            require(model.get_num_triangles(0) > model.get_num_triangles(1) > 160,
-                    "Missing reduced canopy for " + key)
-            for lod in (0, 1):
-                slot = meshes.get_lod_material_slot(model, lod, 1)
-                mat = comp.get_material(slot)
-                require(mat.get_name() == "M_TaigaNeedle" and mat.get_editor_property("two_sided")
-                        and mat.get_editor_property("blend_mode") == ue.BlendMode.BLEND_MASKED,
-                        f"Needle material missing from {key} LOD {lod}.")
+            require(model.get_name() == kind, "Old tree in " + key)
+            if dense:
+                check_spatial(comp, kind)
+            else:
+                require(meshes.get_lod_count(model) == 2,
+                        "Old or incomplete tree in " + key)
+                require(model.get_num_triangles(0) > model.get_num_triangles(1) > 160,
+                        "Missing reduced canopy for " + key)
+                for lod in (0, 1):
+                    slot = meshes.get_lod_material_slot(model, lod, 1)
+                    mat = comp.get_material(slot)
+                    require(mat.get_name() == "M_TaigaNeedle" and mat.get_editor_property("two_sided")
+                            and mat.get_editor_property("blend_mode") == ue.BlendMode.BLEND_MASKED,
+                            f"Needle material missing from {key} LOD {lod}.")
             total += amount
         if not total:
             continue
@@ -82,6 +105,8 @@ def check(world):
     require(festive.static_mesh.get_name() == "TaigaFestive" and
             festive.get_material(festive.static_mesh.get_material_index("Lamp")).get_name() == "M_Bulb",
             "Porch spruce or its lights are missing.")
+    if dense:
+        check_spatial(festive, "TaigaFestive")
     lamps = [a.get_component_by_class(ue.PointLightComponent) for a in actors if isinstance(a, ue.PointLight)]
     require(len(lamps) == doc["counts"].get("Marker", 0) + 5, "Missing light sources.")
     for light in lamps:

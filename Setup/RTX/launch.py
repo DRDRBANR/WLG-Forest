@@ -128,11 +128,14 @@ def main():
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--safe", action="store_true", help="DX11 with DLSS disabled")
     parser.add_argument("--clas", action="store_true", help="NVIDIA cluster ray tracing for Nanite foliage")
+    parser.add_argument("--forest", action="store_true", help="volumetric needles with Nanite, no hardware RT")
     parser.add_argument("--check", action="store_true", help="validate only")
     parser.add_argument("descriptor", type=Path, nargs="?", help="local official DLSS.uplugin")
     args = parser.parse_args()
     require(not (args.safe and (args.descriptor or args.clas)), "DX11 cannot run CLAS or DLSS.")
-    require(not (args.clas and "WLG_Prototype/" in LEVEL), "Select a Boreal map for CLAS.")
+    require(not (args.forest and (args.clas or args.safe)), "Choose one forest profile.")
+    detailed = args.clas or args.forest
+    require(not (detailed and "WLG_Prototype/" in LEVEL), "Select a Boreal map for Nanite.")
     engine = args.engine.resolve() / "Engine"
     exe = engine / "Binaries/Win64/UnrealEditor.exe"
     require(exe.is_file(), "Win64 UnrealEditor.exe not found.")
@@ -141,13 +144,13 @@ def main():
             and "+Release-5.9" in build.get("BranchName", ""), "Use the UE 5.9 release from Epic.")
     engine_id = read(exe.with_name("UnrealEditor.modules"))["BuildId"]
     require(engine_id and str(engine_id) != "0", "No editor BuildId.")
-    if args.clas:
-        if os.name == "nt":
+    if detailed:
+        if args.clas and os.name == "nt":
             names = gpu_names()
             if names:
                 print("NVIDIA:", names)
                 require("RTX" in names.upper(), "No RTX detected. Use Play-Windows.cmd.")
-        directory = prepare(ROOT, engine.parent, profile=ue_clas).parent
+        directory = prepare(ROOT, engine.parent, profile=ue_clas if args.clas else ue_clas.Forest).parent
         url = LEVEL + "?game=" + GAME_MODE
     else:
         directory, url = choose_project(engine_id)
@@ -160,8 +163,10 @@ def main():
     cmd = [str(exe), str(project), url, "-game", "-windowed", "-ResX=1600", "-ResY=900",
            "-dx11" if args.safe else "-dx12"]
     cvars = ["stat fps"]
-    if args.clas:
+    if detailed:
         cmd += ["-sm6"]
+        cvars += ["r.Nanite"]
+    if args.clas:
         cvars += ["r.RayTracing.Nanite.Mode", "r.RayTracing.Shadows"]
         print("Requesting NVIDIA CLAS and ray traced moon shadows. F7: stats, F8: log a sample.")
         print("First run can take time to compile DX12 shaders. Alt+F4 closes the game.")
@@ -209,7 +214,7 @@ def main():
         print(*summary, sep="\n")
         log.with_suffix(".txt").write_text("\n".join(summary)+"\n", encoding="utf-8")
         if not state.startswith("CLAS activity confirmed") or status:
-            print("For the standard renderer start Play-Windows.cmd.")
+            print("For 3D needles with raster shadows start Play-Forest.cmd.")
     if args.descriptor and log.exists():
         state, hints = report(log.read_text(encoding="utf-8-sig", errors="replace").splitlines())
         print(state, *hints, sep="\n")

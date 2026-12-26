@@ -1,7 +1,7 @@
 """Export WLG's Taiga GLBs to nvpro-samples/dx12_forest_ray_tracing 86e32b7.
 
-The sample bakes its own LODs. Keep hero branches and modeled needles, build
-geometry for masked sprays, and bind the local textures by relative name.
+The sample bakes its own LODs. Use Unreal's volumetric sprays and tips as
+the source geometry and bind the local textures by relative name.
 """
 from collections import defaultdict
 import json
@@ -11,7 +11,7 @@ import shutil
 import struct
 import xml.etree.ElementTree as ET
 
-import needle_mesh
+import whorls
 
 SPECIES = ("FirA", "FirB", "PineA", "PineB", "FirDistant", "PineDistant")
 
@@ -58,20 +58,22 @@ def read_mesh(source):
 # SPECIES describes placement labels, which are distinct from source meshes.
 PLANTS = {"TaigaFir": "TaigaFir.xml", "TaigaPine": "TaigaPine.xml",
           "TaigaYoung": "TaigaYoung_small.xml"}
-TEXTURES = {"TaigaBark": "TaigaTrunk.png", "TaigaNeedle": "NeedleAtlas.png",
+TEXTURES = {"TaigaBark": "TaigaTrunk.png", "TaigaNeedle": "TaigaBud.png",
             "TaigaNeedleTips": "TaigaBud.png"}
 NORMAL = "TaigaTrunk_N.png"
+# Opaque sprays and tip needles share the same RGB texture.
+IMAGES = tuple(dict.fromkeys((*TEXTURES.values(), NORMAL)))
 
 
 def source_paths(boreal):
     folder = Path(boreal)
-    return [Path(needle_mesh.__file__).resolve(),
+    return [Path(whorls.__file__).resolve(),
             *(folder/(key+suffix) for key in PLANTS for suffix in (".glb", "Tips.glb")),
-            *(folder/f for f in (*TEXTURES.values(), NORMAL))]
+            *(folder/f for f in IMAGES)]
 
 
 def output_names():
-    return (*PLANTS.values(), *TEXTURES.values(), NORMAL, "plant_categorization.json")
+    return (*PLANTS.values(), *IMAGES, "plant_categorization.json")
 
 
 def split_trunk(pos, ids):
@@ -122,14 +124,19 @@ def layer(meshes, objects, key, slot, kind, pos, uv, ids):
     infer trunk collision. Giving all layers an identity transform creates
     invisible walls as wide as the outermost branch.
     """
-    lookup, indices = {}, []
-    for j in ids:
-        indices.append(lookup.setdefault((pos[j], uv[j]), len(lookup)))
+    if kind == "TaigaNeedle":
+        # Already indexed by whorls. Avoid a second million-entry vertex map
+        # while converting the full-resolution geometry to XML.
+        indices = ids
+    else:
+        lookup, indices = {}, []
+        for j in ids:
+            indices.append(lookup.setdefault((pos[j], uv[j]), len(lookup)))
+        pos, uv = zip(*lookup)
+        del lookup
     if not indices:
         raise ValueError(f"No triangles for {key} {kind}")
-    vertices = list(lookup)
-    del lookup
-    pivot = 0. if kind == "Stem" else sum(p[1] for p, _ in vertices)/len(vertices)
+    pivot = 0. if kind == "Stem" else sum(p[1] for p in pos)/len(pos)
     mesh_id = str(len(meshes))
     mesh = ET.SubElement(meshes, "Mesh", ID=mesh_id, Name=key+"_"+kind)
     lod = ET.SubElement(mesh, "LOD", Level="0")
@@ -138,11 +145,11 @@ def layer(meshes, objects, key, slot, kind, pos, uv, ids):
     # normals and flips V on import. Undo the GLB winding swap as well.
     for name, axis in zip("XYZ", (0, 2, 1)):
         origin = pivot if axis == 1 else 0.
-        ET.SubElement(verts, name).text = " ".join(number(p[axis]-origin) for p, _ in vertices)
-    ET.SubElement(verts, "TexcoordU").text = " ".join(number(st[0]) for _, st in vertices)
-    ET.SubElement(verts, "TexcoordV").text = " ".join(number(1.-st[1]) for _, st in vertices)
-    indices[1::3], indices[2::3] = indices[2::3], indices[1::3]
-    ET.SubElement(lod, "TriangleIndices").text = " ".join(map(str, indices))
+        ET.SubElement(verts, name).text = " ".join(number(p[axis]-origin) for p in pos)
+    ET.SubElement(verts, "TexcoordU").text = " ".join(number(st[0]) for st in uv)
+    ET.SubElement(verts, "TexcoordV").text = " ".join(number(1.-st[1]) for st in uv)
+    ET.SubElement(lod, "TriangleIndices").text = " ".join(
+        f"{indices[i]} {indices[i+2]} {indices[i+1]}" for i in range(0, len(indices), 3))
 
     obj = ET.SubElement(objects, "Object")
     ref = ET.SubElement(obj, "LeafReferences", Material=str(slot))
@@ -155,7 +162,7 @@ def layer(meshes, objects, key, slot, kind, pos, uv, ids):
     return len(indices)//3
 
 
-def encode(source, target, pattern):
+def encode(source, target):
     root = ET.Element("SpeedTreeRaw")
     materials = ET.SubElement(root, "Materials")
     meshes = ET.SubElement(root, "Meshes")
@@ -163,25 +170,25 @@ def encode(source, target, pattern):
     objects = ET.SubElement(root, "Objects")
     key = source.stem
     total = 0
-    slots = set()
-    for mat, pos, uv, ids in read_mesh(source):
+    base = tuple(read_mesh(source))
+    if tuple(mat["name"] for mat, *_ in base) != ("TaigaBark", "TaigaNeedle", "TaigaSnow"):
+        raise ValueError(f"Unexpected Taiga slots in {source}")
+    needle_input = base[1][1:]
+    for slot, (mat, pos, uv, ids) in enumerate(base):
         name = mat["name"]
-        if name in slots or name not in ("TaigaBark", "TaigaNeedle", "TaigaSnow"):
-            raise ValueError(f"Unexpected material {name} in {source}")
-        slot = len(slots)
-        slots.add(name)
         material(materials, slot, name, mat["pbrMetallicRoughness"])
         if name == "TaigaBark":
             stem, ids = split_trunk(pos, ids)
             total += layer(meshes, objects, key, slot, "Stem", pos, uv, stem)
         elif name == "TaigaNeedle":
-            pos, uv, ids = needle_mesh.cutouts(pos, uv, ids, pattern)
+            pos, uv, ids = whorls.sprays(key, *needle_input)
+        elif name == "TaigaSnow":
+            extra_snow = whorls.powder(key, *needle_input)
+            pos, uv, ids = whorls.extend((pos, uv, ids), extra_snow)
         total += layer(meshes, objects, key, slot, name, pos, uv, ids)
-    if len(slots) != 3:
-        raise ValueError(f"Incomplete Taiga tree: {source}")
     (tips,) = read_mesh(source.with_name(key+"Tips.glb"))
-    material(materials, len(slots), "TaigaNeedleTips", tips[0]["pbrMetallicRoughness"])
-    total += layer(meshes, objects, key, len(slots), "Tips", *tips[1:])
+    material(materials, len(base), "TaigaNeedleTips", tips[0]["pbrMetallicRoughness"])
+    total += layer(meshes, objects, key, len(base), "Tips", *tips[1:])
     ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
     return total
 
@@ -192,14 +199,13 @@ def export(boreal, folder):
         if not src.is_file():
             raise ValueError(f"Missing Taiga input {src}. Run Connect to fetch the complete project.")
     folder.mkdir()
-    for name in (*TEXTURES.values(), NORMAL):
+    for name in IMAGES:
         source = boreal/name
         with source.open("rb") as stream:
             if stream.read(8) != b"\x89PNG\r\n\x1a\n":
                 raise ValueError(f"Expected PNG, check Git LFS: {source}")
         shutil.copyfile(source, folder/name)
-    pattern = needle_mesh.patterns(folder/TEXTURES["TaigaNeedle"])
-    counts = {key: encode(boreal/(key+".glb"), folder/filename, pattern)
+    counts = {key: encode(boreal/(key+".glb"), folder/filename)
               for key, filename in PLANTS.items()}
     categories = {"large": [PLANTS["TaigaFir"], PLANTS["TaigaPine"]],
                   "small": [PLANTS["TaigaYoung"]]}

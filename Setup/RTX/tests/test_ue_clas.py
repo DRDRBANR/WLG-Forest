@@ -15,9 +15,15 @@ ROOT = HERE.parents[1]
 
 
 class Profile(unittest.TestCase):
+    def test_profiles_cannot_overlap(self):
+        for other in ("--safe", "--clas"):
+            with mock.patch.object(sys, "argv", ["launch.py", "--forest", other, "--engine", "none"]):
+                with self.assertRaisesRegex(ValueError, "Choose one forest profile"):
+                    launch.main()
+
     def test_asset_pairing(self):
         packages = clas.overrides(ROOT/"Unreal")
-        self.assertEqual(len(packages), 10)
+        self.assertEqual(len(packages), 16)
         for key in clas.KINDS:
             self.assertIn(clas.KIT/(key+".uasset"), packages.values())
         for relative, staged in packages.items():
@@ -93,17 +99,23 @@ class Profile(unittest.TestCase):
                 with mock.patch.object(preview, "LEVEL",level):
                     normal = preview.prepare(root, root).parent
                     enhanced = preview.prepare(root,root,profile=clas).parent
+                    forest = preview.prepare(root,root,profile=clas.Forest).parent
+                self.assertEqual(len({normal, enhanced, forest}),3)
                 self.assertNotEqual(normal, enhanced)
-                for folder in (normal, enhanced):
+                for folder in (normal, enhanced, forest):
                     config = (folder/"Config/DefaultEngine.ini").read_text()
                     self.assertIn("GameDefaultMap="+level,config)
                     self.assertIn("GlobalDefaultGameMode="+preview.GAME_MODE,config)
                     self.assertEqual("r.RayTracing.Nanite.Mode=2" in config, folder==enhanced)
+                    self.assertEqual("r.RayTracing=True" in config, folder==enhanced)
+                    self.assertEqual("r.Nanite.ProjectEnabled=True" in config, folder!=normal)
+                    self.assertEqual("DefaultGraphicsRHI_DX12" in config, folder!=normal)
                     inputs = (folder/"Config/DefaultInput.ini").read_text()
                     self.assertEqual("Key=F8" in inputs, folder==enhanced)
                 for rel, src in clas.overrides(root/"Unreal").items():
                     self.assertEqual(clas.digest(normal/rel),clas.digest(root/"Unreal"/rel))
                     self.assertEqual(clas.digest(enhanced/rel),clas.digest(src))
+                    self.assertEqual(clas.digest(forest/rel),clas.digest(src))
 
 
 if __name__ == "__main__":

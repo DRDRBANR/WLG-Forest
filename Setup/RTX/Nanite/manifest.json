@@ -1,49 +1,74 @@
 {
   "triangles": {
-    "TaigaFir": 13812,
-    "TaigaPine": 11858,
-    "TaigaYoung": 2962
+    "TaigaFir": 1995086,
+    "TaigaPine": 1595688,
+    "TaigaYoung": 187197,
+    "TaigaFestive": 1740784
   },
   "assets": {
     "WLG_Dusk/Imports/TaigaFir/TaigaFir/StaticMeshes/TaigaFir.uasset": [
       "286ced12af619bf46a1fc7df635770b98ebae9cd3cb2d2c97b6b2cf2088ab961",
-      "669a766886a119f93240bee0947fbf389a19086323b7105da94d8f256feeb5de"
+      "69d9064e9850d6bf6cc392bbf7056df345d6eed75532c204f4aca29e98b06227"
     ],
     "WLG_Dusk/Imports/TaigaPine/TaigaPine/StaticMeshes/TaigaPine.uasset": [
       "62ace88fa8b0c140b6078b1ce6f9e3c41799b4a871837f4e8cf60dfaa3c3cb69",
-      "54c95b84608e04c55ddafe0330bb75ee2272679e8507c58879a6d175cefdc2c9"
+      "939083b90fc9597f477994b4919db5ad13c41978b8f2d004abd69367e8471cca"
     ],
     "WLG_Dusk/Imports/TaigaYoung/TaigaYoung/StaticMeshes/TaigaYoung.uasset": [
       "e7e442230a8296849bb41e229188318e866c920b7c04f39c6b270d3071fa1991",
-      "e9dcf47f01e75518bbf33928b7b5cc65d23d1433d111643cd5b38dc4f8a6b42f"
+      "c65ce8249236ccebe81e3049000caa576f5c6e31db3d57f008d01256230210cb"
+    ],
+    "WLG_Dusk/Imports/TaigaFestive/TaigaFestive/StaticMeshes/TaigaFestive.uasset": [
+      "3009d7006e0b0facf6e6b6c55c4ea1b2b362a1bd5366a247c83f52759d6be907",
+      "f19456ef8b670a9a74b8cb8ed2dbad78a289720b82a461e481bdc9d0f4cf2fef"
     ],
     "WLG_Dusk/Materials/M_TaigaBark.uasset": [
       "87fd0cfc0d5a8583ede791236721ea19736c3b30ef30cee4f0758c5ca7c9597f",
-      "1285cc538c0b47cf88fc3b3cd2dd761b85cdcc8127147acf08a0bf3cd0e8ac14"
+      "c0981ea689d4a88b860664b0e16416a0ddc0a2eafe4864577cad50c964df6f8a"
     ],
     "WLG_Dusk/Materials/M_TaigaNeedle.uasset": [
       "248b85da27d0ebdedb969285bbf7ee3a7d53b32c5c4f543962ad349e360ca171",
-      "214b5fac56cafd7ce7606364e9cc9c7251da995cfbb948faeae4586331adf0cc"
+      "da6dd9e3a50495213b9c86be5a0a41089f4828d6cdfa6a443f196cf5ef3f76a7"
     ],
     "WLG_Dusk/Materials/M_TaigaSnow.uasset": [
       "3377222340aecaee8f89dc3d672cde0973c299a1225c8708d52ea49520f5a6be",
-      "ecc7985ea7303d09f331ee4a0bbd90cb6f4290a9239f399a6e20cba467a09074"
+      "6adf5dfa65ef719d06734abc79082dca63bedb103816660ed0e3fab8be14229d"
+    ],
+    "WLG_Dusk/Materials/M_TaigaTips.uasset": [
+      "7de18efc709acf286bc5ad8c09c75fbba35925618f360ed015a5ede13216d376",
+      "461c63d789880d07a03f8679a2ebcb252cd9b85cc52a8f654fc3175b3fd3ea77"
+    ],
+    "WLG_Dusk/Imports/TaigaFestive/TaigaFestive/Materials/Lamp.uasset": [
+      "5dae996e1cf28fd2c12e56a8a048e4f6823a650ed219af3d5724ec85fdeaa6ec",
+      "f44c1e0108456eea1635c97892e571416ae67622c4fc8f9b2f74b1f1300d2cdf"
+    ],
+    "WLG_Dusk/Imports/TaigaFestive/TaigaFestive/Materials/Cranberry.uasset": [
+      "14dcfb7ebdf802673c90b6d4d154622c9c97ca2ac8052b7dfa16069542a95769",
+      "1cd84a373933b3543724ea64b37dc86f181acfbb8d1ff4437367ac05ac88aad1"
+    ],
+    "WLG_Dusk/Imports/TaigaFestive/TaigaFestive/Materials/Gilt.uasset": [
+      "cb328263c07607a217cc72854fd6508e2b07d194c5f667178fce4dc8417cc9a2",
+      "66472c739a78159649f7129fb18d440af962cf1fc55c8bf9807fa791c7058b9c"
+    ],
+    "WLG_Dusk/Imports/TaigaFestive/TaigaFestive/Materials/PineNeedles.uasset": [
+      "928762486266726714fdbe3e1bcca04c5f06d211a9c66ed0bbc482af16ba5ead",
+      "c21c1f2aec9de60b1d1ada4cf53d68299240f6a4491170e70cf4b943114bc594"
     ],
     "WLG_Dusk/Materials/M_Window.uasset": [
       "83b839778cd0929c8a6aee7a1525db4bc90154768da09f996b10e26014952ec8",
-      "868bd5dd221f4b3bf62cfb9be84c4823b9d7551e2ae380ed090da05a8fbe1bea"
+      "4b57a5ecb4a0001b3e908848c8548a1066624ed3ac89a30f6ed504d119908b8e"
     ],
     "WLG_Dusk/Materials/M_Lantern.uasset": [
       "89803e34c676378761d2f275f5de3db13dab694d66fa143b3925fff6e58b24da",
-      "5ffd89b3de11df856e3a81159acb1b7825ace588df03362d7a27d0572b5cd829"
+      "a64cd21be3cc7754dee28ee6f60ae9446c010ff15cf181b38f8625085d1be63b"
     ],
     "WLG_Dusk/Materials/M_Bulb.uasset": [
       "f280d5722e5a2163ea97657dace151cc625af9357775e0452d29a083c354fc7d",
-      "ae701d88b9f315e391dfd384293308e875f4bacc23c3b6926e9b949d6601e067"
+      "68c238a6e4f0d358e3fd72243f2a57f1d4f6817201fc6211cb66bc592a464e1c"
     ],
     "WLG_Prototype/Common/M_WarmGlass.uasset": [
       "98c3e43d7e0bc3f035cf2d9a80a3bc57401d3bc5341dae91af85dad315b7d7b2",
-      "346d7af947830f12a2b8b7a3e96b8ecf1bac245c2b09a3d899e4b3777a252d51"
+      "14d6cad9631690cd54c733cb74b4421d91800b5454f5d1c7ceb18b7806960198"
     ]
   }
 }

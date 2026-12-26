@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
-import needle_mesh
+import whorls
 import wlg_biome as biome
 
 SOURCE = HERE.parents[1]/"Data/Boreal"
@@ -24,7 +24,11 @@ class Biome(unittest.TestCase):
 
     def test_cache_inputs_and_layout(self):
         names = {p.name for p in biome.source_paths(SOURCE)}
-        self.assertIn("needle_mesh.py", names)
+        self.assertIn("whorls.py", names)
+        self.assertIn("TaigaBud.png", names)
+        self.assertNotIn("NeedleAtlas.png", names)
+        self.assertEqual(len(names), len(biome.source_paths(SOURCE)))
+        self.assertEqual(len(biome.output_names()), len(set(biome.output_names())))
         self.assertTrue(all(k+s in names for k in biome.PLANTS for s in (".glb", "Tips.glb")))
         self.assertEqual(set(biome.output_names()), {p.name for p in self.folder.iterdir()})
         for png in self.folder.glob("*.png"):
@@ -43,7 +47,7 @@ class Biome(unittest.TestCase):
                 mats = root.findall("Materials/Material")
                 self.assertEqual(mats[0].find('Map[@Name="Normal"]').get("File"), "TaigaTrunk_N.png")
                 self.assertEqual(mats[1].get("TwoSided"), "1")
-                self.assertEqual(mats[1].find('Map[@Name="Color"]').get("File"), "NeedleAtlas.png")
+                self.assertEqual(mats[1].find('Map[@Name="Color"]').get("File"), "TaigaBud.png")
                 self.assertEqual(mats[3].find('Map[@Name="Color"]').get("File"), "TaigaBud.png")
                 meshes = root.findall("Meshes/Mesh")
                 refs = root.findall("Objects/Object/LeafReferences")
@@ -69,36 +73,48 @@ class Biome(unittest.TestCase):
                 (tips,) = biome.read_mesh(SOURCE/(key+"Tips.glb"))
                 self.assertEqual(totals[-1]*3, len(tips[-1]))
 
-    def test_cutouts(self):
-        # The sample traces opaque LOD-0 triangles. A full-size alpha card
-        # would give a UV area fraction of 1, regardless of its texture.
-        pattern = needle_mesh.patterns(SOURCE/"NeedleAtlas.png")
-        _, (_, _, uv, indices), _ = biome.read_mesh(SOURCE/"TaigaFir.glb")
+    def test_sprays_and_powder_match_unreal(self):
+        key = "TaigaYoung"
+        _, (_, pos, uv, ids), (_, *snow) = biome.read_mesh(SOURCE/(key+".glb"))
+        root = ET.parse(self.folder/biome.PLANTS[key])
+        sprays = whorls.sprays(key, pos, uv, ids)
+        self.assertGreater(len(sprays[2]), len(ids))
+        self.check_layer(root, key+"_TaigaNeedle", sprays)
+        powder = whorls.powder(key, pos, uv, ids)
+        self.assertTrue(powder[2])
+        self.check_layer(root, key+"_TaigaSnow", whorls.extend(tuple(snow), powder))
 
-        def area(a, b, c):
-            return ((b[0]-a[0])*(c[1]-a[1]) - (c[0]-a[0])*(b[1]-a[1]))/2
-
-        masks = {}
-        original, cropped = [0.]*4, [0.]*4
-        for offset in range(0, len(indices), 3):
-            tri = tuple(uv[j] for j in indices[offset:offset+3])
-            tile = int(2*tri[0][0]) + 2*int(2*tri[0][1])
-            original[tile] += area(*tri)
-            if tri not in masks:
-                vertices, ids = pattern(tri)
-                pieces = [area(*(vertices[j][3:] for j in ids[k:k+3])) for k in range(0,len(ids),3)]
-                self.assertTrue(all(piece > 0 for piece in pieces))
-                masks[tri] = sum(pieces)
-            cropped[tile] += masks[tri]
-        for a, b, expected in zip(cropped, original, (.435, .461, .410, .384)):
-            self.assertAlmostEqual(a/b * .994**2, expected, delta=.01)
+    def check_layer(self, root, name, layer):
+        # Reconstruct a sample of the XML triangles in glTF coordinates,
+        # undoing the loader's axis, winding, pivot and V conversions.
+        points, coords, triangles = layer
+        mesh = root.find(f'Meshes/Mesh[@Name="{name}"]')
+        ref = next(r for r in root.findall("Objects/Object/LeafReferences")
+                   if r.findtext("MeshID") == mesh.get("ID"))
+        pivot = float(ref.findtext("Z"))
+        lod = mesh.find('LOD[@Level="0"]')
+        indices = list(map(int, lod.findtext("TriangleIndices").split()))
+        self.assertEqual(len(indices), len(triangles))
+        x, y, z, u, v = [list(map(float, lod.findtext("Vertices/"+axis).split()))
+                        for axis in ("X", "Y", "Z", "TexcoordU", "TexcoordV")]
+        for face in (0, len(triangles)//6, len(triangles)//3 - 1):
+            for source, target in enumerate((0, 2, 1)):
+                i = triangles[face*3 + source]
+                j = indices[face*3 + target]
+                loaded = (x[j], z[j]+pivot, y[j], u[j], 1.-v[j])
+                for a, b in zip((*points[i], *coords[i]), loaded):
+                    self.assertAlmostEqual(a, b, delta=1e-6)
 
     def test_missing_lfs_data(self):
         with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)/"NeedleAtlas.png"
-            path.write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
-            with self.assertRaisesRegex(ValueError, "RGBA atlas"):
-                needle_mesh.patterns(path)
+            path = Path(temp)
+            for source in biome.source_paths(SOURCE):
+                if source.parent == SOURCE:
+                    (path/source.name).touch()
+            (path/"TaigaTrunk.png").write_bytes((SOURCE/"TaigaTrunk.png").read_bytes())
+            (path/"TaigaBud.png").write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
+            with self.assertRaisesRegex(ValueError, "check Git LFS: .*TaigaBud.png"):
+                biome.export(path, path/"WLG-Plants")
 
 
 if __name__ == "__main__":

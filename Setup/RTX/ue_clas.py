@@ -5,14 +5,17 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FOLDER = "PreviewCLAS"
 KIT = HERE/"Nanite"
-KINDS = ("TaigaFir", "TaigaPine", "TaigaYoung")
+KINDS = ("TaigaFir", "TaigaPine", "TaigaYoung", "TaigaFestive")
+DECOR = ("Lamp", "Cranberry", "Gilt", "PineNeedles")
 ASSETS = [f"Imports/{k}/{k}/StaticMeshes/{k}.uasset" for k in KINDS]
-ASSETS += [f"Materials/M_Taiga{k}.uasset" for k in ("Bark", "Needle", "Snow")]
+ASSETS += [f"Materials/M_Taiga{k}.uasset" for k in ("Bark", "Needle", "Snow", "Tips")]
+ASSETS += [f"Imports/TaigaFestive/TaigaFestive/Materials/{k}.uasset" for k in DECOR]
 ASSETS = ["WLG_Dusk/" + name for name in ASSETS]
 ASSETS += [f"WLG_Dusk/Materials/M_{k}.uasset" for k in ("Window", "Lantern", "Bulb")]
 ASSETS.append("WLG_Prototype/Common/M_WarmGlass.uasset")
@@ -34,8 +37,11 @@ def pack(editor):
     if not (editor/".wlg-bake-crowns").is_file() or not (editor/".wlg-local-first-person").is_file():
         raise ValueError("Select the project used for BakeCrowns.py.")
     counts = json.loads((editor/"WLG-Crowns.json").read_text(encoding="utf-8"))
-    if set(counts) != set(KINDS) or min(counts.values()) <= 1000:
+    if (set(counts) != set(KINDS) or min(counts.values()) < 100000
+            or sum(counts.values()) < 3000000):
         raise ValueError("Incomplete Nanite rebuild.")
+    if set(json.loads((editor/"WLG-Crown-MIC.json").read_text(encoding="utf-8"))) != set(DECOR):
+        raise ValueError("Check festive material overrides.")
     digests = {name: [digest(ROOT/"Unreal"/BASE/name), digest(editor/BASE/name)] for name in ASSETS}
     if any(old == new for old, new in digests.values()):
         raise ValueError("Unchanged Nanite package. Verify the staging project.")
@@ -48,6 +54,8 @@ def pack(editor):
 
 def overrides(base):
     manifest = json.loads((KIT/"manifest.json").read_text(encoding="utf-8"))
+    if set(manifest["triangles"]) != set(KINDS) or min(manifest["triangles"].values()) < 100000:
+        raise ValueError("Update the volumetric crown packages with Connect.")
     result = {}
     for name in ASSETS:
         relative = BASE/name
@@ -56,11 +64,11 @@ def overrides(base):
             raise ValueError("Stale Nanite variant for "+relative.name+
                              ". Use Play-Windows.cmd or rebuild the RTX crowns.")
         result[relative] = overlay
-    print("Validated Nanite packages:", manifest["triangles"])
+    print("WLG 0.4.3 | 3D needles | Nanite source:", manifest["triangles"])
     return result
 
 
-def engine_ini(ini):
+def engine_ini(ini, *, shadows=True):
     # Initialization-only settings must exist before RHI creation, not in -ExecCmds.
     changes = {
         "DefaultGraphicsRHI": "DefaultGraphicsRHI_DX12\n-D3D12TargetedShaderFormats=PCD3D_SM5\n+D3D12TargetedShaderFormats=PCD3D_SM6",
@@ -68,12 +76,15 @@ def engine_ini(ini):
         "r.Nanite.ProjectEnabled": "True",
         "r.AntiAliasingMethod": "4",
     }
+    if not shadows:
+        del changes["r.RayTracing"]
     for key, value in changes.items():
         ini, count = re.subn(r"(?im)^"+re.escape(key)+r"[ \t]*=.*$", key+"="+value, ini)
         if count != 1:
             raise ValueError("Check UE project setting " + key)
-    # Only the moon casts RT shadows. Masked foliage needs material evaluation
-    # and both sides of each spray. No change to Lumen or the lamp setup.
+    if not shadows:
+        return ini.rstrip()+"\n\n[SystemSettings]\nr.Nanite=1\n"
+    # Only the moon casts RT shadows. Evaluate both sides of the actual needles.
     return ini.rstrip() + """
 
 [SystemSettings]
@@ -103,10 +114,30 @@ def input_ini(ini):
 """
 
 
+class Forest:
+    """Same volumetric crowns on Metal or DX12 with rasterized shadows."""
+    FOLDER = "PreviewForest"
+    overrides = staticmethod(overrides)
+
+    @staticmethod
+    def engine_ini(ini):
+        return engine_ini(ini, shadows=False)
+
+    @staticmethod
+    def input_ini(ini):
+        return ini
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--pack", type=Path, help="copy only the staged Nanite packages")
+    p.add_argument("--forest", type=Path, help="prepare in-game Nanite preview using installed UE")
     args = p.parse_args()
     if args.pack:
         pack(args.pack.resolve(strict=True))
-    overrides(ROOT/"Unreal")
+    if args.forest:
+        sys.path.insert(0, str(ROOT/"Setup/Playtest"))
+        import preview
+        print(preview.prepare(ROOT, args.forest.resolve(strict=True), profile=Forest))
+    else:
+        overrides(ROOT/"Unreal")
