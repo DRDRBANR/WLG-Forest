@@ -24,7 +24,7 @@ def check_path(path):
         raise ValueError(f"Refusing a linked path: {path}")
 
 
-def prepare(root, engine):
+def prepare(root, engine, *, native_forest=False):
     version = read_json(engine / "Engine/Build/Build.version")
     if (version["MajorVersion"], version["MinorVersion"]) != (5, 9):
         raise ValueError("This playtest needs Unreal Engine 5.9.")
@@ -35,7 +35,7 @@ def prepare(root, engine):
     require_map(root, MAP)
     # Keep the source project untouched and allow incremental UBT builds in a marked scratch directory.
     local = root / "Local"
-    target = local / "Walk"
+    target = local / ("NativeForest" if native_forest else "Walk")
     for folder in (local, target, target / MARK):
         check_path(folder)
     if target.exists() and not (target / MARK).is_file():

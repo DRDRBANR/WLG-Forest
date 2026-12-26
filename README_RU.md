@@ -1,5 +1,7 @@
 # WLG · Зимний лес 0.4.3
 
+[Встроенный рендерер леса с PTLAS и OMM](Setup/RTX/Integrated/README_RU.md) запускается через **Play-Native.cmd** после сборки отдельного редактора Win64. Статус экспериментальный.
+
 [Начало работы и синхронизация](README.md) · [Маршрут](Route.svg) · [Прогулка](Setup/Playtest/README.md)
 
 ![Замёрзшее озеро](Preview/UE-Taiga-Shore.png)

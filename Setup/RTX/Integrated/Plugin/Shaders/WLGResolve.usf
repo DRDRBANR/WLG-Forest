@@ -1,0 +1,21 @@
+#include "/Engine/Private/Common.ush"
+
+// The hit ray is normalized. UE stores projected view Z, not Euclidean range.
+// Each pass writes only a visible tree pixel. Misses leave the existing HDR and
+// depth targets untouched. The depth test also keeps the cabin and snow in front.
+Texture2D<float4> WLGHits;
+float4 WLGRect;       // viewport origin and inverse extent
+float4 WLGLens;       // inverse projection scales, depth scale and depth offset
+float WLGExposure;
+
+void MainPS(float4 Position : SV_Position, out float4 Color : SV_Target0, out float DeviceZ : SV_Depth)
+{
+    float2 pixel = Position.xy - WLGRect.xy;
+    float4 hit = WLGHits.Load(int3(int2(pixel), 0));
+    if (!(hit.a > 0.0 && hit.a < 65000.0) || !all(isfinite(hit.rgb))) discard;
+    float2 plane = (pixel * WLGRect.zw * 2.0 - 1.0) * WLGLens.xy;
+    float forwardCM = 100.0 * hit.a * rsqrt(1.0 + dot(plane, plane));
+    DeviceZ = WLGLens.z + WLGLens.w / max(forwardCM, 0.001);
+    if (!(DeviceZ > 0.0 && DeviceZ <= 1.0)) discard;
+    Color = float4(max(hit.rgb, 0.0) * (View.PreExposure * WLGExposure), 1.0);
+}

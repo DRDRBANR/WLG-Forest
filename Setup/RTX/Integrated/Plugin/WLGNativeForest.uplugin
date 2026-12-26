@@ -1,0 +1,14 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "WLG native RTX forest",
+  "Description": "Experimental in-process D3D12 forest for the WLG UE 5.9 source build.",
+  "Category": "Rendering",
+  "CanContainContent": false,
+  "EnabledByDefault": false,
+  "SupportedTargetPlatforms": [ "Win64" ],
+  "Modules": [
+    { "Name": "WLGNativeForest", "Type": "Runtime", "LoadingPhase": "PostConfigInit", "PlatformAllowList": [ "Win64" ] }
+  ]
+}
