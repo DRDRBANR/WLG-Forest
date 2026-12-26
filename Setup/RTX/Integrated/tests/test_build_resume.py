@@ -69,7 +69,19 @@ class Resume(unittest.TestCase):
             native.prepare_engine(self.engine,35,None,{},io.StringIO())
         cmd.assert_not_called()
 
-    def test_full_stamp_only_after_last_success(self):
+    def test_toolchain_report_distinguishes_ue_and_renderer_requirements(self):
+        vs = self.engine.parent/"Build Tools"
+        self.put(vs/"VC/Tools/MSVC/14.44.35211/bin/Hostx64/x64/cl.exe")
+        for version, ue59, warn in (("17.9.4.0",True,True), ("17.13.1.0",False,False),
+                                    ("17.14.4.0",True,False), ("18.0.0.0",True,False)):
+            with self.subTest(version=version, ue59=ue59):
+                log = io.StringIO()
+                native.nv.report_toolchain(str(vs), version, ue59, log)
+                self.assertIn(version,log.getvalue())
+                self.assertIn("14.44.35211",log.getvalue())
+                self.assertEqual("Update this instance" in log.getvalue(),warn)
+
+    def test_direct_win64_build_and_stamp_only_after_last_success(self):
         self.switch(patch.object(native, "prepare_engine",return_value=self.project/"WLGForest.uproject"))
         self.switch(patch.object(native, "build_renderer"))
         self.switch(patch.object(native.engine_patch, "apply"))
@@ -83,11 +95,29 @@ class Resume(unittest.TestCase):
         self.put(native.build_files()[-1])
         cmd.reset_mock()
         native.logged_build(self.engine,35,False,True)
-        self.assertEqual(len(cmd.call_args_list),4)
-        for call in cmd.call_args_list[1:]:
-            self.assertIn("-NoDebugInfo",call.args[0])
-            self.assertIn("-NoLinkerDebugInfo",call.args[0])
+        commands = [call.args[0] for call in cmd.call_args_list]
+        self.assertEqual([argv[1] for argv in commands],
+                         ["UnrealEditor", "ShaderCompileWorker", "WLGForestEditor"])
+        for argv in commands:
+            self.assertEqual(argv[0],self.engine/"Engine/Build/BatchFiles/Build.bat")
+            self.assertEqual(argv[2:4],["Win64","Development"])
+            self.assertIn("-NoDebugInfo",argv)
+            self.assertIn("-NoLinkerDebugInfo",argv)
+        self.assertIn("-Project="+str(self.project/"WLGForest.uproject"),commands[-1])
         self.assertEqual(native.preview.read_json(self.project/native.STAMP),native.build_manifest(self.engine))
+
+    def test_failure_in_direct_build_stops_before_next_target(self):
+        self.switch(patch.object(native, "prepare_engine",return_value=self.project/"WLGForest.uproject"))
+        self.switch(patch.object(native, "build_renderer"))
+        self.switch(patch.object(native.engine_patch, "apply"))
+        cmd = self.switch(patch.object(native,"run",side_effect=subprocess.CalledProcessError(6,"Build.bat")))
+        with self.assertRaises(subprocess.CalledProcessError):
+            native.logged_build(self.engine,35,False)
+        cmd.assert_called_once()
+        self.assertEqual(cmd.call_args.args[0][1:4],["UnrealEditor","Win64","Development"])
+        self.assertNotIn("-NoDebugInfo",cmd.call_args.args[0])
+        self.assertFalse((self.project/native.STAMP).exists())
+        self.assertIn("Build stopped",next(self.logs.glob("*.log")).read_text())
 
     def test_no_launch_while_partial(self):
         self.put(self.vendor/"_build/NVIDIA.vcxproj")

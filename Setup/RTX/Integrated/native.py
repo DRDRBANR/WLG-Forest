@@ -270,7 +270,7 @@ def build_renderer(git, cmake, generator, vs, env, log):
 
 
 def build(engine, budget, log, *, renderer_only=False, compact=False):
-    git, cmake, generator, vs = nv.prerequisites()
+    git, cmake, generator, vs = nv.prerequisites(ue59=not renderer_only, log=log)
     env = build_env(git, cmake)
     if renderer_only:
         # Reuse a prepared game, or reserve the same marked directory that
@@ -288,7 +288,8 @@ def build(engine, budget, log, *, renderer_only=False, compact=False):
         print("Renderer only. Run Build-Native.cmd to build Unreal and the game before playing.")
         return
     engine_patch.apply(engine, SDK)
-    run([engine/"GenerateProjectFiles.bat"], engine, log=log)
+    # Build.bat bootstraps UBT itself. Generating an IDE solution first can
+    # fail with "Unexpected ProjectFileFormat 'Default'" on Build Tools hosts.
     ubt = engine/"Engine/Build/BatchFiles/Build.bat"
     # Apply the same flags to every UBT invocation, including the game editor.
     flags = ["-NoDebugInfo", "-NoLinkerDebugInfo"] if compact else []
@@ -335,10 +336,9 @@ def show_build_status(engine):
     latest = max(BUILD_LOGS.glob("Build-*.log"), default=None)
     if latest:
         print("Latest build log:", latest)
-    for name in ("Log.txt","Log_GPF.txt"):
-        path = engine/"Engine/Programs/UnrealBuildTool"/name
-        if path.is_file():
-            print("UE log:", path)
+    path = engine/"Engine/Programs/UnrealBuildTool/Log.txt"
+    if path.is_file():
+        print("UE log:", path)
 
 
 def logged_build(engine, budget, renderer_only, compact=False):
@@ -420,7 +420,7 @@ def main():
     require(sys.platform == "win32" and sys.maxsize > 2**32,"Win64 is required for build, play and check.")
     require(not any(c in str(engine)+str(ROOT) for c in '\n\r"%!&^|<>'), "Use a simple local development path.")
     if opts.action == "check":
-        nv.prerequisites()
+        nv.prerequisites(ue59=True)
         print("Free disk space on project volume (GiB):",shutil.disk_usage(ROOT).free//2**30)
         print("UE source:", engine, "present" if engine.exists() else "download required")
         if engine.exists(): engine_patch.source(engine)

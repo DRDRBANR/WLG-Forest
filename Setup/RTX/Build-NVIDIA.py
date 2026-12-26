@@ -33,7 +33,24 @@ def output(cmd, cwd=None, env=None):
     return sp.check_output(cmd, cwd=cwd, env=env, encoding="utf-8", errors="replace").strip()
 
 
-def prerequisites():
+def report_toolchain(vs, version, ue59, log):
+    # CMake may accept an older Build Tools instance than the pinned UE.
+    # Leave final selection to UBT, which can also see other installations.
+    tools = Path(vs)/"VC/Tools/MSVC"
+    installed = sorted(p.name for p in tools.glob("*") if (p/"bin/Hostx64/x64/cl.exe").is_file())
+    lines = ["Visual Studio instance: "+version+" ("+str(vs)+")",
+             "MSVC x64 installed: "+(", ".join(installed) or "not detected in this instance")]
+    major_minor = tuple(map(int, version.split(".")[:2]))
+    if ue59 and major_minor < (17, 14):
+        lines.append("WLG: UE 5.9 needs VS 2022 Build Tools 17.14 or newer. "
+                     "Update this instance and its MSVC v143 x64 tools in Visual Studio Installer.")
+    for line in lines:
+        print(line)
+        if log is not None:
+            print(line, file=log, flush=True)
+
+
+def prerequisites(*, ue59=False, log=None):
     errors = []
     pf = Path(os.environ["ProgramFiles"])
     git = tool("git.exe", [pf/"Git/cmd/git.exe", Path(os.environ["LOCALAPPDATA"])/"Programs/Git/cmd/git.exe"])
@@ -68,6 +85,7 @@ def prerequisites():
     require(not errors, "\n".join(errors))
     gen = next((g for g in generators if g.split()[2] == vs_version.split(".")[0]), None)
     require(gen, "Upgrade CMake to support your Visual Studio installation.")
+    report_toolchain(vs, vs_version, ue59, log)
     print("Git:", git, "\nCMake:", cmake, "\nGenerator:", gen, "\nVulkan:", vulkan)
     return git, cmake, gen, vs
 
