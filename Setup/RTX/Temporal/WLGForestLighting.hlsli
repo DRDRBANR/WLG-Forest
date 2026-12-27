@@ -31,6 +31,9 @@ float3 wlgForestLighting(float3 pos, float3 V, float3 shading, float3 vertexNorm
   float coarse = smoothstep(0.004f, 0.042f, pixelMeters);
   N = wlgSafeNormal(lerp(N, smoothN, (foliage ? 0.72f : 0.28f) * coarse), smoothN);
   float3 albedo = saturate(base);
+  // The spare scalar is independent of lamp count. Neutralize the pigment
+  // before frost and illumination so sunset/lantern colors stay in the scene.
+  float neutral = foliage && !snow ? saturate(FRAME_INFO.wlgLampColor[0].w) : 0.0f;
   if(snow)
   {
     // The SpeedTree loader folds both opaque slots into "bark". Use clean
@@ -47,6 +50,8 @@ float3 wlgForestLighting(float3 pos, float3 V, float3 shading, float3 vertexNorm
   }
   else if(foliage)
   {
+    float luminance = dot(albedo, float3(0.2126f, 0.7152f, 0.0722f));
+    albedo = lerp(albedo, float3(luminance, luminance, luminance), neutral);
     // A broad, world-locked breakup avoids screen-door snow or random sparkle.
     // The deposited layer is always weaker than the actual cap geometry.
     float clump = 0.5f + 0.5f * sin(dot(pos, float3(3.43f, 6.7f, -2.57f)))
@@ -72,7 +77,8 @@ float3 wlgForestLighting(float3 pos, float3 V, float3 shading, float3 vertexNorm
   {
     float back = saturate(-dot(V, L));
     float through = saturate(-ndl) * (0.16f + 0.36f * back * back);
-    light += moonDiffuse * float3(0.78f, 1.08f, 0.69f) * through;
+    float3 transmission = lerp(float3(0.78f, 1.08f, 0.69f), float3(1.0f, 1.0f, 1.0f), neutral);
+    light += moonDiffuse * transmission * through;
     facing *= 0.83f;
   }
   light += moonDiffuse * facing;

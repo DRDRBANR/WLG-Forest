@@ -251,6 +251,18 @@ class TemporalTest(unittest.TestCase):
         self.assertEqual(existing.read_bytes(), b"x")
         self.download.assert_not_called()
 
+    def test_unchanged_patch_avoids_second_content_scan_but_verifies_before_launch(self):
+        builder.build(n)
+        with patch.object(builder, "_inputs", wraps=builder._inputs) as inputs:
+            self.assertIsNone(builder.editor_upgrade(n, *self.base))
+            inputs.assert_not_called()
+            builder.verify(n, *self.base)
+            inputs.assert_called_once()
+        write(self.native / "Content/Snow.umap", b"changed baseline")
+        self.assertIsNone(builder.editor_upgrade(n, *self.base))
+        with self.assertRaisesRegex(ValueError, "Temporal inputs changed"):
+            builder.verify(n, *self.base)
+
     def test_new_patch_keeps_editor_profile_and_caches(self):
         builder.build(n, compact=False)
         cached = write(self.vendor / "_build/_deps/DLSS/keep", b"cached")

@@ -141,20 +141,35 @@ uint32_t lod(float distance, uint32_t currentRenderLod, uint32_t plantIndex) {
 }
 
 int main() {
-    for (int mode : {0, 1}) {
-        const char* value = mode ? "1" : "0";
+    struct Case { const char* value; const char* profile; uint32_t flags; bool invalid; };
+    const Case cases[] = {
+        {nullptr, "balanced", 1u, false},
+        {"", "balanced", 1u, false},
+        {"0", "legacy", 0u, false},
+        {"1", "extended", 3u, false},
+        {"2", "balanced", 1u, true},
+        {"1x", "balanced", 1u, true},
+    };
+    for (const auto& test : cases) {
 #ifdef _WIN32
-        _putenv_s("WLG_FOREST_RANGE", value);
+        _putenv_s("WLG_FOREST_RANGE", test.value ? test.value : "");
 #else
-        setenv("WLG_FOREST_RANGE", value, 1);
+        if(test.value) setenv("WLG_FOREST_RANGE", test.value, 1);
+        else unsetenv("WLG_FOREST_RANGE");
 #endif
+        const bool stable = (test.flags & 1u) != 0;
+        const bool extended = (test.flags & 2u) != 0;
         Session session;
         auto& forest = session.renderer.m_forest;
         forest.plants.resize(6032);
         session.configureRange();
         params = session.renderer.m_forestInstanceWriteInfo;
-        assert(group(true) == !mode);
-        assert(params.outOfFrustumDistanceMultiplier == (mode ? 3.f : 8.f));
+        assert(params.wlgRangeFlags == test.flags);
+        assert(group(true) == !extended && !group(false));
+        assert(params.outOfFrustumDistanceMultiplier == (extended ? 3.f : 8.f));
+        assert(session.last.find("WLG_RANGE stable=") == 0);
+        assert(session.last.find(std::string(" profile=") + test.profile + " ") != std::string::npos);
+        assert((session.last.find(" invalidSetting=1") != std::string::npos) == test.invalid);
         session.renderer.m_forestDx12.drop = true;
         session.reportRange();
         assert(session.last.find("budgetExceededFrames=1") != std::string::npos);
@@ -163,19 +178,21 @@ int main() {
             assert(lod(90, 1, i) == 0 && lod(110, 0, i) == 1);
             assert(lod(10000, 0, i) == 5 && lod(0, 5, i) == 0);
             if(lod(100, 7, i) == 0) ++fine;
-            if(mode) {
+            if(stable) {
                 const float mid = 95.f + ((i * 2654435761u) >> 16u) * (10.f / 65535.f);
                 assert(lod(mid + 1, 0, i) == 0 && lod(mid - 1, 1, i) == 1);
             } else {
                 assert(lod(100.01f, 0, i) == 1 && lod(99.99f, 1, i) == 0);
             }
         }
-        assert(mode ? fine > 50 && fine < 78 : fine == 128);
+        assert(stable ? fine > 50 && fine < 78 : fine == 128);
         forest.uniquePlants[0].lods.back().elementIndices.resize(3);
+        session.renderer.m_forestInstanceWriteInfo.outOfFrustumDistanceMultiplier = 6.f;
         session.configureRange();
         params = session.renderer.m_forestInstanceWriteInfo;
         assert(group(true) && forest.estimatedMaxInstanceCount == 100000);
-        if(mode) {
+        assert(params.outOfFrustumDistanceMultiplier == (extended ? 3.f : 6.f));
+        if(stable) {
             assert(groupThreshold(3, 0) > groupThreshold(3, 1));
             assert(groupThreshold(7, 0) != groupThreshold(3, 0));
         } else {

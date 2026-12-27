@@ -175,6 +175,42 @@ static TAutoConsoleVariable<float> CWLGExposure(''')
         Args->WLGStability = FMath::Clamp(CWLGStability.GetValueOnRenderThread(), 0.f, 1.f);''')
 
 
+def _diagnostics(text):
+    # Passive, rate-limited counters. Keep the scene view extension inactive in
+    # the editor world: there is no NVIDIA render or extra sky capture here.
+    text = edit(text, '#include "SceneUtils.h"', '''#include "SceneUtils.h"
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif''')
+    text = edit(text, '    void UpdateGameThread()\n    {', '''#if WITH_EDITOR
+    double NextEditorReport = 0;
+    int32 LastRemaining = -1;
+#endif
+    void UpdateGameThread()
+    {
+#if WITH_EDITOR
+        if (GIsEditor && !Scanned.IsValid() && FPlatformTime::Seconds() >= NextEditorReport)
+        {
+            NextEditorReport = FPlatformTime::Seconds() + 2.0;
+            const int32 Remaining = FAssetCompilingManager::Get().GetNumRemainingAssets();
+            if (Remaining != LastRemaining)
+                UE_LOG(LogWLGForest, Display, TEXT("WLG_EDITOR remainingCompilations=%d"), Remaining);
+            LastRemaining = Remaining;
+        }
+#endif''')
+    return edit(text, '''        if (++Composites == 3 || Composites % 600 == 0)
+            UE_LOG(LogWLGForest, Display, TEXT("WLG_RESOLVE passes=%u size=%ux%u"), Composites, Frame.width, Frame.height);''',
+                '''        if (++Composites == 3 || Composites % 300 == 0)
+        {
+            UE_LOG(LogWLGForest, Display, TEXT("WLG_RESOLVE passes=%u size=%ux%u"), Composites, Frame.width, Frame.height);
+            UE_LOG(LogWLGForest, Display,
+                TEXT("WLG_VIEW manual=%d bias=%.2f fill=%.2f snow=%.2f needleSaturation=%.2f forestExposure=%.2f"),
+                int32(View.FinalPostProcessSettings.AutoExposureMethod == AEM_Manual),
+                View.FinalPostProcessSettings.AutoExposureBias, Frame.lighting.moonColor[3], Frame.lighting.sky[3],
+                1.f - Frame.lighting.lampColor[0][3], Args->WLGExposure);
+        }''')
+
+
 def _resolve(text):
     text = edit(text, 'float WLGExposure;', 'float WLGExposure;\nfloat WLGStability;')
     return edit(text, '    Color = float4(max(hit.rgb, 0.0) * (View.PreExposure * WLGExposure), 1.0);',
@@ -239,7 +275,7 @@ def apply(plugin, vendor):
     cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
     if cpp.count("bool LoggedJitter = false;") != 1:
         raise ValueError("Missing temporal frame guard")
-    files[ue / "WLGNativeForest.cpp"] = _raster_range(_lighting_view(cpp))
+    files[ue / "WLGNativeForest.cpp"] = _diagnostics(_raster_range(_lighting_view(cpp)))
     shader = "Shaders/WLGResolve.usf"
     body = edit(read(plugin, shader), 'float WLGExposure;', 'float2 WLGShift;\nfloat WLGExposure;')
     # Pixel lookup is integer and unshifted. Only the ray direction changes.
@@ -278,6 +314,8 @@ def apply(plugin, vendor):
     import near_camera
     import forest_lighting
     import forest_range
+    import forest_shutdown
     near_camera.patch(plugin, vendor)
     forest_lighting.patch(plugin, vendor)
     forest_range.patch(plugin, vendor)
+    forest_shutdown.patch(plugin, vendor)

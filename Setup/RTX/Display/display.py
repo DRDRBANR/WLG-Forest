@@ -47,7 +47,7 @@ def last_state(native, log=None, *, captures=None):
         folder = native.PROJECT / "Saved/Logs"
         temporal = folder.parents[1].with_name("TemporalForest") / "Saved/Logs"
         files = (f for root, pattern in ((folder, "Native-*.log"), (folder, "Raster-*.log"),
-                 (temporal, "Native-M9-*.log")) for f in root.glob(pattern))
+                 (temporal, "Native-M9-*.log"), (temporal, "Raster-M9-*.log")) for f in root.glob(pattern))
         log = max(files, key=lambda x: x.stat().st_mtime_ns, default=None)
     if log is None or not log.is_file():
         print("Журнал Native пока не найден.")
@@ -70,7 +70,7 @@ def last_state(native, log=None, *, captures=None):
                     ready_at_start = False
             if "LogViewport:" in line and (event := resize.search(line)):
                 viewport = event.groups()
-            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START|TEMPORAL|SESSION_END|DRAW|NEAR|LIGHT|RANGE)\b|WLG: walk ready at|Fatal error:", line)
+            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START|TEMPORAL|SESSION_END|DRAW|NEAR|LIGHT|RANGE|STOP|VIEW|EDITOR)\b|WLG_RUNTIME NVIDIA init stage|WLG: walk ready at|Fatal error:", line)
             if match:
                 if match[0] == "WLG_MAP" and "WLG_SESSION_END" in markers:
                     markers.clear()
@@ -91,6 +91,8 @@ def last_state(native, log=None, *, captures=None):
     print(result, " | ", STATUS[result])
     for text in markers.values():
         print(" ", text)
+    if "WLG_STOP" in markers and "stage=done" not in markers["WLG_STOP"] and "WLG_SESSION_END" not in markers:
+        print("Последний этап остановки:", markers["WLG_STOP"])
     return result
 
 
@@ -103,17 +105,32 @@ def display_size():
 
 
 def ensure_idle():
-    # The optional launcher never kills a process or modifies an open project.
+    # Emit only PID and a fixed label. Never echo another project's command line.
     ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    code = """$ErrorActionPreference='Stop'
-$ue=Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" |
-    Where-Object { -not $_.CommandLine -or $_.CommandLine -match '-WLGNativeForest|(?:Native|Temporal)Forest[\\\\/]WLGForest[.]uproject' }
-if ($ue) { exit 19 }
+    code = r"""$ErrorActionPreference='Stop'
+$busy = $false
+foreach ($ue in (Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'")) {
+    $argsText = $ue.CommandLine
+    if ([string]::IsNullOrWhiteSpace($argsText)) { $label = 'Unreadable' }
+    elseif ($argsText -match '(NativeForest|TemporalForest)[\\/]WLGForest[.]uproject') { $label = $Matches[1] }
+    elseif ($argsText -match '-WLGNativeForest') { $label = 'WLG' }
+    else { continue }
+    [Console]::WriteLine(('{0} {1}' -f $ue.ProcessId,$label))
+    $busy = $true
+}
+if ($busy) { exit 19 }
 exit 0"""
-    rc = sp.run([str(ps), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", code],
-                timeout=25).returncode
-    check(rc != 19, "Native уже запущен или не удалось проверить процесс UE. Проверьте открытые окна игры.")
-    check(rc == 0, "Не удалось проверить, закрыт ли Native. Второй процесс не запущен.")
+    result = sp.run([str(ps), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", code],
+                    stdout=sp.PIPE, timeout=25)
+    if result.returncode == 19:
+        rows = re.findall(r"^(\d+) (NativeForest|TemporalForest|WLG|Unreadable)\r?$",
+                          result.stdout.decode("ascii", "replace"), re.MULTILINE | re.IGNORECASE)
+        details = ", ".join(f"PID {pid} ({'параметры недоступны' if kind == 'Unreadable' else kind})"
+                            for pid, kind in rows)
+        raise ValueError(f"UnrealEditor.exe ещё работает. {details}\n"
+                         "Если в заголовке консоли Unreal видно «Выбрать», нажмите Esc в этой консоли. "
+                         "Сохраните работу и дождитесь выхода редактора. Проверка журнала: WLG-Display.cmd --status")
+    check(result.returncode == 0, "Не удалось проверить процессы Unreal. Второй процесс не запущен.")
 
 
 def validate_scene(n):
@@ -288,7 +305,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
     scale = scale_for(w, h, render_height)
     native_args = []
     check(not editor or temporal, "Редактор доступен в проекте TemporalForest.")
-    check(not temporal or (scene is not None and tsr and project.name == "TemporalForest"),
+    check(not temporal or ((editor or scene is not None) and tsr and project.name == "TemporalForest"),
           "Для рендерера TSR нужна отдельная сборка TemporalForest.")
     if scene is not None:
         check(not tsr or temporal, "TSR несовместим с текущей проекцией NVIDIA.")
@@ -298,20 +315,30 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
         native_args = ["-WLGNativeForest", "-ini:Game:[WLGNativeForest]:Scene=" + rel]
     settings = ["r.FullScreenMode=1", f"r.ScreenPercentage={scale:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
                 "r.FXAA.Quality=5", "r.DynamicRes.OperationMode=0"]
+    # UE 5.9's early translucency pass can restore a pre-forest depth copy.
+    # The luma and coverage prepasses see the sky/ground before the forest hook.
+    bridge_settings = ["r.Translucency.EarlyVelocityPass=0",
+                       "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
+                       "r.TSR.ShadingRejection.Flickering=0", "r.TSR.ThinGeometryDetection=-1"]
+    if editor:
+        # UE computes the actual budget from the PIE viewport, not the desktop.
+        # Use the same budget in both runs. The edit viewport has a separate cap.
+        # Do not open the blocking Win32 log console. Keep -abslog and Output Log.
+        # Let the engine's scalability tier pick TSR history/rejection quality.
+        aa = ["r.AntiAliasingMethod=4", "r.TemporalAA.Upsampling=1",
+              "r.TSR.History.ScreenPercentage=100", "t.MaxFPS=60",
+              "r.Editor.Viewport.MaxRenderingResolution=1080",
+              "r.ScreenPercentage=100", "r.DynamicRes.OperationMode=0",
+              "r.ScreenPercentage.MinResolution=0", f"r.ScreenPercentage.MaxResolution={render_height}"]
+        if scene is not None:
+            aa += bridge_settings
+        args = [str(exe), str(project / "WLGForest.uproject"), level, "-editor", "-dx12",
+                *native_args, "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in aa)]
+        return sp.list2cmdline(args) + ' -abslog="' + str(log) + '"'
     if temporal:
-        # UE 5.9's early translucency pass can restore a pre-forest depth copy.
-        # The two optional luma/coverage prepasses also precede our fog hook.
-        # Do not feed stale sky/ground classifications to the TSR history.
         aa = ["r.AntiAliasingMethod=4", "r.TemporalAA.Upsampling=1",
               "r.TSR.History.SampleCount=16", "r.TSR.RejectionAntiAliasingQuality=3",
-              "r.TSR.History.ScreenPercentage=100", "r.Translucency.EarlyVelocityPass=0",
-              "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
-              "r.TSR.ShadingRejection.Flickering=0", "r.TSR.ThinGeometryDetection=-1"]
-        if editor:
-            # Do not hijack editor shortcuts or request a game-only viewport.
-            args = [str(exe), str(project / "WLGForest.uproject"), level, "-editor", "-dx12",
-                    *native_args, "-log", "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in aa)]
-            return sp.list2cmdline(args) + ' -abslog="' + str(log) + '"'
+              "r.TSR.History.ScreenPercentage=100", *bridge_settings]
         settings.extend(aa)
     elif tsr:
         # The UE raster path supplies its own motion vectors and jitter. Keep
@@ -326,7 +353,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
     # requested mode. Keep the start mode separate from the numeric size.
     args = [str(exe), str(project / "WLGForest.uproject"), level + "?game=/Script/WLGForest.WLGWalkMode",
             "-game", "-dx12", *native_args, "-windowed" if window else "-fullscreen",
-            f"-ResX={w}", f"-ResY={h}", "-NoSplash", "-log",
+            f"-ResX={w}", f"-ResY={h}", "-NoSplash",
             "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in settings)
             + ",[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True"]
     if low_latency:
@@ -339,12 +366,14 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
 
 
 def run(n, mode, size, window=None, render_height=720, *, low_latency=False, editor=False,
-        needles=False, legacy_needles=False):
+        needles=False, legacy_needles=False, ue_only=False):
+    check(not ue_only or (editor and mode == "9" and not needles and not legacy_needles),
+          "Для сравнения в редакторе используйте --editor --ue-only без параметров хвои.")
     # -I omits the launcher directory from the module search path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import wlg_capture
-        if needles or mode == "9":
+        if not ue_only and (needles or mode == "9"):
             import wlg_light
     finally:
         sys.path.pop(0)
@@ -369,10 +398,10 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
                 print("Обновляю плагин и рендерер NVIDIA с сохранением кэша сборки.")
                 temporal_build.build(n, compact=compact)
         project, scene = temporal_build.verify(n, exe, level, scene)
-    if temporal or needles:
+    if not ue_only and (temporal or needles):
         print("Проверяю новые иголки. При первой подготовке дождитесь экспорта моделей.")
         scene = wlg_light.cached(n, scene, legacy=legacy_needles or not temporal)
-    raster = mode in RASTER_MODES
+    raster = mode in RASTER_MODES or ue_only
     prefix = "Raster" if raster else "Native"
     log = project / "Saved/Logs" / datetime.datetime.now().strftime(f"{prefix}-M{mode}-%Y%m%d-%H%M%S-%f.log")
     n.preview.local_file(project, Path("Saved/Logs")).mkdir(exist_ok=True, parents=True)
@@ -380,17 +409,19 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
     env.pop("UE_ADDITIONAL_PLUGIN_PATHS", None)
     # No per-branch motion vectors yet. A stationary forest lets UE reproject
     # geometry from current depth and the previous view transform.
-    lighting_mode = {"4": "1", "9": "6"}.get(mode, mode)
+    lighting_mode = "8" if ue_only else {"4": "1", "9": "6"}.get(mode, mode)
     with tree_variant(n, scene, mode == "4") as model, lighting(model, lighting_mode) as selected:
         cmd = command(exe, project, level, None if raster else selected, log, size, window,
                       render_height, low_latency=low_latency, tsr=(mode in ("8", "9")),
                       temporal=temporal, editor=editor)
-        print(MODES[mode], "\nЖурнал:", log)
+        print("Редактор UE без рендерера NVIDIA" if ue_only else MODES[mode], "\nЖурнал:", log)
         if low_latency:
             print("Тест отклика включён. VSync и сглаживание мыши отключены, возможны разрывы кадра.")
         if editor:
             print("Проект:", project / "WLGForest.uproject")
-            print("Редактор — Nanite. Для NVIDIA выберите Play > New Editor Window (PIE), один игрок.")
+            print(f"Лимит 60 FPS. Окно редактора до 1080p, Play до {render_height}p в пересчёте на 16:9.")
+            print("Play — Nanite, загрузка леса NVIDIA отключена." if ue_only else
+                  "Редактор — Nanite. Для NVIDIA выберите Play > New Editor Window (PIE), один игрок.")
             print("Сборка готова. Оставьте консоль открытой до выхода из редактора.")
         else:
             print(f"Рендер  F6 — 50%   F7 — 75%   F8 — 100%   F10 — исходные {scale:g}%")
@@ -404,6 +435,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
             temporal_build.update_fog_maps(n, project)
         before = wlg_capture.snapshot(project)
         proc = sp.Popen(cmd, executable=str(exe), cwd=exe.parent, env=env, shell=False)
+        print(f"UnrealEditor.exe PID {proc.pid}. Журнал в редакторе: Window > Output Log.", flush=True)
         try:
             rc = proc.wait()
         except KeyboardInterrupt:
@@ -435,7 +467,9 @@ def main():
     parser.add_argument("--needles", action="store_true", help="Use wider sparse needles in modes 5/6 (always on in 9).")
     parser.add_argument("--legacy-needles", action="store_true", help="Compare the previous tree meshes in mode 9.")
     parser.add_argument("--editor", action="store_true", help="Build if missing and open the full Unreal editor with the TSR bridge.")
+    parser.add_argument("--ue-only", action="store_true", help="With --editor, compare the same project in Nanite without loading WLGRenderer.")
     args = parser.parse_args()
+    check(not args.ue_only or args.editor, "Используйте --ue-only вместе с --editor.")
     if args.editor:
         check(args.mode in (None, "9") and not (args.check or args.status or args.window or args.low_latency),
               "Запустите Open-WLG-Editor.cmd без параметров игры.")
@@ -460,7 +494,7 @@ def main():
     window = args.window
     if args.mode:
         run(n, args.mode, desktop, window, args.render_height, low_latency=args.low_latency,
-            needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles)
+            needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles, ue_only=args.ue_only)
         return
     while True:
         w, h = window or desktop

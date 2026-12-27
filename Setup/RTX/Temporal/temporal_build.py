@@ -24,7 +24,8 @@ FORMAT = "WLG-TemporalForest-1"
 LEGACY_BUILDER = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c180"
 AUTHORING = ("Config", "Content", "Source")
 PATCH_FILES = ("temporal_patch.py", "WLGTemporalLens.h", "WLGForestLight.h", "WLGLightingView.h",
-               "near_camera.py", "forest_lighting.py", "WLGForestLighting.hlsli", "forest_range.py")
+               "near_camera.py", "forest_lighting.py", "WLGForestLighting.hlsli", "forest_range.py",
+               "forest_shutdown.py")
 VENDOR_CHECKS = (VENDOR / "tests/shaders/headers_shared.comp.hlsl", VENDOR / "tests/dx12_backend_test.cpp")
 
 # SHA-256 before and after the UE 5.9 resave. Temporal levels are editable:
@@ -195,6 +196,10 @@ def editor_upgrade(n, exe, level, scene):
     project = n.preview.checked(n.PROJECT.with_name("TemporalForest"))
     marker = _file(n, project, STAGED)
     old = n.preview.read_json(marker)["inputs"]
+    # On a normal launch verify() below the upgrade check validates every
+    # baseline asset. Avoid streaming all of Native/Content once more here.
+    if old["patch"] == _hashes(n, HERE, PATCH_FILES):
+        return None
     if not _patch_only(old, _inputs(n, exe, level, scene)):
         return None
     manifest = n.preview.read_json(_file(n, project, STAMP))

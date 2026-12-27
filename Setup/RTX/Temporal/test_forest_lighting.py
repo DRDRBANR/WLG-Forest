@@ -98,6 +98,31 @@ int main()
   assert(shade(right, false, false, 9.f).r > shade(right, false, false, 8.f).r);
   assert(std::isfinite(shade(float3(0), false, false, 10.f).r));
   assert(shade(right, false, false, 9.f).b == 0.f);
+  // A green spray under neutral diffuse sky. Strength should affect only
+  // pigment chroma, not luminance, bark, caps or the color of a point lamp.
+  lighting = {};
+  lighting.moon[3] = lighting.moonColor[3] = 1.f;
+  lighting.sky[0] = lighting.sky[1] = lighting.sky[2] = 1.f;
+  auto pigment = [&](float neutral, bool leaf, bool snow) {
+    lighting.lampColor[0][3] = neutral;
+    upload();
+    return wlgForestLighting(float3(0), up, up, up, float3(.04f, .22f, .06f), .003f, leaf, snow);
+  };
+  float3 green = pigment(0, true, false), muted = pigment(.45f, true, false);
+  assert(green.g > muted.g && muted.g > muted.r && muted.r > green.r);
+  float3 Y(.2126f,.7152f,.0722f);
+  assert(std::abs(dot(green - muted, Y)) < 1e-6f);
+  assert(pigment(0, false, false) == pigment(1, false, false));
+  lighting.sky[3] = .7f;
+  assert(pigment(0, false, true) == pigment(1, false, true));
+  lighting.sky[0] = lighting.sky[1] = lighting.sky[2] = lighting.sky[3] = 0.f;
+  lighting.lamp[0][1] = 1.f;
+  lighting.lamp[0][3] = 4.f;
+  lighting.lampColor[0][0] = 1.f;
+  lighting.lampColor[0][1] = .4f;
+  lighting.lampColor[0][2] = .12f;
+  float3 warm = pigment(1, true, false);
+  assert(warm.r > 0 && std::abs(warm.g/warm.r - .4f) < 1e-5f && std::abs(warm.b/warm.r - .12f) < 1e-5f);
 }
 """
 

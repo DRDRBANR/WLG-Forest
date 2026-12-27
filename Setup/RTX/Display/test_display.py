@@ -32,6 +32,40 @@ class DisplayTest(unittest.TestCase):
         self.scene.write_text(json.dumps(self.data))
         self.level = display.MAP + "BlueHour"
 
+    def test_busy_process_is_identified_without_killing_it_or_dumping_arguments(self):
+        response = Mock(returncode=19, stdout=b"73608 TemporalForest\r\n71 Unreadable\r\n")
+        with (patch.dict(display.os.environ, SystemRoot="C:/Windows"),
+              patch.object(display.sp, "run", return_value=response) as run):
+            with self.assertRaisesRegex(ValueError, "PID 73608 .*TemporalForest.*PID 71 .*недоступны"):
+                display.ensure_idle()
+            code = run.call_args.args[0][-1]
+            self.assertIn("Get-CimInstance", code)
+            self.assertIn("WLGNativeForest", code)
+            self.assertNotIn("Stop-Process", code)
+            response.returncode = 1
+            with self.assertRaisesRegex(ValueError, "проверить процессы"):
+                display.ensure_idle()
+            response.returncode = 0
+            display.ensure_idle()
+
+    def test_status_tracks_startup_and_shutdown_of_the_last_session(self):
+        path = self.logs / "Native-M9-test.log"
+        path.write_text("WLG_MAP map trees=1\nWLG_RUNTIME NVIDIA init stage 3/8\n"
+                        "WLG_STOP stage=bootstrap_wait cancel=1\nWLG_RUNTIME WLG_STOP stage=queue_idle\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            display.last_state(n)
+        self.assertIn("init stage 3/8", out.getvalue())
+        self.assertIn("Последний этап остановки: WLG_STOP stage=queue_idle", out.getvalue())
+        with path.open("a") as stream:
+            stream.write("WLG_STOP stage=done\nWLG_SESSION_END\nWLG_MAP map trees=1\n"
+                         "WLG_RUNTIME NVIDIA init stage 1/8\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            display.last_state(n)
+        self.assertIn("init stage 1/8", out.getvalue())
+        self.assertNotIn("WLG_STOP", out.getvalue())
+
     def test_log_evidence_including_failure_after_switch(self):
         log = self.logs / "Native-20261227-test.log"
         ok = (f"WLG_MAP {self.level} trees=6032\n"
@@ -200,15 +234,59 @@ class DisplayTest(unittest.TestCase):
         game = display.command(*args, tsr=True, temporal=True, render_height=900)
         for cmd in (editor, game):
             for flag in ("-WLGNativeForest", "-dx12", "r.AntiAliasingMethod=4",
-                         "r.TSR.History.SampleCount=16", "r.TSR.RejectionAntiAliasingQuality=3",
                          "r.Translucency.EarlyVelocityPass=0", "r.TSR.ThinGeometryDetection=-1",
+                         "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
                          "Scene=Scenes/WLG-Light-a125/WLG-Test-Dawn.nvforest"):
                 self.assertIn(flag, cmd)
+            self.assertIn('-abslog="', cmd)
+            self.assertNotIn("-log", cmd.split())
+        for flag in ("r.TSR.History.SampleCount=", "r.TSR.RejectionAntiAliasingQuality="):
+            self.assertNotIn(flag, editor)
+            self.assertIn(flag, game)
+        for flag in ("t.MaxFPS=60", "r.ScreenPercentage.MaxResolution=720",
+                     "r.Editor.Viewport.MaxRenderingResolution=1080"):
+            self.assertIn(flag, editor)
+            self.assertNotIn(flag, game)
+        self.assertIn("r.ScreenPercentage.MaxResolution=900",
+                      display.command(*args, tsr=True, temporal=True, editor=True, render_height=900))
         self.assertIn("-editor", editor)
         for flag in ("-game", "DebugExecBindings", "-fullscreen", "r.ScreenPercentage=62.5000",
                      "?game=", "-ExecCmds="):
             self.assertNotIn(flag, editor)
             self.assertIn(flag, game)
+
+    def test_nanite_comparison_uses_same_editor_but_no_dxr_or_export(self):
+        project = self.root.with_name("TemporalForest")
+        project.mkdir()
+        stamp = project / ".wlg-temporal-build.json"
+        stamp.touch()
+        builder = Mock(STAMP=stamp.name)
+        builder.editor_upgrade.return_value = None
+        builder.verify.return_value = (project, self.scene)
+        light = Mock()
+
+        def editor(cmd, **kwargs):
+            self.assertIn(str(project / "WLGForest.uproject"), cmd)
+            self.assertIn("-editor", cmd)
+            self.assertIn("r.ScreenPercentage.MaxResolution=720", cmd)
+            self.assertIn("r.AntiAliasingMethod=4", cmd)
+            for flag in ("-WLGNativeForest", "Scene=", "EarlyVelocityPass", "ThinGeometryDetection"):
+                self.assertNotIn(flag, cmd)
+            log = Path(cmd.split('-abslog="')[1].split('"')[0])
+            self.assertTrue(log.name.startswith("Raster-M9-"))
+            log.write_text("WLG: walk ready at X=150\n")
+            return Mock(pid=4444, **{"wait.return_value": 0})
+
+        with (patch.dict(sys.modules, temporal_build=builder, wlg_light=light),
+              patch.object(display, "ensure_idle"),
+              patch.object(display, "check_build", return_value=(self.root/"UE.exe", self.level, self.scene)),
+              patch.object(display.sp, "Popen", side_effect=editor), redirect_stdout(io.StringIO())):
+            display.run(n, "9", (2560, 1440), editor=True, ue_only=True)
+            self.assertEqual(display.last_state(n), "UE_ONLY")
+            light.cached.assert_not_called()
+            builder.build.assert_not_called()
+            with self.assertRaises(ValueError):
+                display.run(n, "9", (2560, 1440), ue_only=True)
 
     def test_require_jitter_marker_after_each_play_in_editor(self):
         logs = self.root.with_name("TemporalForest") / "Saved/Logs"

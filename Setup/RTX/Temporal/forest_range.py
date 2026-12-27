@@ -11,7 +11,11 @@ _SESSION = """
   {
     // Called after the scene config (including the mode 9 lighting preset).
     const char* setting = std::getenv("WLG_FOREST_RANGE");
-    const bool stable = !setting || std::string(setting) != "0";
+    const std::string mode = setting ? setting : "";
+    const bool stable = mode != "0";
+    const bool extended = mode == "1";
+    const char* profile = extended ? "extended" : (stable ? "balanced" : "legacy");
+    const bool invalid = !mode.empty() && stable && !extended;
     auto& info = renderer.m_forestInstanceWriteInfo;
     const auto& forest = renderer.m_forest;
     uint64_t coarseNodes = 0;
@@ -22,14 +26,16 @@ _SESSION = """
       complete = complete && count != 0;
       coarseNodes += count;
     }
-    // Bound the extra cost by the full map's last LOD, even outside the camera.
-    // Larger maps retain the normal baked group proxies. Never force LOD 0.
-    const bool individual = stable && complete && coarseNodes <= 12500u
+    // The last LOD count cannot bound the cost of the intermediate levels.
+    // Keep baked groups and the configured offscreen bias unless explicitly
+    // opting into extended range. Both stable modes use LOD hysteresis.
+    const bool individual = extended && complete && coarseNodes <= 12500u
         && coarseNodes <= forest.estimatedMaxInstanceCount / 8u;
     info.wlgRangeFlags = (stable ? 1u : 0u) | (individual ? 2u : 0u);
-    if(stable)
+    if(extended)
       info.outOfFrustumDistanceMultiplier = std::min(info.outOfFrustumDistanceMultiplier, 3.f);
     log(("WLG_RANGE stable=" + std::to_string(int(stable)) + " individual=" + std::to_string(int(individual))
+        + " profile=" + profile + (invalid ? " invalidSetting=1" : "")
         + " coarseNodes=" + std::to_string(coarseNodes) + " capacity=" + std::to_string(forest.estimatedMaxInstanceCount)
         + " offscreen=" + std::to_string(info.outOfFrustumDistanceMultiplier)).c_str());
   }
@@ -54,7 +60,7 @@ _SESSION = """
   }
 """
 
-_GROUP_DISTANCE = """    // Larger forests still need merged cells. Scatter their switch points
+_GROUP_DISTANCE = """    // For merged cells, scatter their switch points
     // and keep the current representation while crossing back over the edge.
     float wlgGroupStart = group.startDistance;
     if((GET_PARAMS().wlgRangeFlags & 3u) == 1u)
@@ -65,7 +71,7 @@ _GROUP_DISTANCE = """    // Larger forests still need merged cells. Scatter thei
     }
 """
 
-_GROUP = """  // Keep the existing group records and PTLAS partitions. On small maps
+_GROUP = """  // Keep the existing group records and PTLAS partitions. In extended mode on small maps
   // leave the last per-tree LOD in place instead of replacing a whole cell at once.
   if((GET_PARAMS().wlgRangeFlags & 2u) != 0u)
     useGroup = false;
