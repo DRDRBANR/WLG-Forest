@@ -40,3 +40,9 @@ Local/
 **/Config/DefaultEditorPerProjectUserSettings.ini.local
 # This scene is derived from the GLB and kept as a local build product.
 /Blender/WLG_Forest.blend
+# Local Blender workspaces and repeatable BlueHour exports
+/Blender/BlueHour/FT95/WLG_FT95.blend
+/Blender/BlueHour/WLG_BlueHour.blend
+/Blender/BlueHour/WLG_Pixies_04.blend
+/Blender/BlueHour/Rebuilt*/
+/Blender/BlueHour/FT95/RebuiltFT95/

@@ -1,0 +1,5530 @@
+[
+  {
+    "id": "Hearth",
+    "title": "Камин с угольком",
+    "group": "01_Home",
+    "use": "Огонь и звук у последнего уголька",
+    "path": "01_Home/Hearth.glb",
+    "sk": null,
+    "triangles": 19690,
+    "size_cm": [
+      88.0,
+      181.0,
+      127.589
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmBiscuit",
+      "M_HmBrick",
+      "M_HmCinder",
+      "M_HmHot",
+      "M_HmStocking",
+      "M_HmTile",
+      "M_HmWalnut",
+      "M_Ivory"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Fire",
+        "parent": "Root",
+        "xyz_cm": [
+          7.2,
+          -0.0,
+          22.2
+        ]
+      },
+      {
+        "id": "FX_Coal",
+        "parent": "Root",
+        "xyz_cm": [
+          12.0,
+          29.0,
+          19.0
+        ]
+      },
+      {
+        "id": "FX_Logs",
+        "parent": "Root",
+        "xyz_cm": [
+          6.8,
+          -0.0,
+          21.4
+        ]
+      },
+      {
+        "id": "FX_Receiver",
+        "parent": "Root",
+        "xyz_cm": [
+          5.6,
+          -43.4,
+          126.6
+        ]
+      },
+      {
+        "id": "FX_Smoke",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          88.3
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Hearth.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Basket",
+    "title": "Плетёная корзина",
+    "group": "01_Home",
+    "use": "Последняя щепка",
+    "path": "01_Home/Basket.glb",
+    "sk": "Skeletal/SK_Basket.glb",
+    "triangles": 12580,
+    "size_cm": [
+      38.986,
+      61.718,
+      41.579
+    ],
+    "duration": 1.7,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_HmBiscuit",
+      "M_HmKnotted",
+      "M_HmWalnut",
+      "M_HmWillow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Splinter",
+        "parent": "Root",
+        "xyz_cm": [
+          0.3,
+          -8.4,
+          16.2
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Splinter",
+        "parent": "Root",
+        "xyz_cm": [
+          8.3,
+          -6.8,
+          29.6
+        ]
+      },
+      {
+        "id": "FX_Fill",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          4.5
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Basket.jpg",
+    "clips": {
+      "A_Basket": 1.7
+    }
+  },
+  {
+    "id": "Log",
+    "title": "Берёзовое полено",
+    "group": "01_Home",
+    "use": "Для камина и шести дополнительных поленьев",
+    "path": "01_Home/Log.glb",
+    "sk": null,
+    "triangles": 816,
+    "size_cm": [
+      42.292,
+      11.661,
+      11.835
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Birch",
+      "M_Cut"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Hold",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          5.6
+        ]
+      },
+      {
+        "id": "FX_Coals",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          11.8
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Log.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Desk",
+    "title": "Стол стримера",
+    "group": "01_Home",
+    "use": "Три экрана, интерактивный чат справа",
+    "path": "01_Home/Desk.glb",
+    "sk": null,
+    "triangles": 15890,
+    "size_cm": [
+      80.2,
+      194.1,
+      124.1
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmChat",
+      "M_HmCinder",
+      "M_HmFeed",
+      "M_HmGame",
+      "M_HmIce",
+      "M_HmMoon",
+      "M_HmStocking",
+      "M_HmViolet",
+      "M_HmWalnut",
+      "M_Ivory",
+      "M_Nickel",
+      "M_Sign_844af9eba4"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FeedDisplay",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          76.6
+        ]
+      },
+      {
+        "id": "FeedOverlay",
+        "parent": "Root",
+        "xyz_cm": [
+          -12.6,
+          56.8,
+          107.4
+        ]
+      },
+      {
+        "id": "GameDisplay",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          76.6
+        ]
+      },
+      {
+        "id": "GameOverlay",
+        "parent": "Root",
+        "xyz_cm": [
+          -21.8,
+          -0.0,
+          107.4
+        ]
+      },
+      {
+        "id": "ChatDisplay",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          76.6
+        ]
+      },
+      {
+        "id": "ChatOverlay",
+        "parent": "Root",
+        "xyz_cm": [
+          -12.6,
+          -56.8,
+          107.4
+        ]
+      },
+      {
+        "id": "Console",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          76.6
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Screen_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -9.85089,
+          55.87675,
+          108.0
+        ]
+      },
+      {
+        "id": "FX_Screen_C",
+        "parent": "Root",
+        "xyz_cm": [
+          -18.9,
+          -0.0,
+          108.0
+        ]
+      },
+      {
+        "id": "FX_Chat",
+        "parent": "Root",
+        "xyz_cm": [
+          -9.85089,
+          -55.87675,
+          108.0
+        ]
+      },
+      {
+        "id": "FX_Cup",
+        "parent": "Root",
+        "xyz_cm": [
+          27.1,
+          -67.1,
+          76.6
+        ]
+      },
+      {
+        "id": "FX_Voice",
+        "parent": "Root",
+        "xyz_cm": [
+          25.0,
+          36.0,
+          94.7
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Desk.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Cup",
+    "title": "Кружка чая",
+    "group": "01_Home",
+    "use": "Спрятать индикатор зрителей за краем",
+    "path": "01_Home/Cup.glb",
+    "sk": null,
+    "triangles": 1722,
+    "size_cm": [
+      10.119,
+      14.464,
+      10.38
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_HmBalsam",
+      "M_HmTea",
+      "M_Ivory"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Steam",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          8.8
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -8.7,
+          6.0
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Cup.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Window",
+    "title": "Зимнее окно",
+    "group": "01_Home",
+    "use": "Финальная надпись на стекле",
+    "path": "01_Home/Window.glb",
+    "sk": null,
+    "triangles": 6798,
+    "size_cm": [
+      33.8,
+      177.4,
+      152.8
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_HmRime",
+      "M_HmScreen",
+      "M_HmStocking",
+      "M_HmWalnut",
+      "M_Ivory"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Words",
+        "parent": "Root",
+        "xyz_cm": [
+          10.8,
+          -0.0,
+          78.4
+        ]
+      },
+      {
+        "id": "FX_Outside",
+        "parent": "Root",
+        "xyz_cm": [
+          -7.5,
+          -0.0,
+          76.6
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Window.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Portal",
+    "title": "Входная дверь",
+    "group": "01_Home",
+    "use": "Переход между квартирой и лесом",
+    "path": "01_Home/Portal.glb",
+    "sk": "Skeletal/SK_Portal.glb",
+    "triangles": 5902,
+    "size_cm": [
+      32.933,
+      129.3,
+      226.95
+    ],
+    "duration": 2.0,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Enamel",
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmWalnut"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Door",
+        "parent": "Root",
+        "xyz_cm": [
+          5.9,
+          49.6,
+          2.8
+        ]
+      },
+      {
+        "id": "Handle",
+        "parent": "Door",
+        "xyz_cm": [
+          -4.5,
+          -87.2,
+          101.4
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Grip",
+        "parent": "Handle",
+        "xyz_cm": [
+          13.6,
+          8.1,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Transition",
+        "parent": "Root",
+        "xyz_cm": [
+          -9.9,
+          -0.0,
+          106.1
+        ]
+      },
+      {
+        "id": "FX_Spindrift",
+        "parent": "Root",
+        "xyz_cm": [
+          14.0,
+          -0.0,
+          3.0
+        ]
+      },
+      {
+        "id": "FX_Threshold",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          2.4
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Portal.jpg",
+    "clips": {
+      "A_Portal": 2.0
+    }
+  },
+  {
+    "id": "Mat",
+    "title": "Придверный коврик",
+    "group": "01_Home",
+    "use": "Место касания снежка",
+    "path": "01_Home/Mat.glb",
+    "sk": null,
+    "triangles": 1034,
+    "size_cm": [
+      58.4,
+      101.986,
+      2.45
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmBiscuit",
+      "M_HmKnotted",
+      "M_Sign_eb80df9c61"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Snowball",
+        "parent": "Root",
+        "xyz_cm": [
+          15.3,
+          -21.6,
+          2.2
+        ]
+      }
+    ],
+    "chapter": "Квартира",
+    "preview": "Previews/Mat.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Dryer",
+    "title": "Сушилка",
+    "group": "02_Edge",
+    "use": "Подвес рубашки и снаряжения",
+    "path": "02_Edge/Dryer.glb",
+    "sk": "Skeletal/SK_Dryer.glb",
+    "triangles": 2368,
+    "size_cm": [
+      74.2,
+      186.4,
+      116.5
+    ],
+    "duration": 0.99,
+    "slots": [
+      "M_Ivory",
+      "M_Jade",
+      "M_Nickel"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "WingL",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          57.5,
+          99.6
+        ]
+      },
+      {
+        "id": "WingR",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -57.5,
+          99.6
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Shirt",
+        "parent": "Root",
+        "xyz_cm": [
+          31.8,
+          15.2,
+          100.8
+        ]
+      },
+      {
+        "id": "FX_Peg",
+        "parent": "Root",
+        "xyz_cm": [
+          31.8,
+          24.1,
+          102.0
+        ]
+      },
+      {
+        "id": "FX_Net",
+        "parent": "Root",
+        "xyz_cm": [
+          34.7,
+          -27.4,
+          100.8
+        ]
+      },
+      {
+        "id": "FX_Radio",
+        "parent": "Root",
+        "xyz_cm": [
+          35.6,
+          -52.9,
+          98.9
+        ]
+      },
+      {
+        "id": "FX_Tow",
+        "parent": "Root",
+        "xyz_cm": [
+          33.9,
+          -49.0,
+          10.8
+        ]
+      },
+      {
+        "id": "FX_Cat",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          100.2
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Dryer.jpg",
+    "clips": {
+      "A_Dryer": 0.99
+    }
+  },
+  {
+    "id": "Shirt",
+    "title": "Клетчатая рубашка",
+    "group": "02_Edge",
+    "use": "Закрепить на сушилке",
+    "path": "02_Edge/Shirt.glb",
+    "sk": "Skeletal/SK_Shirt.glb",
+    "triangles": 4732,
+    "size_cm": [
+      19.244,
+      69.955,
+      63.716
+    ],
+    "duration": 2.0,
+    "slots": [
+      "M_Brass",
+      "M_HmStocking",
+      "M_Ivory",
+      "M_Plaid"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "SleeveL",
+        "parent": "Root",
+        "xyz_cm": [
+          0.5,
+          18.3,
+          -6.7
+        ]
+      },
+      {
+        "id": "SleeveR",
+        "parent": "Root",
+        "xyz_cm": [
+          0.5,
+          -18.3,
+          -6.7
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pin_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          13.4,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Pin_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -13.6,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Shirt.jpg",
+    "clips": {
+      "A_Shirt": 2.0
+    }
+  },
+  {
+    "id": "Peg",
+    "title": "Жёлтая прищепка",
+    "group": "02_Edge",
+    "use": "1001 чинит шнур, потом отмечает петлю",
+    "path": "02_Edge/Peg.glb",
+    "sk": "Skeletal/SK_Peg.glb",
+    "triangles": 2820,
+    "size_cm": [
+      2.654,
+      1.415,
+      7.655
+    ],
+    "duration": 0.55,
+    "slots": [
+      "M_Brass",
+      "M_Marigold",
+      "M_Nickel"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Jaw_A",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          3.5
+        ]
+      },
+      {
+        "id": "Jaw_B",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          3.5
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Grip",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          6.4
+        ]
+      },
+      {
+        "id": "FX_Jaw",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.8
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Peg.jpg",
+    "clips": {
+      "A_Peg": 0.55
+    }
+  },
+  {
+    "id": "Net",
+    "title": "Сачок",
+    "group": "02_Edge",
+    "use": "Поймать красного бота",
+    "path": "02_Edge/Net.glb",
+    "sk": "Skeletal/SK_Net.glb",
+    "triangles": 10988,
+    "size_cm": [
+      27.423,
+      40.229,
+      100.714
+    ],
+    "duration": 0.55,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Jade",
+      "M_Linen",
+      "M_Midnight",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Bag",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          80.6
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Hang",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          99.1
+        ]
+      },
+      {
+        "id": "FX_Catch",
+        "parent": "Bag",
+        "xyz_cm": [
+          -11.5,
+          -0.0,
+          -2.6
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          13.5
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Net.jpg",
+    "clips": {
+      "A_Net": 0.55
+    }
+  },
+  {
+    "id": "Jar",
+    "title": "БАНка с защёлкой",
+    "group": "02_Edge",
+    "use": "Изолировать рекламу и открыть в финале",
+    "path": "02_Edge/Jar.glb",
+    "sk": "Skeletal/SK_Jar.glb",
+    "triangles": 19088,
+    "size_cm": [
+      11.993,
+      11.026,
+      17.71
+    ],
+    "duration": 1.15,
+    "slots": [
+      "M_Jar_Kraft",
+      "M_Jar_Nickel",
+      "M_Jar_Seal",
+      "M_Jar_SodaLime"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Lid",
+        "parent": "Root",
+        "xyz_cm": [
+          -5.1,
+          -0.0,
+          16.1
+        ]
+      },
+      {
+        "id": "Latch",
+        "parent": "Root",
+        "xyz_cm": [
+          5.2,
+          -0.0,
+          14.6
+        ]
+      },
+      {
+        "id": "Bail",
+        "parent": "Latch",
+        "xyz_cm": [
+          0.4,
+          -0.0,
+          -0.6
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Captive",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          11.1
+        ]
+      },
+      {
+        "id": "FX_Note",
+        "parent": "Root",
+        "xyz_cm": [
+          3.9,
+          -0.0,
+          11.1
+        ]
+      },
+      {
+        "id": "FX_Mist",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          16.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Jar.jpg",
+    "clips": {
+      "A_Jar": 1.15
+    }
+  },
+  {
+    "id": "Radio",
+    "title": "Походная рация",
+    "group": "02_Edge",
+    "use": "Два удара и ответ Иры",
+    "path": "02_Edge/Radio.glb",
+    "sk": "Skeletal/SK_Radio.glb",
+    "triangles": 15146,
+    "size_cm": [
+      5.606,
+      7.02,
+      24.01
+    ],
+    "duration": 0.8,
+    "slots": [
+      "M_Radio_Boot",
+      "M_Radio_Display",
+      "M_Radio_Edge",
+      "M_Radio_Frame",
+      "M_Radio_Ink",
+      "M_Radio_Key",
+      "M_Radio_Orange",
+      "M_Radio_Parkerized",
+      "M_Radio_RX",
+      "M_Radio_Recess",
+      "M_Radio_Shell"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Dial",
+        "parent": "Root",
+        "xyz_cm": [
+          0.3,
+          1.85,
+          12.95
+        ]
+      },
+      {
+        "id": "PTT",
+        "parent": "Root",
+        "xyz_cm": [
+          0.48,
+          3.42,
+          8.7
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Antenna",
+        "parent": "Root",
+        "xyz_cm": [
+          0.3,
+          -2.0,
+          24.01
+        ]
+      },
+      {
+        "id": "FX_Speaker",
+        "parent": "Root",
+        "xyz_cm": [
+          2.45,
+          -0.0,
+          5.6
+        ]
+      },
+      {
+        "id": "FX_Belt",
+        "parent": "Root",
+        "xyz_cm": [
+          -2.5,
+          -0.0,
+          8.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Radio.jpg",
+    "clips": {
+      "A_Radio": 0.8
+    }
+  },
+  {
+    "id": "MittenR",
+    "title": "Правая варежка",
+    "group": "02_Edge",
+    "use": "Крепление 1001, потеря и спасение",
+    "path": "02_Edge/MittenR.glb",
+    "sk": "Skeletal/SK_MittenR.glb",
+    "triangles": 2848,
+    "size_cm": [
+      9.459,
+      13.813,
+      20.1
+    ],
+    "duration": 0.8,
+    "slots": [
+      "M_Linen",
+      "M_Marigold",
+      "M_WinterKnit"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Thumb",
+        "parent": "Root",
+        "xyz_cm": [
+          -1.3,
+          -4.0,
+          7.2
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Peg",
+        "parent": "Root",
+        "xyz_cm": [
+          3.8,
+          -0.0,
+          2.4
+        ]
+      },
+      {
+        "id": "FX_Palm",
+        "parent": "Root",
+        "xyz_cm": [
+          -4.1,
+          -0.0,
+          13.0
+        ]
+      },
+      {
+        "id": "FX_Wrist",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/MittenR.jpg",
+    "clips": {
+      "A_MittenR": 0.8
+    }
+  },
+  {
+    "id": "MittenL",
+    "title": "Левая варежка",
+    "group": "02_Edge",
+    "use": "Парная варежка для вида от первого лица",
+    "path": "02_Edge/MittenL.glb",
+    "sk": "Skeletal/SK_MittenL.glb",
+    "triangles": 2848,
+    "size_cm": [
+      9.459,
+      13.813,
+      20.1
+    ],
+    "duration": 0.8,
+    "slots": [
+      "M_Linen",
+      "M_Marigold",
+      "M_WinterKnit"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Thumb",
+        "parent": "Root",
+        "xyz_cm": [
+          -1.3,
+          4.0,
+          7.2
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Peg",
+        "parent": "Root",
+        "xyz_cm": [
+          3.8,
+          -0.0,
+          2.4
+        ]
+      },
+      {
+        "id": "FX_Palm",
+        "parent": "Root",
+        "xyz_cm": [
+          -4.1,
+          -0.0,
+          13.0
+        ]
+      },
+      {
+        "id": "FX_Wrist",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/MittenL.jpg",
+    "clips": {
+      "A_MittenL": 0.8
+    }
+  },
+  {
+    "id": "Pocket",
+    "title": "Нагрудный карман",
+    "group": "02_Edge",
+    "use": "Прятать 1001 и чистую карточку",
+    "path": "02_Edge/Pocket.glb",
+    "sk": "Skeletal/SK_Pocket.glb",
+    "triangles": 988,
+    "size_cm": [
+      4.95,
+      16.2,
+      16.8
+    ],
+    "duration": 1.1,
+    "slots": [
+      "M_Brass",
+      "M_Jade",
+      "M_Linen",
+      "M_Pine",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Flap",
+        "parent": "Root",
+        "xyz_cm": [
+          1.4,
+          -0.0,
+          15.9
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Card",
+        "parent": "Root",
+        "xyz_cm": [
+          1.4,
+          -0.0,
+          14.2
+        ]
+      },
+      {
+        "id": "FX_Glow",
+        "parent": "Root",
+        "xyz_cm": [
+          2.4,
+          -0.0,
+          16.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Pocket.jpg",
+    "clips": {
+      "A_Pocket": 1.1
+    }
+  },
+  {
+    "id": "Gate",
+    "title": "Сдвижная калитка",
+    "group": "02_Edge",
+    "use": "Сначала щеколда, затем створка",
+    "path": "02_Edge/Gate.glb",
+    "sk": "Skeletal/SK_Gate.glb",
+    "triangles": 9786,
+    "size_cm": [
+      49.1,
+      376.9,
+      179.3
+    ],
+    "duration": 2.21,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_HmRime",
+      "M_HmWalnut"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Leaf",
+        "parent": "Root",
+        "xyz_cm": [
+          12.4,
+          -0.0,
+          8.0
+        ]
+      },
+      {
+        "id": "Latch",
+        "parent": "Leaf",
+        "xyz_cm": [
+          10.4,
+          55.9,
+          87.8
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Knock",
+        "parent": "Latch",
+        "xyz_cm": [
+          2.2,
+          35.8,
+          0.3
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Leaf",
+        "xyz_cm": [
+          10.3,
+          55.0,
+          60.1
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Gate.jpg",
+    "clips": {
+      "A_Gate": 2.21
+    }
+  },
+  {
+    "id": "Ember1001",
+    "title": "Тихий чатерс 1001",
+    "group": "02_Edge",
+    "use": "Посадить на варежку и руль",
+    "path": "02_Edge/Ember1001.glb",
+    "sk": "Skeletal/SK_Ember1001.glb",
+    "triangles": 21720,
+    "size_cm": [
+      1.222,
+      3.661,
+      3.468
+    ],
+    "duration": 1.6,
+    "slots": [
+      "M_Wisp_First_Face",
+      "M_Wisp_First_Flame",
+      "M_Wisp_First_Heart",
+      "M_Wisp_First_Iris",
+      "M_Wisp_First_Leaf",
+      "M_Wisp_First_Sun",
+      "M_Wisp_First_Thread",
+      "M_Wisp_First_Vane",
+      "M_Wisp_First_Veil",
+      "M_Wisp_Ink"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          0.02777,
+          -0.0,
+          1.86703
+        ]
+      },
+      {
+        "id": "Eye_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.44455,
+          0.18362,
+          0.41815
+        ]
+      },
+      {
+        "id": "Lid_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.44023,
+          0.18362,
+          0.41815
+        ]
+      },
+      {
+        "id": "Eye_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.44455,
+          -0.18362,
+          0.41815
+        ]
+      },
+      {
+        "id": "Lid_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.44023,
+          -0.18362,
+          0.41815
+        ]
+      },
+      {
+        "id": "Flare_R",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.0432,
+          0.37649,
+          0.49839
+        ]
+      },
+      {
+        "id": "Flare_L",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.0432,
+          -0.37649,
+          0.49839
+        ]
+      },
+      {
+        "id": "Crown",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.30088,
+          0.02623,
+          1.4103
+        ]
+      },
+      {
+        "id": "Arm_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.01234,
+          0.1759,
+          1.7081
+        ]
+      },
+      {
+        "id": "Forearm_R",
+        "parent": "Arm_R",
+        "xyz_cm": [
+          0.05246,
+          0.3518,
+          -0.12498
+        ]
+      },
+      {
+        "id": "Hand_R",
+        "parent": "Forearm_R",
+        "xyz_cm": [
+          0.08024,
+          0.35026,
+          0.04629
+        ]
+      },
+      {
+        "id": "Spark_R",
+        "parent": "Hand_R",
+        "xyz_cm": [
+          0.07346,
+          0.25292,
+          0.08816
+        ]
+      },
+      {
+        "id": "Thigh_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.02623,
+          0.08718,
+          1.16805
+        ]
+      },
+      {
+        "id": "Shin_R",
+        "parent": "Thigh_R",
+        "xyz_cm": [
+          0.04166,
+          0.03626,
+          -0.50302
+        ]
+      },
+      {
+        "id": "Arm_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.01234,
+          -0.1759,
+          1.7081
+        ]
+      },
+      {
+        "id": "Forearm_L",
+        "parent": "Arm_L",
+        "xyz_cm": [
+          -0.00463,
+          -0.38421,
+          -0.02006
+        ]
+      },
+      {
+        "id": "Hand_L",
+        "parent": "Forearm_L",
+        "xyz_cm": [
+          0.10492,
+          -0.22374,
+          0.27774
+        ]
+      },
+      {
+        "id": "Spark_L",
+        "parent": "Hand_L",
+        "xyz_cm": [
+          0.08078,
+          -0.14935,
+          0.21979
+        ]
+      },
+      {
+        "id": "Thigh_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.02623,
+          -0.08718,
+          1.16805
+        ]
+      },
+      {
+        "id": "Shin_L",
+        "parent": "Thigh_L",
+        "xyz_cm": [
+          0.20676,
+          -0.14273,
+          -0.4521
+        ]
+      },
+      {
+        "id": "Fin_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.08332,
+          -0.09875,
+          1.6757
+        ]
+      },
+      {
+        "id": "Fin_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.08332,
+          0.09875,
+          1.6757
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Glow",
+        "parent": "Root",
+        "xyz_cm": [
+          0.1614,
+          -0.0,
+          1.58929
+        ]
+      },
+      {
+        "id": "FX_Pin",
+        "parent": "Root",
+        "xyz_cm": [
+          0.16973,
+          -0.0,
+          1.5862
+        ]
+      },
+      {
+        "id": "FX_Knock",
+        "parent": "Hand_R",
+        "xyz_cm": [
+          0.04041,
+          0.13911,
+          0.04849
+        ]
+      },
+      {
+        "id": "FX_Contact_R",
+        "parent": "Spark_R",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Contact_L",
+        "parent": "Spark_L",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/Ember1001.jpg",
+    "clips": {
+      "A_Ember1001": 1.6
+    }
+  },
+  {
+    "id": "EmberGold",
+    "title": "Золотой чатерс",
+    "group": "02_Edge",
+    "use": "Подсказки и подъём санок",
+    "path": "02_Edge/EmberGold.glb",
+    "sk": "Skeletal/SK_EmberGold.glb",
+    "triangles": 21814,
+    "size_cm": [
+      0.756,
+      2.136,
+      2.128
+    ],
+    "duration": 1.28,
+    "slots": [
+      "M_Wisp_Gold_Face",
+      "M_Wisp_Gold_Flame",
+      "M_Wisp_Gold_Heart",
+      "M_Wisp_Gold_Iris",
+      "M_Wisp_Gold_Leaf",
+      "M_Wisp_Gold_Sun",
+      "M_Wisp_Gold_Thread",
+      "M_Wisp_Gold_Vane",
+      "M_Wisp_Gold_Veil",
+      "M_Wisp_Ink"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          0.01704,
+          -0.0,
+          1.14526
+        ]
+      },
+      {
+        "id": "Eye_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27269,
+          0.11263,
+          0.2565
+        ]
+      },
+      {
+        "id": "Lid_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27004,
+          0.11263,
+          0.2565
+        ]
+      },
+      {
+        "id": "Eye_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27269,
+          -0.11263,
+          0.2565
+        ]
+      },
+      {
+        "id": "Lid_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27004,
+          -0.11263,
+          0.2565
+        ]
+      },
+      {
+        "id": "Flare_R",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.0265,
+          0.23095,
+          0.30572
+        ]
+      },
+      {
+        "id": "Flare_L",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.0265,
+          -0.23095,
+          0.30572
+        ]
+      },
+      {
+        "id": "Crown",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.18457,
+          -0.03313,
+          0.8651
+        ]
+      },
+      {
+        "id": "Arm_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00757,
+          0.1079,
+          1.04778
+        ]
+      },
+      {
+        "id": "Forearm_R",
+        "parent": "Arm_R",
+        "xyz_cm": [
+          0.0,
+          0.21486,
+          0.03218
+        ]
+      },
+      {
+        "id": "Hand_R",
+        "parent": "Forearm_R",
+        "xyz_cm": [
+          0.04165,
+          0.12872,
+          0.17132
+        ]
+      },
+      {
+        "id": "Thigh_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01609,
+          0.05348,
+          0.7165
+        ]
+      },
+      {
+        "id": "Shin_R",
+        "parent": "Thigh_R",
+        "xyz_cm": [
+          0.12683,
+          0.08755,
+          -0.27732
+        ]
+      },
+      {
+        "id": "Arm_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00757,
+          -0.1079,
+          1.04778
+        ]
+      },
+      {
+        "id": "Forearm_L",
+        "parent": "Arm_L",
+        "xyz_cm": [
+          0.00852,
+          -0.21864,
+          -0.02272
+        ]
+      },
+      {
+        "id": "Hand_L",
+        "parent": "Forearm_L",
+        "xyz_cm": [
+          0.03029,
+          -0.20728,
+          0.0123
+        ]
+      },
+      {
+        "id": "Thigh_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01609,
+          -0.05348,
+          0.7165
+        ]
+      },
+      {
+        "id": "Shin_L",
+        "parent": "Thigh_L",
+        "xyz_cm": [
+          0.02556,
+          -0.02224,
+          -0.30856
+        ]
+      },
+      {
+        "id": "Fin_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.05111,
+          -0.06058,
+          1.0279
+        ]
+      },
+      {
+        "id": "Fin_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.05111,
+          0.06058,
+          1.0279
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Glow",
+        "parent": "Root",
+        "xyz_cm": [
+          0.099,
+          -0.0,
+          0.9749
+        ]
+      }
+    ],
+    "chapter": "Опушка",
+    "preview": "Previews/EmberGold.jpg",
+    "clips": {
+      "A_EmberGold": 1.28
+    }
+  },
+  {
+    "id": "BotRed",
+    "title": "Красный спамер",
+    "group": "03_Trail",
+    "use": "Попадает в сачок, в финале меняет цвет",
+    "path": "03_Trail/BotRed.glb",
+    "sk": "Skeletal/SK_BotRed.glb",
+    "triangles": 21626,
+    "size_cm": [
+      0.889,
+      2.52,
+      2.516
+    ],
+    "duration": 0.8,
+    "slots": [
+      "M_Wisp_Ink",
+      "M_Wisp_Red_Face",
+      "M_Wisp_Red_Flame",
+      "M_Wisp_Red_Heart",
+      "M_Wisp_Red_Iris",
+      "M_Wisp_Red_Leaf",
+      "M_Wisp_Red_Sun",
+      "M_Wisp_Red_Thread",
+      "M_Wisp_Red_Vane",
+      "M_Wisp_Red_Veil"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          0.02014,
+          -0.0,
+          1.35399
+        ]
+      },
+      {
+        "id": "Eye_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.32239,
+          0.13316,
+          0.30325
+        ]
+      },
+      {
+        "id": "Eye_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.32239,
+          -0.13316,
+          0.30325
+        ]
+      },
+      {
+        "id": "Lid_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.31926,
+          -0.13316,
+          0.30325
+        ]
+      },
+      {
+        "id": "Flare_R",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.03133,
+          0.27304,
+          0.36144
+        ]
+      },
+      {
+        "id": "Flare_L",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.03133,
+          -0.27304,
+          0.36144
+        ]
+      },
+      {
+        "id": "Crown",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.2182,
+          -0.18464,
+          1.02277
+        ]
+      },
+      {
+        "id": "Arm_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00895,
+          0.12757,
+          1.23873
+        ]
+      },
+      {
+        "id": "Forearm_R",
+        "parent": "Arm_R",
+        "xyz_cm": [
+          0.05371,
+          0.27304,
+          -0.17344
+        ]
+      },
+      {
+        "id": "Hand_R",
+        "parent": "Forearm_R",
+        "xyz_cm": [
+          0.03581,
+          -0.17009,
+          -0.13204
+        ]
+      },
+      {
+        "id": "Thigh_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01902,
+          0.06322,
+          0.84708
+        ]
+      },
+      {
+        "id": "Shin_R",
+        "parent": "Thigh_R",
+        "xyz_cm": [
+          0.14995,
+          0.10351,
+          -0.32787
+        ]
+      },
+      {
+        "id": "Arm_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00895,
+          -0.12757,
+          1.23873
+        ]
+      },
+      {
+        "id": "Forearm_L",
+        "parent": "Arm_L",
+        "xyz_cm": [
+          0.02574,
+          -0.2417,
+          -0.05707
+        ]
+      },
+      {
+        "id": "Hand_L",
+        "parent": "Forearm_L",
+        "xyz_cm": [
+          0.07609,
+          -0.11638,
+          0.20701
+        ]
+      },
+      {
+        "id": "Thigh_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01902,
+          -0.06322,
+          0.84708
+        ]
+      },
+      {
+        "id": "Shin_L",
+        "parent": "Thigh_L",
+        "xyz_cm": [
+          0.03021,
+          -0.0263,
+          -0.36479
+        ]
+      },
+      {
+        "id": "Fin_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.06043,
+          -0.07162,
+          1.21523
+        ]
+      },
+      {
+        "id": "Fin_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.06043,
+          0.07162,
+          1.21523
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Glow",
+        "parent": "Root",
+        "xyz_cm": [
+          0.11705,
+          -0.0,
+          1.15257
+        ]
+      },
+      {
+        "id": "FX_Flyer",
+        "parent": "Root",
+        "xyz_cm": [
+          0.10183,
+          -0.0,
+          1.00934
+        ]
+      }
+    ],
+    "chapter": "Тропа",
+    "preview": "Previews/BotRed.jpg",
+    "clips": {
+      "A_BotRed": 0.8
+    }
+  },
+  {
+    "id": "Ad",
+    "title": "Листовка про поленья",
+    "group": "03_Trail",
+    "use": "Дублировать после нажатия кнопки",
+    "path": "03_Trail/Ad.glb",
+    "sk": "Skeletal/SK_Ad.glb",
+    "triangles": 1588,
+    "size_cm": [
+      7.543,
+      31.0,
+      41.9
+    ],
+    "duration": 0.26,
+    "slots": [
+      "M_Birch",
+      "M_Brass",
+      "M_Cranberry",
+      "M_Cut",
+      "M_Ink",
+      "M_Linen",
+      "M_Plaid",
+      "M_Sign_024bfa96ec",
+      "M_Sign_786385bf3f",
+      "M_Sign_7b5e0da936",
+      "M_Sign_a4e61c7b01"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Paper",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          -0.6
+        ]
+      },
+      {
+        "id": "Button",
+        "parent": "Paper",
+        "xyz_cm": [
+          0.6,
+          -0.0,
+          -35.9
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Copy",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          -20.0
+        ]
+      }
+    ],
+    "chapter": "Тропа",
+    "preview": "Previews/Ad.jpg",
+    "clips": {
+      "A_Ad": 0.26
+    }
+  },
+  {
+    "id": "MillSign",
+    "title": "Знак лесопилки",
+    "group": "03_Trail",
+    "use": "Закрыть листовками",
+    "path": "03_Trail/MillSign.glb",
+    "sk": null,
+    "triangles": 4298,
+    "size_cm": [
+      37.278,
+      134.574,
+      205.5
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_Nickel",
+      "M_OtCedar",
+      "M_OtIce",
+      "M_OtPatina",
+      "M_OtSnow",
+      "M_Sign_a6fcadd9ca"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Ad",
+        "parent": "Root",
+        "xyz_cm": [
+          21.9,
+          -12.3,
+          161.8
+        ]
+      },
+      {
+        "id": "FX_Arrow",
+        "parent": "Root",
+        "xyz_cm": [
+          12.2,
+          -76.0,
+          147.9
+        ]
+      }
+    ],
+    "chapter": "Тропа",
+    "preview": "Previews/MillSign.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Pier",
+    "title": "Причал с тумбами",
+    "group": "04_Lake",
+    "use": "Старт обучения на берегу",
+    "path": "04_Lake/Pier.glb",
+    "sk": null,
+    "triangles": 16514,
+    "size_cm": [
+      414.938,
+      241.379,
+      170.346
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Ivory",
+      "M_Nickel",
+      "M_OtCedar",
+      "M_OtFlax",
+      "M_OtIce",
+      "M_OtSnow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Lamp_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -168.0,
+          97.0,
+          133.6
+        ]
+      },
+      {
+        "id": "FX_Lamp_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -168.0,
+          -97.0,
+          133.6
+        ]
+      },
+      {
+        "id": "FX_Keeper",
+        "parent": "Root",
+        "xyz_cm": [
+          24.0,
+          -48.0,
+          43.4
+        ]
+      },
+      {
+        "id": "FX_Lake",
+        "parent": "Root",
+        "xyz_cm": [
+          -213.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Pier.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Arrow",
+    "title": "Жёлтая стрелка",
+    "group": "04_Lake",
+    "use": "Положить на снег",
+    "path": "04_Lake/Arrow.glb",
+    "sk": null,
+    "triangles": 3024,
+    "size_cm": [
+      120.987,
+      60.698,
+      2.115
+    ],
+    "duration": 0,
+    "slots": [
+      "M_OtDamp"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Arrow.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Ranger",
+    "title": "Лесной егерь",
+    "group": "04_Lake",
+    "use": "Рука с манком и нашивка утиной лапы",
+    "path": "04_Lake/Ranger.glb",
+    "sk": "Skeletal/SK_Ranger.glb",
+    "triangles": 18174,
+    "size_cm": [
+      70.606,
+      90.183,
+      175.5
+    ],
+    "duration": 2.76,
+    "slots": [
+      "M_Fa_Bell",
+      "M_Fa_Chest",
+      "M_Fa_Felt",
+      "M_Fa_Ink",
+      "M_Fa_Loden",
+      "M_Fa_Mandarin",
+      "M_Fa_Milk",
+      "M_Fa_Mink",
+      "M_Fa_Oat",
+      "M_Fa_Peach",
+      "M_Fa_Rib",
+      "M_Fa_Sable",
+      "M_Fa_Sage",
+      "M_Fa_Skin",
+      "M_Fa_Truffle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Boot_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -13.2,
+          56.8
+        ]
+      },
+      {
+        "id": "Arm_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -24.3,
+          117.0
+        ]
+      },
+      {
+        "id": "Boot_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          13.2,
+          56.8
+        ]
+      },
+      {
+        "id": "Arm_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          24.3,
+          117.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          0.8,
+          -0.0,
+          132.8
+        ]
+      },
+      {
+        "id": "Beard",
+        "parent": "Head",
+        "xyz_cm": [
+          12.5,
+          -0.0,
+          8.0
+        ]
+      },
+      {
+        "id": "Hat",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.8,
+          -0.0,
+          21.2
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Call",
+        "parent": "Arm_R",
+        "xyz_cm": [
+          36.5,
+          6.6,
+          -18.8
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Ranger.jpg",
+    "clips": {
+      "A_Ranger": 2.76
+    }
+  },
+  {
+    "id": "Call",
+    "title": "Утиный манок",
+    "group": "04_Lake",
+    "use": "Три сигнала с паузами",
+    "path": "04_Lake/Call.glb",
+    "sk": null,
+    "triangles": 6536,
+    "size_cm": [
+      14.548,
+      4.71,
+      20.337
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Grip",
+      "M_OtCedar",
+      "M_OtFlax",
+      "M_OtPatina"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Mouth",
+        "parent": "Root",
+        "xyz_cm": [
+          -7.6,
+          0.0,
+          -0.0
+        ]
+      },
+      {
+        "id": "FX_Signal",
+        "parent": "Root",
+        "xyz_cm": [
+          6.9,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Loop",
+        "parent": "Root",
+        "xyz_cm": [
+          0.5,
+          -0.0,
+          -2.5
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Call.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Journal",
+    "title": "Журнал егеря",
+    "group": "04_Lake",
+    "use": "Задание «Тише воды»",
+    "path": "04_Lake/Journal.glb",
+    "sk": null,
+    "triangles": 1806,
+    "size_cm": [
+      4.083,
+      22.335,
+      30.2
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_Cranberry",
+      "M_Linen",
+      "M_Pine",
+      "M_Sign_003d996f3a",
+      "M_Sign_4c4bab7920",
+      "M_Sign_62db2c78e7",
+      "M_Sign_7274bbd6c4",
+      "M_Sign_f63f87d7e3"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Stamp",
+        "parent": "Root",
+        "xyz_cm": [
+          1.8,
+          -0.5,
+          4.5
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Journal.jpg",
+    "clips": {}
+  },
+  {
+    "id": "StartRope",
+    "title": "Стартовый шнур",
+    "group": "04_Lake",
+    "use": "Освободить перед погоней",
+    "path": "04_Lake/StartRope.glb",
+    "sk": "Skeletal/SK_StartRope.glb",
+    "triangles": 2682,
+    "size_cm": [
+      31.8,
+      259.8,
+      102.3
+    ],
+    "duration": 0.72,
+    "slots": [
+      "M_Brass",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Ivory",
+      "M_Nickel",
+      "M_OtHoney",
+      "M_OtPatina",
+      "M_OtSnow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Cord",
+        "parent": "Root",
+        "xyz_cm": [
+          10.7,
+          -114.0,
+          65.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Tie_R",
+        "parent": "Root",
+        "xyz_cm": [
+          9.3,
+          114.0,
+          65.3
+        ]
+      },
+      {
+        "id": "FX_Tie_L",
+        "parent": "Root",
+        "xyz_cm": [
+          9.3,
+          -114.0,
+          65.3
+        ]
+      },
+      {
+        "id": "FX_Release",
+        "parent": "Cord",
+        "xyz_cm": [
+          0.0,
+          226.1,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/StartRope.jpg",
+    "clips": {
+      "A_StartRope": 0.72
+    }
+  },
+  {
+    "id": "FT95",
+    "title": "Санки FT‑95",
+    "group": "04_Lake",
+    "use": "Кикстартер, погоня, полёт дров и посадка утки поверх груза",
+    "path": "FT95/Actors/FT95_Edit.glb",
+    "sk": "FT95/Actors/SK_FT95.glb",
+    "triangles": 27524,
+    "size_cm": [
+      195.721,
+      90.45,
+      82.0
+    ],
+    "duration": 6,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Badge",
+      "M_Birch",
+      "M_Brass",
+      "M_Cut",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Grip",
+      "M_Ivory",
+      "M_Jade",
+      "M_Nickel",
+      "M_Rose",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Body",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Steer",
+        "parent": "Body",
+        "xyz_cm": [
+          49.0,
+          -0.0,
+          47.0
+        ]
+      },
+      {
+        "id": "Headlight",
+        "parent": "Steer",
+        "xyz_cm": [
+          10.7,
+          -0.0,
+          17.3
+        ]
+      },
+      {
+        "id": "Needle",
+        "parent": "Headlight",
+        "xyz_cm": [
+          -21.9,
+          -0.0,
+          3.6
+        ]
+      },
+      {
+        "id": "Kick",
+        "parent": "Body",
+        "xyz_cm": [
+          35.3,
+          39.8,
+          40.0
+        ]
+      },
+      {
+        "id": "Brake",
+        "parent": "Body",
+        "xyz_cm": [
+          -72.3,
+          -0.0,
+          12.6
+        ]
+      },
+      {
+        "id": "FT95",
+        "parent": "Body",
+        "xyz_cm": [
+          58.8,
+          24.2,
+          43.9
+        ]
+      },
+      {
+        "id": "WindKey",
+        "parent": "FT95",
+        "xyz_cm": [
+          0.0,
+          4.5,
+          6.0
+        ]
+      },
+      {
+        "id": "Log_01",
+        "parent": "Body",
+        "xyz_cm": [
+          -53.8,
+          19.2,
+          50.1
+        ]
+      },
+      {
+        "id": "Log_02",
+        "parent": "Body",
+        "xyz_cm": [
+          -55.0,
+          6.4,
+          50.1
+        ]
+      },
+      {
+        "id": "Log_03",
+        "parent": "Body",
+        "xyz_cm": [
+          -53.8,
+          -6.4,
+          50.2
+        ]
+      },
+      {
+        "id": "Log_04",
+        "parent": "Body",
+        "xyz_cm": [
+          -55.0,
+          -19.2,
+          50.1
+        ]
+      },
+      {
+        "id": "Latch",
+        "parent": "Body",
+        "xyz_cm": [
+          -54.3,
+          30.6,
+          53.5
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Rider",
+        "parent": "Body",
+        "xyz_cm": [
+          -4.5,
+          -0.0,
+          53.7
+        ]
+      },
+      {
+        "id": "FX_Duck_Empty",
+        "parent": "Body",
+        "xyz_cm": [
+          -55.8,
+          -0.0,
+          44.4
+        ]
+      },
+      {
+        "id": "FX_Duck_Loaded",
+        "parent": "Body",
+        "xyz_cm": [
+          -55.8,
+          -0.0,
+          57.3
+        ]
+      },
+      {
+        "id": "FX_Glow_1001",
+        "parent": "Body",
+        "xyz_cm": [
+          -16.0,
+          -22.8,
+          55.8
+        ]
+      },
+      {
+        "id": "FX_Spray_L",
+        "parent": "Body",
+        "xyz_cm": [
+          -83.0,
+          -32.0,
+          2.8
+        ]
+      },
+      {
+        "id": "FX_Spray_R",
+        "parent": "Body",
+        "xyz_cm": [
+          -83.0,
+          32.0,
+          2.8
+        ]
+      },
+      {
+        "id": "FX_Tow",
+        "parent": "Body",
+        "xyz_cm": [
+          103.3,
+          -0.0,
+          21.7
+        ]
+      },
+      {
+        "id": "FX_Magic",
+        "parent": "Body",
+        "xyz_cm": [
+          -53.5,
+          -0.0,
+          51.0
+        ]
+      },
+      {
+        "id": "FX_Lift_L",
+        "parent": "Body",
+        "xyz_cm": [
+          0.0,
+          -32.0,
+          10.0
+        ]
+      },
+      {
+        "id": "FX_Lift_R",
+        "parent": "Body",
+        "xyz_cm": [
+          0.0,
+          32.0,
+          10.0
+        ]
+      },
+      {
+        "id": "FX_Hand_R",
+        "parent": "Steer",
+        "xyz_cm": [
+          -11.75,
+          28.4,
+          32.1
+        ]
+      },
+      {
+        "id": "FX_Hand_L",
+        "parent": "Steer",
+        "xyz_cm": [
+          -11.75,
+          -28.4,
+          32.1
+        ]
+      },
+      {
+        "id": "FX_Beam",
+        "parent": "Headlight",
+        "xyz_cm": [
+          9.1,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Motor",
+        "parent": "FT95",
+        "xyz_cm": [
+          -4.5,
+          -0.0,
+          4.0
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/FT95.jpg",
+    "clips": {
+      "A_FT95_Showcase": 6.0,
+      "A_FT95_Start": 2.46,
+      "A_FT95_Drive": 3.1,
+      "A_FT95_Firewood": 3.53
+    }
+  },
+  {
+    "id": "Duck",
+    "title": "Утка-пассажир",
+    "group": "04_Lake",
+    "use": "Размах крыльев и крепление для сачка",
+    "path": "04_Lake/Duck.glb",
+    "sk": "Skeletal/SK_Duck.glb",
+    "triangles": 35132,
+    "size_cm": [
+      45.109,
+      29.354,
+      42.782
+    ],
+    "duration": 2.48,
+    "slots": [
+      "M_Fa_Ink",
+      "M_Fa_Milk",
+      "M_Fa_Sable",
+      "M_Fa_Thyme",
+      "M_Plume_Amber",
+      "M_Plume_Buff",
+      "M_Plume_Cheek",
+      "M_Plume_Chestnut",
+      "M_Plume_Feet",
+      "M_Plume_Indigo",
+      "M_Plume_Ivory",
+      "M_Plume_Mallard",
+      "M_Plume_Oat",
+      "M_Plume_Ochre",
+      "M_Plume_Raven",
+      "M_Plume_Sand",
+      "M_Plume_Umber",
+      "M_Wool_Fleece",
+      "M_Wool_Knit"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Foot_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.4,
+          -4.5,
+          6.0
+        ]
+      },
+      {
+        "id": "Wing_L",
+        "parent": "Root",
+        "xyz_cm": [
+          3.6,
+          -8.5,
+          18.4
+        ]
+      },
+      {
+        "id": "Foot_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.4,
+          4.5,
+          6.0
+        ]
+      },
+      {
+        "id": "Wing_R",
+        "parent": "Root",
+        "xyz_cm": [
+          3.6,
+          8.5,
+          18.4
+        ]
+      },
+      {
+        "id": "Scarf",
+        "parent": "Root",
+        "xyz_cm": [
+          4.8,
+          -0.0,
+          21.4
+        ]
+      },
+      {
+        "id": "Scarf_Tip",
+        "parent": "Scarf",
+        "xyz_cm": [
+          5.1,
+          5.9,
+          -1.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          5.8,
+          -0.0,
+          22.9
+        ]
+      },
+      {
+        "id": "Jaw",
+        "parent": "Head",
+        "xyz_cm": [
+          7.7,
+          -0.0,
+          1.2
+        ]
+      },
+      {
+        "id": "Hat",
+        "parent": "Head",
+        "xyz_cm": [
+          0.8,
+          -0.0,
+          7.9
+        ]
+      },
+      {
+        "id": "Pom",
+        "parent": "Hat",
+        "xyz_cm": [
+          -3.9,
+          -0.0,
+          7.6
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Net",
+        "parent": "Wing_R",
+        "xyz_cm": [
+          -13.1,
+          6.2,
+          -11.5
+        ]
+      },
+      {
+        "id": "FX_Bill",
+        "parent": "Head",
+        "xyz_cm": [
+          16.1,
+          -0.0,
+          1.2
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Duck.jpg",
+    "clips": {
+      "A_Duck": 2.48
+    }
+  },
+  {
+    "id": "DuckNet",
+    "title": "Малый сачок",
+    "group": "04_Lake",
+    "use": "Версия для крыла, взмах в погоне",
+    "path": "04_Lake/DuckNet.glb",
+    "sk": "Skeletal/SK_DuckNet.glb",
+    "triangles": 2820,
+    "size_cm": [
+      12.092,
+      17.292,
+      44.195
+    ],
+    "duration": 0.55,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Jade",
+      "M_Linen",
+      "M_Midnight",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Bag",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          35.464
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Hang",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          43.604
+        ]
+      },
+      {
+        "id": "FX_Catch",
+        "parent": "Bag",
+        "xyz_cm": [
+          -5.06,
+          -0.0,
+          -1.144
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          5.94
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/DuckNet.jpg",
+    "clips": {
+      "A_DuckNet": 0.55
+    }
+  },
+  {
+    "id": "Mirror",
+    "title": "Зеркало на руль",
+    "group": "04_Lake",
+    "use": "Джус остаётся у ворот",
+    "path": "04_Lake/Mirror.glb",
+    "sk": "Skeletal/SK_Mirror.glb",
+    "triangles": 1232,
+    "size_cm": [
+      10.986,
+      18.6,
+      26.33
+    ],
+    "duration": 1.229,
+    "slots": [
+      "M_Brass",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Nickel",
+      "M_OtRearview"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Swivel",
+        "parent": "Root",
+        "xyz_cm": [
+          4.4,
+          -7.2,
+          19.1
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_RearCamera",
+        "parent": "Swivel",
+        "xyz_cm": [
+          4.3,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Верхнее озеро",
+    "preview": "Previews/Mirror.jpg",
+    "clips": {
+      "A_Mirror": 1.229
+    }
+  },
+  {
+    "id": "Drift",
+    "title": "Сугроб с тайником",
+    "group": "05_Ridge",
+    "use": "Подсветить варежку изнутри",
+    "path": "05_Ridge/Drift.glb",
+    "sk": null,
+    "triangles": 6050,
+    "size_cm": [
+      303.157,
+      378.026,
+      71.291
+    ],
+    "duration": 0,
+    "slots": [
+      "M_OtSnow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Mitten",
+        "parent": "Root",
+        "xyz_cm": [
+          40.1,
+          11.0,
+          24.6514
+        ]
+      },
+      {
+        "id": "FX_Knock",
+        "parent": "Root",
+        "xyz_cm": [
+          40.5,
+          11.0,
+          19.5514
+        ]
+      }
+    ],
+    "chapter": "Южный увал",
+    "preview": "Previews/Drift.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Tracks",
+    "title": "Утиные следы",
+    "group": "05_Ridge",
+    "use": "Ведут к варежке",
+    "path": "05_Ridge/Tracks.glb",
+    "sk": null,
+    "triangles": 574,
+    "size_cm": [
+      128.76,
+      31.512,
+      1.0
+    ],
+    "duration": 0,
+    "slots": [
+      "M_OtIndent",
+      "M_OtSnow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [],
+    "chapter": "Южный увал",
+    "preview": "Previews/Tracks.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Table",
+    "title": "Стол со скатертью",
+    "group": "06_House",
+    "use": "Встреча за карточками",
+    "path": "06_House/Table.glb",
+    "sk": "Skeletal/SK_Table.glb",
+    "triangles": 4188,
+    "size_cm": [
+      93.0,
+      168.0,
+      77.02
+    ],
+    "duration": 1.46,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_HmBalsam",
+      "M_HmBiscuit",
+      "M_HmKnotted",
+      "M_HmStocking",
+      "M_HmWalnut",
+      "M_Ivory"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Hem",
+        "parent": "Root",
+        "xyz_cm": [
+          46.0,
+          -0.0,
+          76.8
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pull",
+        "parent": "Hem",
+        "xyz_cm": [
+          0.4,
+          -32.0,
+          -27.8
+        ]
+      },
+      {
+        "id": "FX_Plate",
+        "parent": "Root",
+        "xyz_cm": [
+          34.0,
+          18.0,
+          77.0
+        ]
+      },
+      {
+        "id": "FX_Cup",
+        "parent": "Root",
+        "xyz_cm": [
+          -13.6,
+          -48.0,
+          76.6
+        ]
+      },
+      {
+        "id": "FX_Fork",
+        "parent": "Root",
+        "xyz_cm": [
+          27.8,
+          -9.0,
+          77.0
+        ]
+      },
+      {
+        "id": "FX_Cards",
+        "parent": "Root",
+        "xyz_cm": [
+          -19.4,
+          19.0,
+          77.0
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Table.jpg",
+    "clips": {
+      "A_Table": 1.46
+    }
+  },
+  {
+    "id": "Chair",
+    "title": "Стул",
+    "group": "06_House",
+    "use": "Поставить пустой рядом с чаем",
+    "path": "06_House/Chair.glb",
+    "sk": null,
+    "triangles": 3342,
+    "size_cm": [
+      53.01,
+      48.2,
+      103.2
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_HmBalsam",
+      "M_HmWalnut"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Seat",
+        "parent": "Root",
+        "xyz_cm": [
+          2.4,
+          -0.0,
+          49.7
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Chair.jpg",
+    "clips": {}
+  },
+  {
+    "id": "CardNet",
+    "title": "Карточка «Сачок»",
+    "group": "06_House",
+    "use": "Подсказка на лбу",
+    "path": "06_House/CardNet.glb",
+    "sk": "Skeletal/SK_CardNet.glb",
+    "triangles": 112,
+    "size_cm": [
+      0.22,
+      12.7,
+      7.8
+    ],
+    "duration": 0.88,
+    "slots": [
+      "M_Linen",
+      "M_Sign_9684ee66d0",
+      "M_Sign_ba180bad4e"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Forehead",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.3,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/CardNet.jpg",
+    "clips": {
+      "A_CardNet": 0.88
+    }
+  },
+  {
+    "id": "CardDryer",
+    "title": "Карточка «Сушилка»",
+    "group": "06_House",
+    "use": "Перевернуть после ответа",
+    "path": "06_House/CardDryer.glb",
+    "sk": "Skeletal/SK_CardDryer.glb",
+    "triangles": 112,
+    "size_cm": [
+      0.22,
+      12.7,
+      7.8
+    ],
+    "duration": 0.88,
+    "slots": [
+      "M_Linen",
+      "M_Sign_55c66e28ca",
+      "M_Sign_ba180bad4e"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Forehead",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.3,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/CardDryer.jpg",
+    "clips": {
+      "A_CardDryer": 0.88
+    }
+  },
+  {
+    "id": "CardBlank",
+    "title": "Чистая карточка",
+    "group": "06_House",
+    "use": "Улетает в карман",
+    "path": "06_House/CardBlank.glb",
+    "sk": "Skeletal/SK_CardBlank.glb",
+    "triangles": 130,
+    "size_cm": [
+      0.329,
+      12.7,
+      7.8
+    ],
+    "duration": 0.88,
+    "slots": [
+      "M_Brass",
+      "M_Linen",
+      "M_Sign_ba180bad4e"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Forehead",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.3,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/CardBlank.jpg",
+    "clips": {
+      "A_CardBlank": 0.88
+    }
+  },
+  {
+    "id": "MiniDryer",
+    "title": "Миниатюра сушилки",
+    "group": "06_House",
+    "use": "Верный ответ",
+    "path": "06_House/MiniDryer.glb",
+    "sk": null,
+    "triangles": 3000,
+    "size_cm": [
+      9.653,
+      11.93,
+      8.356
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_Ivory",
+      "M_Jade",
+      "M_Midnight",
+      "M_Nickel"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pick",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.5
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/MiniDryer.jpg",
+    "clips": {}
+  },
+  {
+    "id": "MiniNet",
+    "title": "Миниатюра сачка",
+    "group": "06_House",
+    "use": "Первый ложный ответ",
+    "path": "06_House/MiniNet.glb",
+    "sk": null,
+    "triangles": 3452,
+    "size_cm": [
+      9.653,
+      9.653,
+      12.752
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Ash",
+      "M_Brass",
+      "M_Jade",
+      "M_Linen",
+      "M_Midnight",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pick",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.5
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/MiniNet.jpg",
+    "clips": {}
+  },
+  {
+    "id": "MiniJar",
+    "title": "Миниатюра БАНки",
+    "group": "06_House",
+    "use": "Второй ложный ответ",
+    "path": "06_House/MiniJar.glb",
+    "sk": null,
+    "triangles": 5324,
+    "size_cm": [
+      9.653,
+      9.653,
+      10.156
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_Jar_Kraft",
+      "M_Jar_Nickel",
+      "M_Jar_Seal",
+      "M_Jar_SodaLime",
+      "M_Midnight"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pick",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.5
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/MiniJar.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Plate",
+    "title": "Тарелка с соусом",
+    "group": "06_House",
+    "use": "Последняя макаронина",
+    "path": "06_House/Plate.glb",
+    "sk": null,
+    "triangles": 3266,
+    "size_cm": [
+      26.112,
+      26.112,
+      2.75
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Brass",
+      "M_China",
+      "M_Cranberry",
+      "M_Jade",
+      "M_Pine"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Pasta",
+        "parent": "Root",
+        "xyz_cm": [
+          7.0,
+          -0.0,
+          1.9
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Plate.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Pasta",
+    "title": "Макаронина",
+    "group": "06_House",
+    "use": "Пролёт за 1,6 с",
+    "path": "06_House/Pasta.glb",
+    "sk": "Skeletal/SK_Pasta.glb",
+    "triangles": 820,
+    "size_cm": [
+      17.085,
+      14.72,
+      10.061
+    ],
+    "duration": 1.6,
+    "slots": [
+      "M_Pasta"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Tip",
+        "parent": "Root",
+        "xyz_cm": [
+          11.0,
+          -7.2,
+          -8.5
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Pasta.jpg",
+    "clips": {
+      "A_Pasta": 1.6
+    }
+  },
+  {
+    "id": "ForkTool",
+    "title": "Вилка",
+    "group": "06_House",
+    "use": "Поймать макаронину",
+    "path": "06_House/ForkTool.glb",
+    "sk": "Skeletal/SK_ForkTool.glb",
+    "triangles": 624,
+    "size_cm": [
+      2.76,
+      19.319,
+      1.617
+    ],
+    "duration": 1.6,
+    "slots": [
+      "M_Brass",
+      "M_Jade",
+      "M_Nickel"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Catch",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -8.7,
+          1.5
+        ]
+      },
+      {
+        "id": "FX_Hand",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          4.3,
+          0.6
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/ForkTool.jpg",
+    "clips": {
+      "A_ForkTool": 1.6
+    }
+  },
+  {
+    "id": "WC",
+    "title": "Дверь туалета",
+    "group": "06_House",
+    "use": "Свет гаснет, открывается дверь",
+    "path": "06_House/WC.glb",
+    "sk": "Skeletal/SK_WC.glb",
+    "triangles": 3518,
+    "size_cm": [
+      31.938,
+      129.3,
+      226.95
+    ],
+    "duration": 2.6,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Enamel",
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmWalnut",
+      "M_Sign_66e30eb798"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "ThresholdLight",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          2.6
+        ]
+      },
+      {
+        "id": "Door",
+        "parent": "Root",
+        "xyz_cm": [
+          5.9,
+          49.6,
+          2.8
+        ]
+      },
+      {
+        "id": "Lock",
+        "parent": "Door",
+        "xyz_cm": [
+          5.7,
+          -87.2,
+          95.1
+        ]
+      },
+      {
+        "id": "Handle",
+        "parent": "Door",
+        "xyz_cm": [
+          -4.5,
+          -87.2,
+          101.4
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_OrangeLight",
+        "parent": "ThresholdLight",
+        "xyz_cm": [
+          12.0,
+          -0.0,
+          0.8
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Handle",
+        "xyz_cm": [
+          13.6,
+          8.1,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Transition",
+        "parent": "Root",
+        "xyz_cm": [
+          -9.9,
+          -0.0,
+          106.1
+        ]
+      },
+      {
+        "id": "FX_Spindrift",
+        "parent": "Root",
+        "xyz_cm": [
+          14.0,
+          -0.0,
+          3.0
+        ]
+      },
+      {
+        "id": "FX_Threshold",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          2.4
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/WC.jpg",
+    "clips": {
+      "A_WC": 2.6
+    }
+  },
+  {
+    "id": "Robe",
+    "title": "Мантия с медными звёздами",
+    "group": "06_House",
+    "use": "Костюм для сценки с Флипендо",
+    "path": "06_House/Robe.glb",
+    "sk": "Skeletal/SK_Robe.glb",
+    "triangles": 9950,
+    "size_cm": [
+      67.745,
+      123.748,
+      142.296
+    ],
+    "duration": 1.05,
+    "slots": [
+      "M_Brass",
+      "M_Citrus",
+      "M_Marigold",
+      "M_Velvet"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Sleeve_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          22.4,
+          125.3
+        ]
+      },
+      {
+        "id": "Sleeve_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -22.4,
+          125.3
+        ]
+      },
+      {
+        "id": "Clasp",
+        "parent": "Root",
+        "xyz_cm": [
+          18.7,
+          -0.0,
+          109.3
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Cuff_R",
+        "parent": "Sleeve_R",
+        "xyz_cm": [
+          20.21606,
+          28.05494,
+          -53.13936
+        ]
+      },
+      {
+        "id": "FX_Cuff_L",
+        "parent": "Sleeve_L",
+        "xyz_cm": [
+          20.21606,
+          -28.05494,
+          -53.13936
+        ]
+      },
+      {
+        "id": "FX_Collar",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          138.0
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Robe.jpg",
+    "clips": {
+      "A_Robe": 1.05
+    }
+  },
+  {
+    "id": "Wand",
+    "title": "Палочка с цитрином",
+    "group": "06_House",
+    "use": "Источник заклинаний и полёта дров",
+    "path": "06_House/Wand.glb",
+    "sk": "Skeletal/SK_Wand.glb",
+    "triangles": 3628,
+    "size_cm": [
+      3.3,
+      4.741,
+      39.753
+    ],
+    "duration": 0.88,
+    "slots": [
+      "M_Brass",
+      "M_Saddle",
+      "M_Spark"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Citrine",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          37.9
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Cast",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          39.5
+        ]
+      },
+      {
+        "id": "FX_Grip",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          6.7
+        ]
+      }
+    ],
+    "chapter": "Стримхата",
+    "preview": "Previews/Wand.jpg",
+    "clips": {
+      "A_Wand": 0.88
+    }
+  },
+  {
+    "id": "Orange",
+    "title": "Апельсин-метеор",
+    "group": "07_Exit",
+    "use": "Падение во двор и остановка у ворот",
+    "path": "07_Exit/Orange.glb",
+    "sk": "Skeletal/SK_Orange.glb",
+    "triangles": 3018,
+    "size_cm": [
+      208.0,
+      208.0,
+      202.696
+    ],
+    "duration": 0.95,
+    "slots": [
+      "M_BitterOrange",
+      "M_Jade",
+      "M_Pine"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Trail",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          87.0
+        ]
+      },
+      {
+        "id": "FX_Impact",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          -91.0
+        ]
+      }
+    ],
+    "chapter": "Парный выход",
+    "preview": "Previews/Orange.jpg",
+    "clips": {
+      "A_Orange": 0.95
+    }
+  },
+  {
+    "id": "TwinGate",
+    "title": "Парные ворота с табло",
+    "group": "07_Exit",
+    "use": "Сменить 1/2 на 2/2",
+    "path": "07_Exit/TwinGate.glb",
+    "sk": "Skeletal/SK_TwinGate.glb",
+    "triangles": 10962,
+    "size_cm": [
+      84.8,
+      464.0,
+      391.278
+    ],
+    "duration": 1.155,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Enamel",
+      "M_Graphite",
+      "M_Ivory",
+      "M_Nickel",
+      "M_OtCedar",
+      "M_OtIce",
+      "M_OtPatina",
+      "M_OtSignal",
+      "M_OtSnow",
+      "M_Sign_9ed9d7ed76",
+      "M_Sign_be694d5857",
+      "M_Sign_ffdd40da1c"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Score",
+        "parent": "Root",
+        "xyz_cm": [
+          56.6,
+          -0.0,
+          294.9
+        ]
+      },
+      {
+        "id": "Lever_L_Stand",
+        "parent": "Root",
+        "xyz_cm": [
+          34.0,
+          -186.1,
+          44.9
+        ]
+      },
+      {
+        "id": "Lever_L",
+        "parent": "Lever_L_Stand",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Lever_R_Stand",
+        "parent": "Root",
+        "xyz_cm": [
+          34.0,
+          186.1,
+          66.0
+        ]
+      },
+      {
+        "id": "Lever_R",
+        "parent": "Lever_R_Stand",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Lane_R",
+        "parent": "Root",
+        "xyz_cm": [
+          27.6,
+          96.2,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Lane_L",
+        "parent": "Root",
+        "xyz_cm": [
+          27.6,
+          -96.2,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_ScoreLight",
+        "parent": "Root",
+        "xyz_cm": [
+          56.6,
+          -0.0,
+          294.9
+        ]
+      },
+      {
+        "id": "FX_Lever_L",
+        "parent": "Lever_L",
+        "xyz_cm": [
+          15.9,
+          -0.0,
+          27.4
+        ]
+      },
+      {
+        "id": "FX_Lever_R",
+        "parent": "Lever_R",
+        "xyz_cm": [
+          15.9,
+          -0.0,
+          27.4
+        ]
+      }
+    ],
+    "chapter": "Парный выход",
+    "preview": "Previews/TwinGate.jpg",
+    "clips": {
+      "A_TwinGate": 1.155
+    }
+  },
+  {
+    "id": "LightSled",
+    "title": "Вторые санки",
+    "group": "07_Exit",
+    "use": "1001 берётся за руль",
+    "path": "07_Exit/LightSled.glb",
+    "sk": "Skeletal/SK_LightSled.glb",
+    "triangles": 7964,
+    "size_cm": [
+      90.312,
+      32.7,
+      44.05
+    ],
+    "duration": 0.99,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_Grip",
+      "M_Nickel",
+      "M_OtPatina",
+      "M_OtSnow",
+      "M_Saddle",
+      "M_Sign_8b067115f4",
+      "M_Sign_d8cead157f"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Steer",
+        "parent": "Root",
+        "xyz_cm": [
+          9.0,
+          -0.0,
+          19.9
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Seat",
+        "parent": "Root",
+        "xyz_cm": [
+          -9.2,
+          -0.0,
+          25.4
+        ]
+      },
+      {
+        "id": "FX_Tow",
+        "parent": "Root",
+        "xyz_cm": [
+          37.9,
+          -0.0,
+          17.1
+        ]
+      },
+      {
+        "id": "FX_Spray_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -37.4,
+          13.3,
+          2.6
+        ]
+      },
+      {
+        "id": "FX_Spray_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -37.4,
+          -13.3,
+          2.6
+        ]
+      },
+      {
+        "id": "FX_Hand_R",
+        "parent": "Steer",
+        "xyz_cm": [
+          -6.5,
+          10.9,
+          10.3
+        ]
+      },
+      {
+        "id": "FX_Hand_L",
+        "parent": "Steer",
+        "xyz_cm": [
+          -6.5,
+          -10.9,
+          10.3
+        ]
+      },
+      {
+        "id": "FX_Pilot",
+        "parent": "Steer",
+        "xyz_cm": [
+          -11.1,
+          -0.0,
+          5.35
+        ]
+      },
+      {
+        "id": "FX_TinyHand_R",
+        "parent": "Steer",
+        "xyz_cm": [
+          -10.0,
+          2.3,
+          7.0
+        ]
+      },
+      {
+        "id": "FX_TinyHand_L",
+        "parent": "Steer",
+        "xyz_cm": [
+          -10.0,
+          -2.3,
+          7.0
+        ]
+      },
+      {
+        "id": "FX_Glow",
+        "parent": "Steer",
+        "xyz_cm": [
+          7.3,
+          -0.0,
+          15.1
+        ]
+      }
+    ],
+    "chapter": "Парный выход",
+    "preview": "Previews/LightSled.jpg",
+    "clips": {
+      "A_LightSled": 0.99
+    }
+  },
+  {
+    "id": "Fork",
+    "title": "Знак развилки",
+    "group": "08_Loop",
+    "use": "Домой или на старый волок",
+    "path": "08_Loop/Fork.glb",
+    "sk": null,
+    "triangles": 3532,
+    "size_cm": [
+      52.115,
+      223.062,
+      254.508
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_OtCedar",
+      "M_OtIce",
+      "M_OtSnow",
+      "M_Sign_10d98a8917",
+      "M_Sign_46b5326aa9"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Lamp",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          231.9
+        ]
+      },
+      {
+        "id": "FX_Home",
+        "parent": "Root",
+        "xyz_cm": [
+          11.6,
+          96.0,
+          180.0
+        ]
+      },
+      {
+        "id": "FX_OldTrail",
+        "parent": "Root",
+        "xyz_cm": [
+          11.6,
+          -121.2,
+          138.9
+        ]
+      }
+    ],
+    "chapter": "Метель",
+    "preview": "Previews/Fork.jpg",
+    "clips": {}
+  },
+  {
+    "id": "BentFir",
+    "title": "Кривая ель",
+    "group": "08_Loop",
+    "use": "Три прохода и гирлянда прищепок",
+    "path": "08_Loop/BentFir.glb",
+    "sk": "Skeletal/SK_BentFir.glb",
+    "triangles": 40182,
+    "size_cm": [
+      305.669,
+      345.546,
+      536.648
+    ],
+    "duration": 2.277,
+    "slots": [
+      "M_Graphite",
+      "M_Nickel",
+      "M_OtBark",
+      "M_OtFirDeep",
+      "M_OtHoney",
+      "M_OtIce",
+      "M_OtPicea",
+      "M_OtSnow",
+      "M_OtTips"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Peg_01",
+        "parent": "Root",
+        "xyz_cm": [
+          32.9568,
+          -52.144,
+          103.8512
+        ]
+      },
+      {
+        "id": "Peg_02",
+        "parent": "Root",
+        "xyz_cm": [
+          37.9096,
+          -70.648,
+          108.0624
+        ]
+      },
+      {
+        "id": "Peg_03",
+        "parent": "Root",
+        "xyz_cm": [
+          20.8184,
+          30.976,
+          118.2008
+        ]
+      },
+      {
+        "id": "Peg_04",
+        "parent": "Root",
+        "xyz_cm": [
+          23.9248,
+          17.592,
+          113.2656
+        ]
+      },
+      {
+        "id": "Peg_05",
+        "parent": "Root",
+        "xyz_cm": [
+          26.1,
+          2.0,
+          109.3
+        ]
+      },
+      {
+        "id": "Peg_06",
+        "parent": "Root",
+        "xyz_cm": [
+          27.9424,
+          -15.208,
+          105.5136
+        ]
+      },
+      {
+        "id": "Peg_07",
+        "parent": "Root",
+        "xyz_cm": [
+          29.6152,
+          -33.824,
+          102.9848
+        ]
+      },
+      {
+        "id": "Peg_08",
+        "parent": "Root",
+        "xyz_cm": [
+          43.0,
+          -88.0,
+          113.8
+        ]
+      },
+      {
+        "id": "Peg_09",
+        "parent": "Root",
+        "xyz_cm": [
+          48.1128,
+          -104.776,
+          121.5408
+        ]
+      },
+      {
+        "id": "Peg_10",
+        "parent": "Root",
+        "xyz_cm": [
+          52.7744,
+          -119.248,
+          129.6624
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Peg_01",
+        "parent": "Peg_01",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_02",
+        "parent": "Peg_02",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_03",
+        "parent": "Peg_03",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_04",
+        "parent": "Peg_04",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_05",
+        "parent": "Peg_05",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_06",
+        "parent": "Peg_06",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_07",
+        "parent": "Peg_07",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_08",
+        "parent": "Peg_08",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_09",
+        "parent": "Peg_09",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "FX_Peg_10",
+        "parent": "Peg_10",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Метель",
+    "preview": "Previews/BentFir.jpg",
+    "clips": {
+      "A_BentFir": 2.277
+    }
+  },
+  {
+    "id": "Loop",
+    "title": "Петля миниатюрных лыж",
+    "group": "08_Loop",
+    "use": "Улика под кривой елью",
+    "path": "08_Loop/Loop.glb",
+    "sk": null,
+    "triangles": 2880,
+    "size_cm": [
+      214.312,
+      199.446,
+      0.7
+    ],
+    "duration": 0,
+    "slots": [
+      "M_OtIndent",
+      "M_OtSnow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Rabbit",
+        "parent": "Root",
+        "xyz_cm": [
+          102.90878,
+          -90.25799,
+          0.2
+        ]
+      }
+    ],
+    "chapter": "Метель",
+    "preview": "Previews/Loop.jpg",
+    "clips": {}
+  },
+  {
+    "id": "EmberViolet",
+    "title": "Фиолетовый чатерс",
+    "group": "09_Flight",
+    "use": "Ответ на антенне и полёт",
+    "path": "09_Flight/EmberViolet.glb",
+    "sk": "Skeletal/SK_EmberViolet.glb",
+    "triangles": 21688,
+    "size_cm": [
+      0.749,
+      2.082,
+      2.126
+    ],
+    "duration": 1.96,
+    "slots": [
+      "M_Wisp_Ink",
+      "M_Wisp_Violet_Face",
+      "M_Wisp_Violet_Flame",
+      "M_Wisp_Violet_Heart",
+      "M_Wisp_Violet_Iris",
+      "M_Wisp_Violet_Leaf",
+      "M_Wisp_Violet_Sun",
+      "M_Wisp_Violet_Thread",
+      "M_Wisp_Violet_Vane",
+      "M_Wisp_Violet_Veil"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          0.01703,
+          -0.0,
+          1.14466
+        ]
+      },
+      {
+        "id": "Eye_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27255,
+          0.11257,
+          0.25637
+        ]
+      },
+      {
+        "id": "Lid_R",
+        "parent": "Head",
+        "xyz_cm": [
+          0.2699,
+          0.11257,
+          0.25637
+        ]
+      },
+      {
+        "id": "Eye_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.27255,
+          -0.11257,
+          0.25637
+        ]
+      },
+      {
+        "id": "Lid_L",
+        "parent": "Head",
+        "xyz_cm": [
+          0.2699,
+          -0.11257,
+          0.25637
+        ]
+      },
+      {
+        "id": "Flare_R",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.02649,
+          0.23082,
+          0.30556
+        ]
+      },
+      {
+        "id": "Flare_L",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.02649,
+          -0.23082,
+          0.30556
+        ]
+      },
+      {
+        "id": "Crown",
+        "parent": "Head",
+        "xyz_cm": [
+          -0.18447,
+          -0.01041,
+          0.86464
+        ]
+      },
+      {
+        "id": "Arm_R",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00757,
+          0.10784,
+          1.04722
+        ]
+      },
+      {
+        "id": "Forearm_R",
+        "parent": "Arm_R",
+        "xyz_cm": [
+          -0.00189,
+          0.20623,
+          -0.08419
+        ]
+      },
+      {
+        "id": "Hand_R",
+        "parent": "Forearm_R",
+        "xyz_cm": [
+          0.03689,
+          0.1665,
+          -0.14663
+        ]
+      },
+      {
+        "id": "Thigh_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01608,
+          0.05345,
+          0.71612
+        ]
+      },
+      {
+        "id": "Shin_R",
+        "parent": "Thigh_R",
+        "xyz_cm": [
+          0.02554,
+          0.02223,
+          -0.3084
+        ]
+      },
+      {
+        "id": "Arm_L",
+        "parent": "Root",
+        "xyz_cm": [
+          0.00757,
+          -0.10784,
+          1.04722
+        ]
+      },
+      {
+        "id": "Forearm_L",
+        "parent": "Arm_L",
+        "xyz_cm": [
+          0.04825,
+          -0.18258,
+          -0.12109
+        ]
+      },
+      {
+        "id": "Hand_L",
+        "parent": "Forearm_L",
+        "xyz_cm": [
+          0.04162,
+          -0.20717,
+          -0.03879
+        ]
+      },
+      {
+        "id": "Thigh_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.01608,
+          -0.05345,
+          0.71612
+        ]
+      },
+      {
+        "id": "Shin_L",
+        "parent": "Thigh_L",
+        "xyz_cm": [
+          0.12676,
+          -0.0875,
+          -0.27718
+        ]
+      },
+      {
+        "id": "Fin_L",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.05108,
+          -0.06054,
+          1.02736
+        ]
+      },
+      {
+        "id": "Fin_R",
+        "parent": "Root",
+        "xyz_cm": [
+          -0.05108,
+          0.06054,
+          1.02736
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Glow",
+        "parent": "Root",
+        "xyz_cm": [
+          0.09895,
+          -0.0,
+          0.97438
+        ]
+      }
+    ],
+    "chapter": "Полёт",
+    "preview": "Previews/EmberViolet.jpg",
+    "clips": {
+      "A_EmberViolet": 1.96
+    }
+  },
+  {
+    "id": "Heart",
+    "title": "Пиксельное сердце",
+    "group": "09_Flight",
+    "use": "Вспышка над рацией",
+    "path": "09_Flight/Heart.glb",
+    "sk": "Skeletal/SK_Heart.glb",
+    "triangles": 768,
+    "size_cm": [
+      1.1,
+      7.2,
+      5.4
+    ],
+    "duration": 0.85,
+    "slots": [
+      "M_Amethyst",
+      "M_Linen",
+      "M_Velvet"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Spark",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Полёт",
+    "preview": "Previews/Heart.jpg",
+    "clips": {
+      "A_Heart": 0.85
+    }
+  },
+  {
+    "id": "Snowball",
+    "title": "Снежок",
+    "group": "09_Flight",
+    "use": "Монтажная склейка на коврике",
+    "path": "09_Flight/Snowball.glb",
+    "sk": "Skeletal/SK_Snowball.glb",
+    "triangles": 3260,
+    "size_cm": [
+      10.8,
+      10.888,
+      10.494
+    ],
+    "duration": 0.78,
+    "slots": [
+      "M_Snow"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Puff",
+        "parent": "Root",
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "chapter": "Полёт",
+    "preview": "Previews/Snowball.jpg",
+    "clips": {
+      "A_Snowball": 0.78
+    }
+  },
+  {
+    "id": "Receiver",
+    "title": "Приёмник у камина",
+    "group": "10_Finale",
+    "use": "Фиолетовый огонёк связи",
+    "path": "10_Finale/Receiver.glb",
+    "sk": "Skeletal/SK_Receiver.glb",
+    "triangles": 2364,
+    "size_cm": [
+      20.25,
+      61.816,
+      59.0
+    ],
+    "duration": 1.7,
+    "slots": [
+      "M_Amber",
+      "M_Ash",
+      "M_Brass",
+      "M_Graphite",
+      "M_Grip",
+      "M_HmBalsam",
+      "M_HmCinder",
+      "M_HmViolet",
+      "M_HmWalnut",
+      "M_HmWillow",
+      "M_Ivory",
+      "M_Nickel",
+      "M_Saddle"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Needle",
+        "parent": "Root",
+        "xyz_cm": [
+          11.0,
+          -8.9,
+          17.1
+        ]
+      }
+    ],
+    "sockets": [
+      {
+        "id": "FX_Voice",
+        "parent": "Root",
+        "xyz_cm": [
+          11.0,
+          7.9,
+          13.9
+        ]
+      },
+      {
+        "id": "FX_Indicator",
+        "parent": "Root",
+        "xyz_cm": [
+          10.8,
+          -8.9,
+          8.4
+        ]
+      }
+    ],
+    "chapter": "У камина",
+    "preview": "Previews/Receiver.jpg",
+    "clips": {
+      "A_Receiver": 1.7
+    }
+  },
+  {
+    "id": "Note",
+    "title": "Записка «СВОЙ»",
+    "group": "10_Finale",
+    "use": "Вложить в БАНку",
+    "path": "10_Finale/Note.glb",
+    "sk": null,
+    "triangles": 110,
+    "size_cm": [
+      0.11,
+      6.4,
+      3.0
+    ],
+    "duration": 0,
+    "slots": [
+      "M_Linen",
+      "M_Sign_f79ab4d429"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [],
+    "chapter": "У камина",
+    "preview": "Previews/Note.jpg",
+    "clips": {}
+  },
+  {
+    "id": "Postcard",
+    "title": "«Мой первый зритель»",
+    "group": "10_Finale",
+    "use": "Оборот с нарисованным путём",
+    "path": "10_Finale/Postcard.glb",
+    "sk": "Skeletal/SK_Postcard.glb",
+    "triangles": 1836,
+    "size_cm": [
+      1.711,
+      16.5,
+      11.2
+    ],
+    "duration": 1.2,
+    "slots": [
+      "M_Amethyst",
+      "M_Cranberry",
+      "M_Jade",
+      "M_Linen",
+      "M_Midnight",
+      "M_Sign_3792604f25",
+      "M_Sign_99e4a1b65f",
+      "M_Spark"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      }
+    ],
+    "sockets": [],
+    "chapter": "У камина",
+    "preview": "Previews/Postcard.jpg",
+    "clips": {
+      "A_Postcard": 1.2
+    }
+  },
+  {
+    "id": "Cat",
+    "title": "Кошка на сушилке",
+    "group": "10_Finale",
+    "use": "Послетитровая сцена",
+    "path": "10_Finale/Cat.glb",
+    "sk": "Skeletal/SK_Cat.glb",
+    "triangles": 11732,
+    "size_cm": [
+      30.712,
+      31.05,
+      39.4
+    ],
+    "duration": 2.4,
+    "slots": [
+      "M_Fa_Bell",
+      "M_Fa_Eye",
+      "M_Fa_Ink",
+      "M_Fa_Milk",
+      "M_Fa_Nose",
+      "M_Fa_Shadow",
+      "M_Fa_Smoke",
+      "M_Fa_Wool"
+    ],
+    "nodes": [
+      {
+        "id": "Root",
+        "parent": null,
+        "xyz_cm": [
+          0.0,
+          -0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "Bell",
+        "parent": "Root",
+        "xyz_cm": [
+          9.9,
+          -0.0,
+          21.4
+        ]
+      },
+      {
+        "id": "Tail",
+        "parent": "Root",
+        "xyz_cm": [
+          -8.1,
+          7.2,
+          7.2
+        ]
+      },
+      {
+        "id": "Head",
+        "parent": "Root",
+        "xyz_cm": [
+          1.7,
+          -0.0,
+          22.6
+        ]
+      },
+      {
+        "id": "Ear_L",
+        "parent": "Head",
+        "xyz_cm": [
+          1.4,
+          -6.6,
+          9.0
+        ]
+      },
+      {
+        "id": "Ear_R",
+        "parent": "Head",
+        "xyz_cm": [
+          1.4,
+          6.6,
+          9.0
+        ]
+      }
+    ],
+    "sockets": [],
+    "chapter": "У камина",
+    "preview": "Previews/Cat.jpg",
+    "clips": {
+      "A_Cat": 2.4
+    }
+  }
+]

@@ -26,3 +26,6 @@
 /Forest.glb -filter binary
 Data/Meshes/*.glb -filter binary
 Preview/*.png -filter binary
+# The BlueHour catalogue embeds its WebGL meshes. Keep it and the source images in LFS.
+/Blender/BlueHour/Index.html filter=lfs diff=lfs merge=lfs -text
+/Blender/BlueHour/**/*.jpg filter=lfs diff=lfs merge=lfs -text

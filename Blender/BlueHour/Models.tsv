@@ -1,0 +1,63 @@
+﻿№	Эпизод	Модель	Действие	GLB	Скелетная версия	Анимации	Треугольники	Размер X × Y × Z, см	Материалы	Крепления
+1	Квартира	Камин с угольком	Огонь и звук у последнего уголька	01_Home/Hearth.glb			19690	88 × 181 × 127.589	14	FX_Fire, FX_Coal, FX_Logs, FX_Receiver, FX_Smoke
+2	Квартира	Плетёная корзина	Последняя щепка	01_Home/Basket.glb	Skeletal/SK_Basket.glb	A_Basket	12580	38.986 × 61.718 × 41.579	6	FX_Splinter, FX_Fill
+3	Квартира	Берёзовое полено	Для камина и шести дополнительных поленьев	01_Home/Log.glb			816	42.292 × 11.661 × 11.835	2	FX_Hold, FX_Coals
+4	Квартира	Стол стримера	Три экрана, интерактивный чат справа	01_Home/Desk.glb			15890	80.2 × 194.1 × 124.1	18	FX_Screen_L, FX_Screen_C, FX_Chat, FX_Cup, FX_Voice
+5	Квартира	Кружка чая	Спрятать индикатор зрителей за краем	01_Home/Cup.glb			1722	10.119 × 14.464 × 10.38	4	FX_Steam, FX_Grip
+6	Квартира	Зимнее окно	Финальная надпись на стекле	01_Home/Window.glb			6798	33.8 × 177.4 × 152.8	8	FX_Words, FX_Outside
+7	Квартира	Входная дверь	Переход между квартирой и лесом	01_Home/Portal.glb	Skeletal/SK_Portal.glb	A_Portal	5902	32.933 × 129.3 × 226.95	6	FX_Grip, FX_Transition, FX_Spindrift, FX_Threshold
+8	Квартира	Придверный коврик	Место касания снежка	01_Home/Mat.glb			1034	58.4 × 101.986 × 2.45	5	FX_Snowball
+9	Опушка	Сушилка	Подвес рубашки и снаряжения	02_Edge/Dryer.glb	Skeletal/SK_Dryer.glb	A_Dryer	2368	74.2 × 186.4 × 116.5	3	FX_Shirt, FX_Peg, FX_Net, FX_Radio, FX_Tow, FX_Cat
+10	Опушка	Клетчатая рубашка	Закрепить на сушилке	02_Edge/Shirt.glb	Skeletal/SK_Shirt.glb	A_Shirt	4732	19.244 × 69.955 × 63.716	4	FX_Pin_L, FX_Pin_R
+11	Опушка	Жёлтая прищепка	1001 чинит шнур, потом отмечает петлю	02_Edge/Peg.glb	Skeletal/SK_Peg.glb	A_Peg	2820	2.654 × 1.415 × 7.655	3	FX_Grip, FX_Jaw
+12	Опушка	Сачок	Поймать красного бота	02_Edge/Net.glb	Skeletal/SK_Net.glb	A_Net	10988	27.423 × 40.229 × 100.714	6	FX_Hang, FX_Catch, FX_Grip
+13	Опушка	БАНка с защёлкой	Изолировать рекламу и открыть в финале	02_Edge/Jar.glb	Skeletal/SK_Jar.glb	A_Jar	19088	11.993 × 11.026 × 17.71	4	FX_Captive, FX_Note, FX_Mist
+14	Опушка	Походная рация	Два удара и ответ Иры	02_Edge/Radio.glb	Skeletal/SK_Radio.glb	A_Radio	15146	5.606 × 7.02 × 24.01	11	FX_Antenna, FX_Speaker, FX_Belt
+15	Опушка	Правая варежка	Крепление 1001, потеря и спасение	02_Edge/MittenR.glb	Skeletal/SK_MittenR.glb	A_MittenR	2848	9.459 × 13.813 × 20.1	3	FX_Peg, FX_Palm, FX_Wrist
+16	Опушка	Левая варежка	Парная варежка для вида от первого лица	02_Edge/MittenL.glb	Skeletal/SK_MittenL.glb	A_MittenL	2848	9.459 × 13.813 × 20.1	3	FX_Peg, FX_Palm, FX_Wrist
+17	Опушка	Нагрудный карман	Прятать 1001 и чистую карточку	02_Edge/Pocket.glb	Skeletal/SK_Pocket.glb	A_Pocket	988	4.95 × 16.2 × 16.8	5	FX_Card, FX_Glow
+18	Опушка	Сдвижная калитка	Сначала щеколда, затем створка	02_Edge/Gate.glb	Skeletal/SK_Gate.glb	A_Gate	9786	49.1 × 376.9 × 179.3	5	FX_Knock, FX_Grip
+19	Опушка	Тихий чатерс 1001	Посадить на варежку и руль	02_Edge/Ember1001.glb	Skeletal/SK_Ember1001.glb	A_Ember1001	21720	1.222 × 3.661 × 3.468	10	FX_Glow, FX_Pin, FX_Knock, FX_Contact_R, FX_Contact_L
+20	Опушка	Золотой чатерс	Подсказки и подъём санок	02_Edge/EmberGold.glb	Skeletal/SK_EmberGold.glb	A_EmberGold	21814	0.756 × 2.136 × 2.128	10	FX_Glow
+21	Тропа	Красный спамер	Попадает в сачок, в финале меняет цвет	03_Trail/BotRed.glb	Skeletal/SK_BotRed.glb	A_BotRed	21626	0.889 × 2.52 × 2.516	10	FX_Glow, FX_Flyer
+22	Тропа	Листовка про поленья	Дублировать после нажатия кнопки	03_Trail/Ad.glb	Skeletal/SK_Ad.glb	A_Ad	1588	7.543 × 31 × 41.9	11	FX_Copy
+23	Тропа	Знак лесопилки	Закрыть листовками	03_Trail/MillSign.glb			4298	37.278 × 134.574 × 205.5	9	FX_Ad, FX_Arrow
+24	Верхнее озеро	Причал с тумбами	Старт обучения на берегу	04_Lake/Pier.glb			16514	414.938 × 241.379 × 170.346	11	FX_Lamp_R, FX_Lamp_L, FX_Keeper, FX_Lake
+25	Верхнее озеро	Жёлтая стрелка	Положить на снег	04_Lake/Arrow.glb			3024	120.987 × 60.698 × 2.115	1	""
+26	Верхнее озеро	Лесной егерь	Рука с манком и нашивка утиной лапы	04_Lake/Ranger.glb	Skeletal/SK_Ranger.glb	A_Ranger	18174	70.606 × 90.183 × 175.5	15	FX_Call
+27	Верхнее озеро	Утиный манок	Три сигнала с паузами	04_Lake/Call.glb			6536	14.548 × 4.71 × 20.337	7	FX_Mouth, FX_Signal, FX_Loop
+28	Верхнее озеро	Журнал егеря	Задание «Тише воды»	04_Lake/Journal.glb			1806	4.083 × 22.335 × 30.2	9	FX_Stamp
+29	Верхнее озеро	Стартовый шнур	Освободить перед погоней	04_Lake/StartRope.glb	Skeletal/SK_StartRope.glb	A_StartRope	2682	31.8 × 259.8 × 102.3	8	FX_Tie_R, FX_Tie_L, FX_Release
+30	Верхнее озеро	Санки FT‑95	Кикстартер, погоня, полёт дров и посадка утки поверх груза	FT95/Actors/FT95_Edit.glb	FT95/Actors/SK_FT95.glb	A_FT95_Showcase, A_FT95_Start, A_FT95_Drive, A_FT95_Firewood	27524	195.721 × 90.45 × 82	14	FX_Rider, FX_Duck_Empty, FX_Duck_Loaded, FX_Glow_1001, FX_Spray_L, FX_Spray_R, FX_Tow, FX_Magic, FX_Lift_L, FX_Lift_R, FX_Hand_R, FX_Hand_L, FX_Beam, FX_Motor
+31	Верхнее озеро	Утка-пассажир	Размах крыльев и крепление для сачка	04_Lake/Duck.glb	Skeletal/SK_Duck.glb	A_Duck	35132	45.109 × 29.354 × 42.782	19	FX_Net, FX_Bill
+32	Верхнее озеро	Малый сачок	Версия для крыла, взмах в погоне	04_Lake/DuckNet.glb	Skeletal/SK_DuckNet.glb	A_DuckNet	2820	12.092 × 17.292 × 44.195	6	FX_Hang, FX_Catch, FX_Grip
+33	Верхнее озеро	Зеркало на руль	Джус остаётся у ворот	04_Lake/Mirror.glb	Skeletal/SK_Mirror.glb	A_Mirror	1232	10.986 × 18.6 × 26.33	5	FX_RearCamera
+34	Южный увал	Сугроб с тайником	Подсветить варежку изнутри	05_Ridge/Drift.glb			6050	303.157 × 378.026 × 71.291	1	FX_Mitten, FX_Knock
+35	Южный увал	Утиные следы	Ведут к варежке	05_Ridge/Tracks.glb			574	128.76 × 31.512 × 1	2	""
+36	Стримхата	Стол со скатертью	Встреча за карточками	06_House/Table.glb	Skeletal/SK_Table.glb	A_Table	4188	93 × 168 × 77.02	8	FX_Pull, FX_Plate, FX_Cup, FX_Fork, FX_Cards
+37	Стримхата	Стул	Поставить пустой рядом с чаем	06_House/Chair.glb			3342	53.01 × 48.2 × 103.2	4	FX_Seat
+38	Стримхата	Карточка «Сачок»	Подсказка на лбу	06_House/CardNet.glb	Skeletal/SK_CardNet.glb	A_CardNet	112	0.22 × 12.7 × 7.8	3	FX_Forehead
+39	Стримхата	Карточка «Сушилка»	Перевернуть после ответа	06_House/CardDryer.glb	Skeletal/SK_CardDryer.glb	A_CardDryer	112	0.22 × 12.7 × 7.8	3	FX_Forehead
+40	Стримхата	Чистая карточка	Улетает в карман	06_House/CardBlank.glb	Skeletal/SK_CardBlank.glb	A_CardBlank	130	0.329 × 12.7 × 7.8	3	FX_Forehead
+41	Стримхата	Миниатюра сушилки	Верный ответ	06_House/MiniDryer.glb			3000	9.653 × 11.93 × 8.356	5	FX_Pick
+42	Стримхата	Миниатюра сачка	Первый ложный ответ	06_House/MiniNet.glb			3452	9.653 × 9.653 × 12.752	6	FX_Pick
+43	Стримхата	Миниатюра БАНки	Второй ложный ответ	06_House/MiniJar.glb			5324	9.653 × 9.653 × 10.156	6	FX_Pick
+44	Стримхата	Тарелка с соусом	Последняя макаронина	06_House/Plate.glb			3266	26.112 × 26.112 × 2.75	5	FX_Pasta
+45	Стримхата	Макаронина	Пролёт за 1,6 с	06_House/Pasta.glb	Skeletal/SK_Pasta.glb	A_Pasta	820	17.085 × 14.72 × 10.061	1	FX_Tip
+46	Стримхата	Вилка	Поймать макаронину	06_House/ForkTool.glb	Skeletal/SK_ForkTool.glb	A_ForkTool	624	2.76 × 19.319 × 1.617	3	FX_Catch, FX_Hand
+47	Стримхата	Дверь туалета	Свет гаснет, открывается дверь	06_House/WC.glb	Skeletal/SK_WC.glb	A_WC	3518	31.938 × 129.3 × 226.95	8	FX_OrangeLight, FX_Grip, FX_Transition, FX_Spindrift, FX_Threshold
+48	Стримхата	Мантия с медными звёздами	Костюм для сценки с Флипендо	06_House/Robe.glb	Skeletal/SK_Robe.glb	A_Robe	9950	67.745 × 123.748 × 142.296	4	FX_Cuff_R, FX_Cuff_L, FX_Collar
+49	Стримхата	Палочка с цитрином	Источник заклинаний и полёта дров	06_House/Wand.glb	Skeletal/SK_Wand.glb	A_Wand	3628	3.3 × 4.741 × 39.753	3	FX_Cast, FX_Grip
+50	Парный выход	Апельсин-метеор	Падение во двор и остановка у ворот	07_Exit/Orange.glb	Skeletal/SK_Orange.glb	A_Orange	3018	208 × 208 × 202.696	3	FX_Trail, FX_Impact
+51	Парный выход	Парные ворота с табло	Сменить 1/2 на 2/2	07_Exit/TwinGate.glb	Skeletal/SK_TwinGate.glb	A_TwinGate	10962	84.8 × 464 × 391.278	15	FX_Lane_R, FX_Lane_L, FX_ScoreLight, FX_Lever_L, FX_Lever_R
+52	Парный выход	Вторые санки	1001 берётся за руль	07_Exit/LightSled.glb	Skeletal/SK_LightSled.glb	A_LightSled	7964	90.312 × 32.7 × 44.05	11	FX_Seat, FX_Tow, FX_Spray_R, FX_Spray_L, FX_Hand_R, FX_Hand_L, FX_Pilot, FX_TinyHand_R, FX_TinyHand_L, FX_Glow
+53	Метель	Знак развилки	Домой или на старый волок	08_Loop/Fork.glb			3532	52.115 × 223.062 × 254.508	9	FX_Lamp, FX_Home, FX_OldTrail
+54	Метель	Кривая ель	Три прохода и гирлянда прищепок	08_Loop/BentFir.glb	Skeletal/SK_BentFir.glb	A_BentFir	40182	305.669 × 345.546 × 536.648	9	FX_Peg_01, FX_Peg_02, FX_Peg_03, FX_Peg_04, FX_Peg_05, FX_Peg_06, FX_Peg_07, FX_Peg_08, FX_Peg_09, FX_Peg_10
+55	Метель	Петля миниатюрных лыж	Улика под кривой елью	08_Loop/Loop.glb			2880	214.312 × 199.446 × 0.7	2	FX_Rabbit
+56	Полёт	Фиолетовый чатерс	Ответ на антенне и полёт	09_Flight/EmberViolet.glb	Skeletal/SK_EmberViolet.glb	A_EmberViolet	21688	0.749 × 2.082 × 2.126	10	FX_Glow
+57	Полёт	Пиксельное сердце	Вспышка над рацией	09_Flight/Heart.glb	Skeletal/SK_Heart.glb	A_Heart	768	1.1 × 7.2 × 5.4	3	FX_Spark
+58	Полёт	Снежок	Монтажная склейка на коврике	09_Flight/Snowball.glb	Skeletal/SK_Snowball.glb	A_Snowball	3260	10.8 × 10.888 × 10.494	1	FX_Puff
+59	У камина	Приёмник у камина	Фиолетовый огонёк связи	10_Finale/Receiver.glb	Skeletal/SK_Receiver.glb	A_Receiver	2364	20.25 × 61.816 × 59	13	FX_Voice, FX_Indicator
+60	У камина	Записка «СВОЙ»	Вложить в БАНку	10_Finale/Note.glb			110	0.11 × 6.4 × 3	2	""
+61	У камина	«Мой первый зритель»	Оборот с нарисованным путём	10_Finale/Postcard.glb	Skeletal/SK_Postcard.glb	A_Postcard	1836	1.711 × 16.5 × 11.2	8	""
+62	У камина	Кошка на сушилке	Послетитровая сцена	10_Finale/Cat.glb	Skeletal/SK_Cat.glb	A_Cat	11732	30.712 × 31.05 × 39.4	8	""
