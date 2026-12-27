@@ -23,6 +23,9 @@ STAMP = ".wlg-temporal-build.json"
 FORMAT = "WLG-TemporalForest-1"
 LEGACY_BUILDER = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c180"
 AUTHORING = ("Config", "Content", "Source")
+PATCH_FILES = ("temporal_patch.py", "WLGTemporalLens.h", "WLGForestLight.h", "WLGLightingView.h",
+               "near_camera.py", "forest_lighting.py", "WLGForestLighting.hlsli", "forest_range.py")
+VENDOR_CHECKS = (VENDOR / "tests/shaders/headers_shared.comp.hlsl", VENDOR / "tests/dx12_backend_test.cpp")
 
 # SHA-256 before and after the UE 5.9 resave. Temporal levels are editable:
 # update only the two untouched, shipped maps, never a user's saved revision.
@@ -91,7 +94,7 @@ def _inputs(n, exe, level, scene):
         local = _file(n, scene.parent, name)
         files[local.relative_to(n.PROJECT).as_posix()] = digest
     return {"format": FORMAT, "native": n.sha(_file(n, n.PROJECT, n.STAMP)),
-            "patch": _hashes(n, HERE, ["temporal_patch.py", "WLGTemporalLens.h"]),
+            "patch": _hashes(n, HERE, PATCH_FILES),
             "editor": str(exe), "level": level, "scene": rel.as_posix(), "files": files}
 
 
@@ -101,10 +104,11 @@ def _same_inputs(stored, expected):
     return stored == expected or stored == {**expected, "builder": LEGACY_BUILDER}
 
 
-def _patched(n, project):
+def _patched(n, project, *, legacy=False):
     return _hashes(n, project, [PLUGIN / "WLGNativeForest.uplugin", PLUGIN / "Shaders",
                                 PLUGIN / "Source", VENDOR / "CMakeLists.txt",
-                                VENDOR / "src", VENDOR / "shaders", VENDOR / "libs/ommlod/shaders"])
+                                VENDOR / "src", VENDOR / "shaders", VENDOR / "libs/ommlod/shaders",
+                                *(() if legacy else VENDOR_CHECKS)])
 
 
 def _binaries(n, project):
@@ -130,7 +134,8 @@ def _check_stage(n, project, inputs, *, initial=False):
     # settings belong to the editor. A Save All must survive the next launch.
     fixed = {path: h for path, h in inputs["files"].items() if initial or not _editable(path)}
     n.require(_hashes(n, project, fixed) == fixed and
-              _patched(n, project) == staged["patched"], "Temporal project changed. No files replaced.")
+              _patched(n, project, legacy="forest_lighting.py" not in inputs["patch"]) == staged["patched"],
+              "Temporal project changed. No files replaced.")
     n.require(_file(n, project, DESCRIPTOR).is_file() and _file(n, project, "Content").is_dir(),
               "Temporal project or Content is missing.")
     scene = _file(n, project, inputs["scene"])
@@ -181,6 +186,71 @@ def verify(n, exe, level, scene):
     return project, selected
 
 
+def _patch_only(old, inputs):
+    return old["patch"] != inputs["patch"] and _same_inputs(old, {**inputs, "patch": old["patch"]})
+
+
+def editor_upgrade(n, exe, level, scene):
+    """Return the existing build profile only for a verified bridge-only upgrade."""
+    project = n.preview.checked(n.PROJECT.with_name("TemporalForest"))
+    marker = _file(n, project, STAGED)
+    old = n.preview.read_json(marker)["inputs"]
+    if not _patch_only(old, _inputs(n, exe, level, scene)):
+        return None
+    manifest = n.preview.read_json(_file(n, project, STAMP))
+    n.require(manifest["inputs"] == n.sha(marker) and manifest["binaries"] == _binaries(n, project),
+              "Temporal manifest or binaries changed. No automatic update.")
+    _check_stage(n, project, old)
+    return bool(manifest["compact"])
+
+
+def _refresh(n, project, staged, old, inputs, checks):
+    # CMake records absolute tool, library and _deps paths. Retain the project
+    # in place and replace only tracked, byte-verified generated sources.
+    display.ensure_idle()
+    _check_stage(n, project, old)
+    marker = _file(n, project, STAGED)
+    stamp = _file(n, project, STAMP)
+    before = n.preview.read_json(marker)["patched"]
+    after = n.preview.read_json(staged / STAGED)["patched"]
+    if "forest_lighting.py" not in old["patch"]:
+        n.require(_hashes(n, project, VENDOR_CHECKS) == checks, "Local change in NVIDIA layout checks.")
+        before.update(checks)
+    n.require(before.keys() <= after.keys(), "Upgrade would remove generated files. No changes.")
+    pending = []
+    for name, digest in sorted(after.items()):
+        if before.get(name) == digest:
+            continue
+        path = _file(n, project, name)
+        original = path.read_bytes() if path.exists() else None
+        n.require((n.engine_patch.digest(original) if original is not None else None) == before.get(name),
+                  "Local change in " + name + ". Upgrade cancelled.")
+        data = _file(n, staged, name).read_bytes()
+        n.require(n.engine_patch.digest(data) == digest, "Staging changed during upgrade.")
+        pending.append((path, original, data))
+    previous_marker = marker.read_bytes()
+    previous_stamp = stamp.read_bytes() if stamp.exists() else None
+    applied = []
+    try:
+        stamp.unlink(missing_ok=True)
+        for path, original, data in pending:
+            n.engine_patch.write(path, data)
+            applied.append((path, original))
+        n.engine_patch.write(marker, (staged / STAGED).read_bytes())
+        _check_stage(n, project, inputs)
+    except BaseException:
+        for path, original in reversed(applied):
+            if original is None:
+                path.unlink(missing_ok=True)
+            else:
+                n.engine_patch.write(path, original)
+        n.engine_patch.write(marker, previous_marker)
+        if previous_stamp is not None and not stamp.exists():
+            n.engine_patch.write(stamp, previous_stamp)
+        raise
+    print("Temporal bridge updated in place. Preserved editor assets, build tree and dependency cache.")
+
+
 def _prepare(n, project, inputs, git, env):
     import temporal_patch
     previous = None
@@ -215,10 +285,14 @@ def _prepare(n, project, inputs, git, env):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
         n.stage_sample(source, staged / VENDOR)
+        checks = _hashes(n, staged, VENDOR_CHECKS)
         temporal_patch.apply(plugin, staged / VENDOR)
         _save(n, staged / STAGED, {"inputs": inputs, "patched": _patched(n, staged)})
         _check_stage(n, staged, inputs, initial=True)
         if previous:
+            if _patch_only(old, inputs):
+                _refresh(n, project, staged, old, inputs, checks)
+                return
             _carry_edits(n, project, staged, old, inputs)
             project.rename(previous)
             print("Previous Temporal project retained:", previous)

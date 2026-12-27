@@ -2,7 +2,7 @@
 #include <cmath>
 #include <stdint.h>
 
-// Shared by UE and the isolated WLGRenderer v2. Both sides use one sample
+// Shared by UE and the isolated WLGRenderer. Both sides use one sample
 // per pixel. UE's view matrix moves the projected point, so the primary
 // ray must move in the opposite direction. DXR image Y points down.
 struct WLGTemporalLens

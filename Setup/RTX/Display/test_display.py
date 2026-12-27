@@ -200,6 +200,7 @@ class DisplayTest(unittest.TestCase):
         game = display.command(*args, tsr=True, temporal=True, render_height=900)
         for cmd in (editor, game):
             for flag in ("-WLGNativeForest", "-dx12", "r.AntiAliasingMethod=4",
+                         "r.TSR.History.SampleCount=16", "r.TSR.RejectionAntiAliasingQuality=3",
                          "r.Translucency.EarlyVelocityPass=0", "r.TSR.ThinGeometryDetection=-1",
                          "Scene=Scenes/WLG-Light-a125/WLG-Test-Dawn.nvforest"):
                 self.assertIn(flag, cmd)
@@ -219,11 +220,18 @@ class DisplayTest(unittest.TestCase):
         ok = session + "WLG_TEMPORAL abi=2 TSR=1 shiftNDC=0.0001,0.0002\n"
         with redirect_stdout(io.StringIO()):
             for text, state in ((session, "UNCONFIRMED"), (ok, "GPU_HITS_AND_RESOLVE"),
+                                (ok.replace("abi=2", "abi=3") + "WLG_RANGE mode=1\n", "GPU_HITS_AND_RESOLVE"),
                                 (ok + "WLG_SESSION_END\n" + session, "UNCONFIRMED"),
                                 (ok + "WLG_SESSION_END\n" + ok, "GPU_HITS_AND_RESOLVE"),
                                 (ok + "WLG_FALLBACK", "FALLBACK_OR_ERROR")):
                 log.write_text(text)
                 self.assertEqual(display.last_state(n), state)
+        log.write_text(ok.replace("abi=2", "abi=3") + "WLG_RUNTIME WLG_RANGE stable=1 individual=1\n"
+                       "WLG_RUNTIME WLG_RANGE frame=300 budgetExceededFrames=0\nWLG_LIGHT mode=1\n")
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(display.last_state(n), "GPU_HITS_AND_RESOLVE")
+        for token in ("individual=1", "budgetExceededFrames=0", "WLG_LIGHT mode=1"):
+            self.assertIn(token, out.getvalue())
 
     def test_editor_prepares_only_once_and_does_not_require_a_play_session(self):
         project = self.root.with_name("TemporalForest")
@@ -232,6 +240,7 @@ class DisplayTest(unittest.TestCase):
         model.write_bytes(self.scene.read_bytes())
         stamp = project / ".wlg-temporal-build.json"
         builder = Mock(STAMP=stamp.name)
+        builder.editor_upgrade.return_value = None
         builder.verify.return_value = (project, model)
         builder.build.side_effect = lambda _: stamp.touch()
         light = Mock()
@@ -254,9 +263,15 @@ class DisplayTest(unittest.TestCase):
               patch.object(display.sp, "Popen", side_effect=editor), redirect_stdout(io.StringIO())):
             for _ in range(2):
                 display.run(n, "9", (2560, 1440), editor=True)
-        builder.build.assert_called_once_with(n)
-        self.assertEqual(builder.verify.call_count, 2)
-        self.assertEqual(builder.update_fog_maps.call_count, 2)
+            builder.build.assert_called_once_with(n)
+            light.cached.assert_called_with(n, model, legacy=False)
+            builder.editor_upgrade.return_value = False
+            builder.build.side_effect = None
+            display.run(n, "9", (2560, 1440), editor=True, legacy_needles=True)
+            builder.build.assert_called_with(n, compact=False)
+            light.cached.assert_called_with(n, model, legacy=True)
+        self.assertEqual(builder.verify.call_count, 3)
+        self.assertEqual(builder.update_fog_maps.call_count, 3)
         builder.update_fog_maps.assert_called_with(n, project)
         self.assertEqual(list(model.parent.iterdir()), [model])
 

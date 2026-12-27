@@ -25,7 +25,7 @@ MODES = {
     "6": "Штиль RTX   | как в 5, с остановленной анимацией леса для проверки ряби",
     "7": "Nanite FXAA | та же карта и масштаб, деревья Unreal, без трассировки NVIDIA",
     "8": "Nanite TSR  | как в 7, с временным сглаживанием тонких веток и хвои",
-    "9": "RTX + TSR   | отдельный проект TemporalForest, новые иголки и проекция Unreal",
+    "9": "RTX + TSR   | TemporalForest, зимние кроны, свет Unreal и плавнее смена детализации",
 }
 RASTER_MODES = ("7", "8")
 STATUS = {
@@ -70,16 +70,18 @@ def last_state(native, log=None, *, captures=None):
                     ready_at_start = False
             if "LogViewport:" in line and (event := resize.search(line)):
                 viewport = event.groups()
-            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START|TEMPORAL|SESSION_END|DRAW)\b|WLG: walk ready at|Fatal error:", line)
+            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START|TEMPORAL|SESSION_END|DRAW|NEAR|LIGHT|RANGE)\b|WLG: walk ready at|Fatal error:", line)
             if match:
                 if match[0] == "WLG_MAP" and "WLG_SESSION_END" in markers:
                     markers.clear()
-                markers[match[0]] = line[match.start():].strip()[:280]
+                message = line[match.start():].strip()[:280]
+                key = "WLG_RANGE_CONFIG" if message.startswith("WLG_RANGE stable=") else match[0]
+                markers[key] = message
     result = native.result("\n".join(markers.values()))
     if "WLG_ENGINE_PREVIEW_MISSING" in markers:
         result = "FALLBACK_OR_ERROR"
     if (log.name.startswith("Native-M9-") and result == "GPU_HITS_AND_RESOLVE"
-            and "abi=2 TSR=1" not in markers.get("WLG_TEMPORAL", "")):
+            and not re.search(r"abi=[23] TSR=1\b", markers.get("WLG_TEMPORAL", ""))):
         result = "UNCONFIRMED"
     if log.name.startswith("Raster-"):
         result = "UE_ONLY" if set(markers) == {"WLG: walk ready at"} else "UE_UNCONFIRMED"
@@ -301,6 +303,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
         # The two optional luma/coverage prepasses also precede our fog hook.
         # Do not feed stale sky/ground classifications to the TSR history.
         aa = ["r.AntiAliasingMethod=4", "r.TemporalAA.Upsampling=1",
+              "r.TSR.History.SampleCount=16", "r.TSR.RejectionAntiAliasingQuality=3",
               "r.TSR.History.ScreenPercentage=100", "r.Translucency.EarlyVelocityPass=0",
               "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
               "r.TSR.ShadingRejection.Flickering=0", "r.TSR.ThinGeometryDetection=-1"]
@@ -336,7 +339,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
 
 
 def run(n, mode, size, window=None, render_height=720, *, low_latency=False, editor=False,
-        needles=False):
+        needles=False, legacy_needles=False):
     # -I omits the launcher directory from the module search path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
@@ -360,10 +363,15 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         if editor and not (project.with_name("TemporalForest") / temporal_build.STAMP).is_file():
             print("Первый запуск. Собираю отдельный проект Unreal и рендерер NVIDIA.")
             temporal_build.build(n)
+        elif editor:
+            compact = temporal_build.editor_upgrade(n, exe, level, scene)
+            if compact is not None:
+                print("Обновляю плагин и рендерер NVIDIA с сохранением кэша сборки.")
+                temporal_build.build(n, compact=compact)
         project, scene = temporal_build.verify(n, exe, level, scene)
     if temporal or needles:
         print("Проверяю новые иголки. При первой подготовке дождитесь экспорта моделей.")
-        scene = wlg_light.cached(n, scene)
+        scene = wlg_light.cached(n, scene, legacy=legacy_needles or not temporal)
     raster = mode in RASTER_MODES
     prefix = "Raster" if raster else "Native"
     log = project / "Saved/Logs" / datetime.datetime.now().strftime(f"{prefix}-M{mode}-%Y%m%d-%H%M%S-%f.log")
@@ -425,6 +433,7 @@ def main():
     parser.add_argument("--low-latency", action="store_true",
                         help="Test one-frame RHI sync without VSync or mouse smoothing.")
     parser.add_argument("--needles", action="store_true", help="Use wider sparse needles in modes 5/6 (always on in 9).")
+    parser.add_argument("--legacy-needles", action="store_true", help="Compare the previous tree meshes in mode 9.")
     parser.add_argument("--editor", action="store_true", help="Build if missing and open the full Unreal editor with the TSR bridge.")
     args = parser.parse_args()
     if args.editor:
@@ -432,6 +441,8 @@ def main():
               "Запустите Open-WLG-Editor.cmd без параметров игры.")
         args.mode = "9"
     check(not args.needles or args.mode in ("5", "6", "9"), "Параметр --needles доступен в режимах 5, 6 и 9.")
+    check(not args.legacy_needles or (args.mode == "9" and not args.needles),
+          "Для сравнения моделей используйте --editor --legacy-needles или --mode 9 --legacy-needles.")
     root = Path(__file__).resolve().parents[3]
     check(sys.platform == "win32" and sys.maxsize > 2**32, "Требуется Windows x64.")
     sys.path.insert(0, str(root / "Setup/RTX/Integrated"))
@@ -449,7 +460,7 @@ def main():
     window = args.window
     if args.mode:
         run(n, args.mode, desktop, window, args.render_height, low_latency=args.low_latency,
-            needles=args.needles, editor=args.editor)
+            needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles)
         return
     while True:
         w, h = window or desktop

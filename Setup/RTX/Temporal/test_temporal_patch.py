@@ -46,14 +46,14 @@ class TemporalPatchTest(unittest.TestCase):
         temporal_patch.apply(cls.plugin, cls.vendor)
 
     def test_projection_and_shared_abi(self):
-        for name in ("WLGForestABI.h", "WLGTemporalLens.h"):
+        for name in ("WLGForestABI.h", "WLGTemporalLens.h", "WLGForestLight.h"):
             self.assertEqual((self.ue / name).read_bytes(), (self.nv / name).read_bytes())
         abi = (self.ue / "WLGForestABI.h").read_text()
-        self.assertIn("WLG_ABI = 2", abi)
-        self.assertIn("sizeof(WLGFrame)==64", abi)
+        self.assertIn("WLG_ABI = 3", abi)
+        self.assertIn("sizeof(WLGFrame)==372", abi)
         plugin = (self.ue / "WLGNativeForest.cpp").read_text()
         self.assertIn("GetTemporalAAJitter()", plugin)
-        self.assertIn("WLG_TEMPORAL abi=2 TSR=1", plugin)
+        self.assertIn("WLG_TEMPORAL abi=3 TSR=1", plugin)
         self.assertIn("UWorld::RemovePIEPrefix(Name) == Map", plugin)
         self.assertNotIn("World->GetPackage()->GetName() != Map", plugin)
         self.assertIn("FWorldDelegates::OnWorldCleanup.AddRaw", plugin)
@@ -61,9 +61,16 @@ class TemporalPatchTest(unittest.TestCase):
         self.assertIn("Started = LoggedJitter = false;", plugin)
         self.assertIn("Verified.store(false);", plugin)
         self.assertIn("Args->WLGShift", plugin)
+        self.assertIn("Frame.lighting = Lighting.Read();", plugin)
+        self.assertIn("Lighting.UpdateFog(UseNative);", plugin)
+        self.assertIn("Lighting.Reset();", plugin)
+        self.assertIn("Frame.nearClipM =", plugin)
         shader = (self.plugin / "Shaders/WLGResolve.usf").read_text()
         self.assertIn("1.0 + WLGShift)", shader)
         self.assertIn("WLGHits.Load(int3(int2(pixel), 0))", shader)
+        self.assertIn("WLGStability", shader)
+        self.assertIn("abs(other.a - hit.a)", shader)
+        self.assertIn("WLG_RANGE", (self.nv / "WLGRenderer.cpp").read_text())
         renderer = (self.nv / "renderer/renderer.cpp").read_text()
         self.assertIn("WLGTemporal::RayProjection(proj, rayLens)", renderer)
         self.assertIn("glm::inverse(rayProjection)", renderer)
@@ -87,8 +94,34 @@ class TemporalPatchTest(unittest.TestCase):
                          and shutil.which("clang++"), "requires UE headers and a local syntax response file")
     def test_ue_plugin_syntax(self):
         rsp = Path(os.environ["WLG_UE_SYNTAX_RSP"]).resolve(strict=True)
+        base = Path(os.environ["WLG_UE_SOURCE"])
         subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), self.ue / "WLGNativeForest.cpp"],
-                       check=True, cwd=os.environ["WLG_UE_SOURCE"])
+                       check=True, cwd=base / "Source" if (base / "Source").is_dir() else base)
+
+    def test_resolve_shader(self):
+        # Compile the actual staged pixel shader, substituting only the uniform
+        # that Common.ush normally exposes through UE's generated preamble.
+        source = (self.plugin / "Shaders/WLGResolve.usf").read_text().replace(
+            '#include "/Engine/Private/Common.ush"', 'cbuffer Camera { float PreExposure; };'
+        ).replace("View.PreExposure", "PreExposure")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            if shutil.which("dxc"):
+                shader = dest / "resolve.hlsl"
+                shader.write_text(source)
+                subprocess.run(["dxc", "-T", "ps_6_6", "-E", "MainPS", "-HV", "2021", "-WX",
+                                "-Fo", dest / "resolve.dxil", shader], check=True)
+                return
+            from test_forest_lighting import compile_cpp, _DXC
+            base = Path(os.environ.get("WLG_UE_SOURCE", ""))
+            engine = base.parent if base.name == "Source" else base
+            lib = engine / "Binaries/ThirdParty/ShaderConductor/Mac"
+            headers = engine / "Source/ThirdParty/ShaderConductor/ShaderConductor/External/DirectXShaderCompiler/include/dxc"
+            if not (lib / "libdxcompiler.dylib").is_file() or not (headers / "dxcapi.h").is_file():
+                self.skipTest("requires dxc or Unreal ShaderConductor for Mac")
+            compile_cpp(dest / "dxc", _DXC.replace("cs_6_6", "ps_6_6").replace('L"main"', 'L"MainPS"'),
+                        "-I", headers, "-L", lib, "-ldxcompiler", "-Wl,-rpath," + str(lib))
+            subprocess.run([dest / "dxc"], input=source, text=True, check=True)
 
 
 if __name__ == "__main__":

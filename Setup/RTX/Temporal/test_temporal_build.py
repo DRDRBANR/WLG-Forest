@@ -33,6 +33,8 @@ class TemporalTest(unittest.TestCase):
         self.exe = write(self.engine / "Engine/Binaries/Win64/UnrealEditor.exe")
         write(self.exe.with_name("ShaderCompileWorker.exe"))
         here = base / "Temporal"
+        for name in builder.PATCH_FILES:
+            write(here / name)
         self.patch = write(here / "temporal_patch.py")
         self.lens = write(here / "WLGTemporalLens.h")
         write(self.native / n.STAMP)
@@ -52,6 +54,8 @@ class TemporalTest(unittest.TestCase):
         self.failure = False
 
         def stage(source, destination):
+            for name in builder.VENDOR_CHECKS:
+                write(destination / name.relative_to(builder.VENDOR))
             for name in ("src/WLGRenderer.cpp", "shaders/forest.h", "CMakeLists.txt",
                          "libs/ommlod/shaders/bake.hlsl"):
                 write(destination / name)
@@ -59,7 +63,9 @@ class TemporalTest(unittest.TestCase):
         def apply(plugin, vendor):
             self.assertTrue((plugin / "Shaders/WLGResolve.usf").is_file())
             write(plugin / "Source/Temporal.h")
-            write(vendor / "src/Temporal.hpp")
+            write(vendor / "src/Temporal.hpp", self.patch.read_bytes())
+            if self.patch.read_bytes() == b"new":
+                write(vendor / "src/Added.hpp", b"v3")
 
         stack.enter_context(patch.dict(sys.modules, temporal_patch=SimpleNamespace(apply=apply)))
         stack.enter_context(patch.object(n, "PROJECT", self.native))
@@ -245,9 +251,61 @@ class TemporalTest(unittest.TestCase):
         self.assertEqual(existing.read_bytes(), b"x")
         self.download.assert_not_called()
 
-    def test_new_patch_keeps_old_project(self):
+    def test_new_patch_keeps_editor_profile_and_caches(self):
+        builder.build(n, compact=False)
+        cached = write(self.vendor / "_build/_deps/DLSS/keep", b"cached")
+        authored = write(self.project / "Content/Cabin.umap", b"edited level")
+        baked = write(self.project / "Scenes/Ice-123/Cache/user.bin", b"LOD")
+        self.assertIsNone(builder.editor_upgrade(n, *self.base))
+        write(self.patch, b"new")
+        self.assertIs(builder.editor_upgrade(n, *self.base), False)
+        builder.build(n, compact=False)
+        self.assertEqual((self.vendor / "src/Temporal.hpp").read_bytes(), b"new")
+        self.assertEqual((self.vendor / "src/Added.hpp").read_bytes(), b"v3")
+        self.assertEqual(cached.read_bytes(), b"cached")
+        self.assertEqual(authored.read_bytes(), b"edited level")
+        self.assertEqual(baked.read_bytes(), b"LOD")
+        self.assertFalse(list(self.project.parent.glob("TemporalForest-Previous-*")))
+        builder.verify(n, *self.base)
+
+    def test_update_failure_rolls_back_generated_files_and_stamp(self):
         builder.build(n)
         write(self.patch, b"new")
+        original = n.engine_patch.write
+        def guarded(path, data):
+            if path == self.vendor / "src/Temporal.hpp":
+                raise PermissionError("locked")
+            original(path, data)
+        with patch.object(n.engine_patch, "write", side_effect=guarded):
+            with self.assertRaises(PermissionError):
+                builder.build(n)
+        self.assertFalse((self.vendor / "src/Added.hpp").exists())
+        write(self.patch)
+        builder.verify(n, *self.base)
+
+    def test_v2_upgrade_refuses_edited_vendor_checks(self):
+        builder.build(n)
+        marker = self.legacy_marker()
+        data = json.loads(marker.read_bytes())
+        data["inputs"]["patch"] = {p: d for p, d in data["inputs"]["patch"].items()
+                                   if p in ("temporal_patch.py", "WLGTemporalLens.h")}
+        for name in builder.VENDOR_CHECKS:
+            del data["patched"][name.as_posix()]
+        write(marker, json.dumps(data).encode())
+        stamp = self.project / builder.STAMP
+        write(stamp, json.dumps({**json.loads(stamp.read_bytes()), "inputs": n.sha(marker)}).encode())
+        self.assertIs(builder.editor_upgrade(n, *self.base), True)
+        check = write(self.project / builder.VENDOR_CHECKS[0], b"local")
+        with self.assertRaisesRegex(ValueError, "Local change"):
+            builder.build(n)
+        self.assertEqual(check.read_bytes(), b"local")
+        write(check)
+        builder.build(n)
+        builder.verify(n, *self.base)
+
+    def test_new_baseline_keeps_old_project(self):
+        builder.build(n)
+        write(self.native / n.STAMP, b"new baseline")
         builder.build(n)
         previous, = self.project.parent.glob("TemporalForest-Previous-*")
         self.assertTrue((previous / builder.STAMP).exists())
