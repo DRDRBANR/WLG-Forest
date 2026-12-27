@@ -5,7 +5,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
 WINTER = HERE.parents[2] / "Gameplay/Winter"
-WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWinter.h")
+WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGEntrySet.h", "WLGEntrance.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
@@ -278,7 +278,7 @@ def apply(plugin, vendor):
         files[ue / header] = read(WINTER, header)
     rules = ue.parent / "WLGNativeForest.Build.cs"
     files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
-                        '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore"')
+                        '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "MeshDescription", "StaticMeshDescription"')
     cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
     cpp = edit(cpp, '#include "WLGPlatform.h"', '#include "WLGPlatform.h"\n#include "WLGWinter.h"')
     cpp = edit(cpp, "    void StartupModule() override\n    {",

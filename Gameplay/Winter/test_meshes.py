@@ -73,6 +73,49 @@ class MeshTest(unittest.TestCase):
             # FT95 carries the logs in rest pose. No origin recentering.
             self.assertAlmostEqual(jobs["FT95_Edit"][1][2], 0., delta=.01)
 
+    def test_portal_hinge_and_materials(self):
+        source = MODULE["SOURCE"] / MODULE["catalogue"]()["Portal"]["GLB"]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Closed.glb"
+            _, _, total, _ = MODULE["flatten"](source, path)
+            closed, raw = MODULE["_read"](path)
+            expected = {p["indices"]: p for p in closed["meshes"][0]["primitives"]}
+            jobs = MODULE["prepare_portal"](Path(temp))
+            self.assertEqual(set(jobs), {"PortalFrame", "PortalLeaf"})
+            self.assertEqual(sum(job[3] for job in jobs.values()), total)
+            for name, (path, _, _, _, slots) in jobs.items():
+                doc, data = MODULE["_read"](path)
+                leaf = name == "PortalLeaf"
+                self.assertEqual(slots, 4 if leaf else 3)
+                if leaf:
+                    self.assertNotIn("images", doc)
+                else:
+                    self.assertEqual(doc["textures"], closed["textures"])
+                    for image in closed["images"]:
+                        view = image["bufferView"]
+                        self.assertEqual(stream(doc, data, view), stream(closed, raw, view))
+                # Returning the leaf to its hinge must reconstruct the whole
+                # assembly in glTF coordinates, including the brass handle.
+                offset = (.059, .028, .496) if leaf else (0, 0, 0)
+                for part in doc["meshes"][0]["primitives"]:
+                    original = expected.pop(part["indices"])
+                    # Check the matching runtime split on existing .umap files.
+                    material = closed["materials"][original["material"]]["name"]
+                    pos = closed["accessors"][original["attributes"]["POSITION"]]
+                    for y in (pos["min"][1], pos["max"][1]):
+                        fixed = material in ("M_HmWalnut", "M_Ash") or (material == "M_Brass" and y < .03)
+                        self.assertEqual(fixed, not leaf)
+                    self.assertEqual(doc["materials"][part["material"]],
+                                     closed["materials"][original["material"]])
+                    self.assertEqual(part["attributes"], original["attributes"])
+                    view = doc["accessors"][part["attributes"]["POSITION"]]["bufferView"]
+                    split = struct.iter_unpack("<3f", stream(doc, data, view))
+                    whole = struct.iter_unpack("<3f", stream(closed, raw, view))
+                    for a, b in zip(split, whole):
+                        for x, y, d in zip(a, b, offset):
+                            self.assertAlmostEqual(x+d, y, delta=1e-6)
+            self.assertFalse(expected)
+
     def test_missing_lfs(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "Empty.glb"

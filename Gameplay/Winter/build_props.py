@@ -100,6 +100,30 @@ def plan(doc):
     lamp(hearth.at(.72,0,.40), 2.0, 3.5, (1.,.226,.049))
     lamp(desk.at(.46,0,1.20), .79, 2.3, (.27,.57,1.))
 
+    # Second side of the apartment cut. The real pawn stays on walkable snow.
+    # Face into the firs first, with the rack well outside the walking FOV.
+    stage = "Threshold"
+    porch = doc["waypoints"]["portal"]
+    start = Frame(tuple(porch["p"]), porch["yaw"]+63.)
+    frame = put("PortalFrame", start.at(1.55, yaw=180.))
+    put("PortalLeaf", frame.at(.059,.496,.028))
+    put("Mat", frame.at(.50,0,.003))
+    # A short, warm vestibule hides the cut to the exterior. Only the walls
+    # block movement. The real ground stays under the mat for the floor trace.
+    for sign in (-1,1):
+        timber(frame.at(-.035,sign*1.065,1.4), (.12,1.03,2.8), "Balsam", True)
+        timber(frame.at(.05,sign*1.085,.37), (.06,.94,.74))
+        timber(frame.at(.065,sign*1.085,.76), (.077,.94,.045), "Biscuit")
+        timber(frame.at(1.37,sign*1.58,1.4), (2.92,.12,2.8), "Balsam", True)
+    timber(frame.at(-.035,0,2.48), (.12,1.11,.64), "Balsam")
+    timber(frame.at(2.77,0,1.4), (.12,3.10,2.8), "Balsam", True)
+    timber(frame.at(1.39,0,2.80), (2.93,3.22,.10), "Biscuit")
+    timber(frame.at(1.39,0,-.038), (2.78,3.08,.08))
+    lamp(frame.at(1.30,-.46,2.31), 10., 3., (1.,.57,.29))
+
+    stage = "Finale"
+    put("Cat", apt.at(2.03,-.74,.019,153))
+
     stage = "Dryer"
     dryer = put("Dryer", anchors["dryer"])
     shirt = put("Shirt", dryer.at(.318,.152,1.008))
@@ -108,7 +132,6 @@ def plan(doc):
     put("Pocket", shirt.at(.052,.085,-.37))
     put("Net", dryer.at(.347,-.274,.017,180))
     put("Radio", dryer.at(.381,-.529,.909))
-    put("Cat", dryer.at(0,.626,1.013,-19))
     lamp(dryer.at(.83,.23,1.51), 1.15, 3.4)
 
     stage = "Chatters"
@@ -249,6 +272,10 @@ def build(doc, meshes):
         actor.set_actor_label(label if n == 1 else label+f"_{n:02d}")
         actor.set_folder_path("WLG_Story/Scenes/"+stage)
         tags = ["WLG_Story", "WLG_"+stage]
+        if name in ("PortalLeaf", "PortalFrame", "Dryer"):
+            tags.append("WLG_Prop="+name)
+        if stage in ("Threshold","Finale","Dryer"):
+            actor.set_actor_hidden_in_game(True)
         if merge:
             tags.append("WLG_Merge")
             actor.set_actor_hidden_in_game(True)
@@ -259,6 +286,8 @@ def build(doc, meshes):
     for part in items:
         actor = spawn(ue.StaticMeshActor, part.origin, part.stage, part.name, part.merge)
         comp = actor.static_mesh_component
+        if part.name == "PortalLeaf":
+            comp.set_mobility(ue.ComponentMobility.MOVABLE)
         comp.set_static_mesh(models[part.name])
         if part.paint:
             actor.set_actor_scale3d(ue.Vector(*part.size))
@@ -269,7 +298,9 @@ def build(doc, meshes):
                 if "lamp" in (str(slot)+(mat.get_name() if mat else "")).lower():
                     comp.set_material(i, window)
         comp.set_collision_profile_name("BlockAll" if part.solid else "NoCollision")
-        actor.set_actor_enable_collision(part.solid)
+        if part.solid and part.stage == "Threshold":
+            actor.set_editor_property("tags", list(actor.get_editor_property("tags")) + [ue.Name("WLG_JambWall")])
+        actor.set_actor_enable_collision(part.solid and part.stage != "Threshold")
         if part.name.startswith(("Ember","BotRed","Tracks","Arrow","Loop","Heart")):
             comp.set_cast_shadow(False)
         if part.name != "WalkableCabin":

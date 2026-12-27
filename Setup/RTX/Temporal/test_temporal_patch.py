@@ -52,6 +52,11 @@ class TemporalPatchTest(unittest.TestCase):
         self.assertIn("WLG_ABI = 3", abi)
         self.assertIn("sizeof(WLGFrame)==372", abi)
         plugin = (self.ue / "WLGNativeForest.cpp").read_text()
+        for header in temporal_patch.WINTER_HEADERS:
+            self.assertEqual((self.ue / header).read_bytes(), (temporal_patch.WINTER / header).read_bytes())
+        rules = (self.ue.parent / "WLGNativeForest.Build.cs").read_text()
+        self.assertIn('"MeshDescription"', rules)
+        self.assertIn('"StaticMeshDescription"', rules)
         self.assertIn("GetTemporalAAJitter()", plugin)
         self.assertIn("WLG_TEMPORAL abi=3 TSR=1", plugin)
         self.assertIn("UWorld::RemovePIEPrefix(Name) == Map", plugin)

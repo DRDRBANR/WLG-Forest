@@ -1,7 +1,7 @@
 """Flatten the BlueHour rest poses and import one static mesh per story prop.
 
 The original GLBs (including the independent Skeletal versions) stay untouched.
-The packing step works in plain Python. Only build() requires the UE editor.
+The packing step works in plain Python. Only the import step requires UE.
 """
 import csv
 import json
@@ -66,7 +66,7 @@ def _translate(accessor, views, binary, offset):
     accessor["max"] = [max(values) for values in axes]
 
 
-def flatten(source, output):
+def flatten(source, output, *, portal_part=None):
     """Bake the authored hierarchy, keeping material slots, images and pivot."""
     doc, binary = _read(source)
     if "skins" in doc or "scenes" not in doc:
@@ -74,8 +74,15 @@ def flatten(source, output):
     nodes, accessors, views = doc["nodes"], doc["accessors"], doc["bufferViews"]
     primitives = []
     seen, positions = set(), set()
+    if portal_part:
+        # UE uses XYZ = glTF XZY. The leaf attaches to the frame at this
+        # hinge in the original closed pose, in centimetres (5.9, 49.6, 2.8).
+        hinges = [n for n in nodes if n["name"] == "Door"]
+        if (portal_part not in ("PortalLeaf", "PortalFrame") or len(hinges) != 1 or
+                hinges[0].get("translation") != [.059, .028, .496]):
+            raise ValueError(f"{source}: check the portal hinge before importing")
 
-    def visit(index, parent):
+    def visit(index, parent, leaf=False):
         node = nodes[index]
         # Reject changes to the exporter contract rather than partially baking
         # a rig or double-translating a shared mesh.
@@ -83,7 +90,10 @@ def flatten(source, output):
             raise ValueError(f"{source}: unsupported rest transform on {node['name']}")
         seen.add(index)
         here = tuple(a+b for a, b in zip(parent, node.get("translation", (0, 0, 0))))
-        if "mesh" in node:
+        if portal_part and node["name"] == "Door":
+            # Keep Handle and all other descendants relative to Door.
+            here, leaf = (0, 0, 0), True
+        if "mesh" in node and (not portal_part or leaf == (portal_part == "PortalLeaf")):
             for primitive in doc["meshes"][node["mesh"]]["primitives"]:
                 pos = primitive["attributes"]["POSITION"]
                 if pos in positions or primitive.get("mode", 4) != 4 or "targets" in primitive:
@@ -92,12 +102,21 @@ def flatten(source, output):
                 _translate(accessors[pos], views, binary, here)
                 primitives.append(primitive)
         for child in node.get("children", ()):
-            visit(child, here)
+            visit(child, here, leaf)
 
     for root in doc["scenes"][doc.get("scene", 0)]["nodes"]:
         visit(root, (0, 0, 0))
     if len(seen) != len(nodes) or not primitives:
         raise ValueError(f"Incomplete assembly in {source}")
+    if portal_part:
+        used = sorted({p["material"] for p in primitives})
+        doc["materials"] = [doc["materials"][i] for i in used]
+        for p in primitives:
+            p["material"] = used.index(p["material"])
+        # The ash texture belongs to the frame only.
+        if not any("baseColorTexture" in m["pbrMetallicRoughness"] for m in doc["materials"]):
+            for key in ("textures", "images", "samplers"):
+                doc.pop(key, None)
     # Interchange groups the primitives by material index and converts
     # glTF metres to UE centimetres (X, Z, Y). Keep the original root at 0.
     doc.update(scene=0, scenes=[dict(nodes=[0])], nodes=[dict(name=output.stem, mesh=0)],
@@ -133,6 +152,19 @@ def prepare(directory):
     return result
 
 
+def prepare_portal(directory):
+    """Split only the working portal. Retain the intact original for existing maps."""
+    directory.mkdir(exist_ok=True, parents=True)
+    row = catalogue()["Portal"]
+    result = {}
+    for key in ("PortalFrame", "PortalLeaf"):
+        path = directory / f"SM_WLG_{key}.glb"
+        result[key] = (path, *flatten(SOURCE / row["GLB"], path, portal_part=key))
+    if sum(job[3] for job in result.values()) != int(row["Треугольники"]):
+        raise ValueError("The portal pieces must cover the entire closed door")
+    return result
+
+
 def build():
     import unreal as ue
 
@@ -140,7 +172,29 @@ def build():
     if lib.does_directory_exist(DEST) and lib.list_assets(DEST, True, False):
         raise RuntimeError(f"Story props already exist in staging: {DEST}")
     root = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir()))
-    jobs = prepare(root / "WLG_Story" / "Props")
+    meshes = _import(prepare(root / "WLG_Story" / "Props"))
+    meshes.update(build_portal())
+    return meshes
+
+
+def build_portal():
+    """Import just the two additional meshes into a staging copy."""
+    import unreal as ue
+
+    lib = ue.EditorAssetLibrary
+    root = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir()))
+    jobs = prepare_portal(root / "WLG_Story" / "Props")
+    for key in jobs:
+        folder = DEST + "/" + key
+        if lib.does_directory_exist(folder) and lib.list_assets(folder, True, False):
+            raise RuntimeError(f"Portal part already exists in staging: {folder}")
+    return _import(jobs)
+
+
+def _import(jobs):
+    import unreal as ue
+
+    lib = ue.EditorAssetLibrary
     tools = ue.AssetToolsHelpers.get_asset_tools()
     editor = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
     meshes = {}

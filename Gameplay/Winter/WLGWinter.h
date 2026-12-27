@@ -2,6 +2,7 @@
 
 #include "WLGFootprints.h"
 #include "WLGWeather.h"
+#include "WLGEntrance.h"
 #include "Components/CapsuleComponent.h"
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
@@ -41,6 +42,7 @@ class FWLGWinter
     FString Current;
     FWLGWeather Weather;
     FWLGFootprints Prints;
+    FWLGEntrance Entrance;
     EPhase Phase = EPhase::Walk;
     float Time = 0.f, Storm = 0.f, Snow = 0.f;
     bool Intro = false, Loop = false, Preview = false, Released = false;
@@ -50,6 +52,7 @@ class FWLGWinter
     {
         if (DrawHandle.IsValid()) UDebugDrawService::Unregister(DrawHandle);
         DrawHandle.Reset();
+        Entrance.Reset();
         Weather.Reset();
         Prints.Reset();
         Cues.Reset();
@@ -67,6 +70,7 @@ class FWLGWinter
         Reset();
         Scene = World;
         Viewer = PC;
+        Entrance.Bind(World, PC);
         DrawHandle = UDebugDrawService::Register(TEXT("Game"),
             FDebugDrawDelegate::CreateRaw(this, &FWLGWinter::Draw));
         for (TActorIterator<ALevelSequenceActor> It(World); It; ++It)
@@ -93,9 +97,9 @@ class FWLGWinter
     void Draw(UCanvas* Canvas, APlayerController* PC)
     {
         if (!Canvas || !Viewer.IsValid() || (PC && Viewer.Get() != PC) ||
-            Phase != EPhase::Radio || !GEngine) return;
-        const FString Message = Time < 6.f ?
-            TEXT("Ира по рации   •   Опять один кооп проходишь?") : TEXT("[ E ]   Объединить чаты");
+            !GEngine || (Phase != EPhase::Radio && (!Entrance.HasCaption() || Preview))) return;
+        const FString Message = Phase != EPhase::Radio ? TEXT("Ах, вот где она!") :
+            (Time < 6.f ? TEXT("Ира по рации   •   Опять один кооп проходишь?") : TEXT("[ E ]   Объединить чаты"));
         UFont* Font = GEngine->GetLargeFont();
         float W = 0.f, H = 0.f;
         Canvas->StrLen(Font, Message, W, H);
@@ -132,6 +136,8 @@ class FWLGWinter
             Playing = Player;
             Current = Cue->Id;
             Preview = Test;
+            if (Current == TEXT("Dryer") && Test) Entrance.PreviewRack(true);
+            if (Current == TEXT("Finale")) Entrance.ShowCat(true);
             Player->Play();
             UE_LOG(LogTemp, Display, TEXT("WLG_CUT %s preview=%d"), *Current, int32(Test));
         }
@@ -160,6 +166,7 @@ class FWLGWinter
 
     void BeginStorm(APawn* Pawn)
     {
+        Entrance.Skip();
         for (TActorIterator<AActor> It(Pawn->GetWorld()); It; ++It)
             if (It->ActorHasTag(TEXT("WLG_Merge"))) It->SetActorHiddenInGame(true);
         Phase = EPhase::Whiteout;
@@ -175,9 +182,12 @@ class FWLGWinter
 
     void Story(UWorld* World, APlayerController* PC, APawn* Pawn, float Dt)
     {
+        Entrance.TickCaption(Dt);
         if (!Busy() && !Current.IsEmpty())
         {
             const FString Next = TEXT("after:") + Current;
+            if (Preview && Current == TEXT("Dryer")) Entrance.PreviewRack(false);
+            if (Preview && Current == TEXT("Finale")) Entrance.ShowCat(false);
             Current.Reset();
             Playing.Reset();
             if (!Preview) Play(Event(Next));
@@ -242,14 +252,19 @@ class FWLGWinter
         if (Busy()) return;
         if (!Intro)
         {
-            if (Time < .8f) return;
             Intro = true;
             Play(Event(TEXT("intro")));
             return;
         }
+        if (Phase == EPhase::Walk && Entrance.Tick(PC, Pawn, Dt, CWLGStoryCuts.GetValueOnGameThread() != 0))
+        {
+            Play(Cues.FindByPredicate([](const FCue& C) { return C.Id == TEXT("Dryer"); }));
+            return;
+        }
+        if (Entrance.Inside()) return;
         for (FCue& Cue : Cues)
         {
-            if (Cue.Fired || !Cue.Actor.IsValid()) continue;
+            if (Cue.Fired || !Cue.Actor.IsValid() || Cue.Id == TEXT("Dryer")) continue;
             const bool Squall = Cue.Event == TEXT("storm") && Phase == EPhase::Walk;
             const bool Home = Cue.Event == TEXT("return") && Phase == EPhase::Merged;
             if (!Cue.Event.IsEmpty() && !Squall && !Home) continue;
@@ -278,7 +293,7 @@ class FWLGWinter
         FRotator Rotation;
         PC->GetPlayerViewPoint(Eye, Rotation);
         const int32 Mode = CWLGWeatherMode.GetValueOnGameThread();
-        const bool Indoor = Eye.Z < -4500.;
+        const bool Indoor = Eye.Z < -4500. || (Entrance.Inside() && !Preview);
         const bool White = Mode == 2 || (Mode < 0 && (Phase == EPhase::Whiteout || Phase == EPhase::Radio));
         // The first voice on the radio breaks the whiteout. Hold a little
         // contrast on the receiver until E. Manual mode 2 stays at full density.
@@ -286,21 +301,35 @@ class FWLGWinter
         Storm = FMath::FInterpConstantTo(Storm, Goal, Dt, Goal > Storm ? 1.f/7.f : 1.f/4.f);
         Snow = FMath::FInterpConstantTo(Snow, Mode == 0 ? 0.f : .78f, Dt, .6f);
         Weather.Tick(World, Pawn, Dt, Indoor ? 0.f : Snow, Indoor ? 0.f : Storm);
-        Prints.Tick(World, Pawn, Dt, Storm);
+        if (!Entrance.Inside()) Prints.Tick(World, Pawn, Dt, Storm);
     }
 
     void Cleanup(UWorld* World, bool, bool)
     {
         if (Scene.Get(true) == World) Reset();
     }
+
+    // Older maps serialize the whole laundry group as visible. Hide it in
+    // the play world before the first viewport draw, even before possession.
+    void PrepareView(const FActorsInitializedParams& Params)
+    {
+        UWorld* World = Params.World;
+        if (!World || !World->IsGameWorld() || World->GetNetMode() != NM_Standalone ||
+            !World->GetMapName().EndsWith(TEXT("L_Story"))) return;
+        for (TActorIterator<AActor> It(World); It; ++It)
+            if (It->ActorHasTag(TEXT("WLG_Dryer")))
+                It->SetActorHiddenInGame(true);
+    }
 public:
     void Start()
     {
+        FWorldDelegates::OnWorldInitializedActors.AddRaw(this, &FWLGWinter::PrepareView);
         FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FWLGWinter::Tick);
         FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWLGWinter::Cleanup);
     }
     void Stop()
     {
+        FWorldDelegates::OnWorldInitializedActors.RemoveAll(this);
         FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
         FWorldDelegates::OnWorldCleanup.RemoveAll(this);
         Reset();

@@ -41,7 +41,8 @@ class PropTest(unittest.TestCase):
                     cls.sockets[key,node["name"]] = xyz[0],xyz[2],xyz[1]
 
     def test_inventory_and_weather(self):
-        self.assertEqual({q.name for q in self.parts}, set(self.models) | {"WalkableCabin", "Cube"})
+        self.assertEqual({q.name for q in self.parts}, set(self.models) |
+                         {"WalkableCabin", "Cube", "PortalFrame", "PortalLeaf"})
         self.assertEqual([q.name for q in self.parts if q.solid and q.name != "Cube"], ["WalkableCabin"])
         self.assertGreater(sum(q.name == "EmberViolet" for q in self.parts), 1)
         for obj in self.parts:
@@ -97,7 +98,8 @@ class PropTest(unittest.TestCase):
         bounds["Cube"] = [[-.5]*3,[.5]*3]
         # Include the porch as well as the walls in the clearance check.
         bounds["WalkableCabin"] = [(-5.5,-4.6,-.6),(6.3,4.6,6.6)]
-        surface = [q for q in self.parts if q.origin.p[2] > 0]
+        # The temporary vestibule disappears before either trail is used.
+        surface = [q for q in self.parts if q.origin.p[2] > 0 and q.stage != "Threshold"]
         for trail in self.doc["paths"] + [self.doc["old_road"]]:
             for a,b in zip(trail,trail[1:]):
                 nearby = [q for q in surface if math.dist(q.origin.p,a) < 14.]
@@ -111,6 +113,27 @@ class PropTest(unittest.TestCase):
             self.assertEqual(len(shell),6)
             for dx,dy,h in ((0,0,-.1),(0,0,3.3),(4.1,0,1.6),(-4.1,0,1.6),(0,4.1,1.6),(0,-4.1,1.6)):
                 self.assertTrue(any(point_in_box((x+dx,dy,-60+h), q, bounds["Cube"], 0) for q in shell))
+
+    def test_threshold_and_rack_sightline(self):
+        pieces = {q.name:q for q in self.parts}
+        frame = pieces["PortalFrame"].origin
+        self.assertEqual(pieces["PortalLeaf"].origin, frame.at(.059,.496,.028))
+        self.assertEqual(pieces["Cat"].stage, "Finale")
+        self.assertLess(pieces["Cat"].origin.p[2], -45.)
+        self.assertLess(math.dist(self.doc["start"], frame.at(1.55,0,1.4).p), .001)
+        walls = [p for p in self.parts if p.stage=="Threshold" and p.solid]
+        self.assertEqual(len(walls),5)
+        for i in range(-50,156,5):
+            point = frame.at(i/100.,0.,.9).p
+            for wall in walls:
+                self.assertFalse(point_in_box(point,wall,[[-.5]*3,[.5]*3],.32))
+        # The whole laundry group starts out of view, even at a 110° FOV.
+        for eye in [frame.at(x,0.,1.62).p for x in (1.55,0.,-.45)]:
+            for y in (-1.,1.):
+                rack = pieces["Dryer"].origin.at(.4,y,.85).p
+                angle = math.degrees(math.atan2(rack[1]-eye[1],rack[0]-eye[0]))
+                self.assertGreater(abs(math.remainder(angle-frame.yaw-180.,360.)),55.)
+                self.assertLess(math.dist(rack,eye),8.5)
 
 
 if __name__ == "__main__":

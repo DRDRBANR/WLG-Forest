@@ -26,7 +26,13 @@ class StoryTest(unittest.TestCase):
         source = n.ROOT/'Unreal/Content'
         names = {path.relative_to(source).as_posix() for path in story.packages(source)}
         self.assertEqual(len([s for s in names if '/Sequences/LS_' in s]), 19)
-        self.assertEqual(len([s for s in names if '/StaticMeshes/SM_WLG_' in s]), 62)
+        models = [Path(s).stem for s in names if '/StaticMeshes/SM_WLG_' in s]
+        # Older packages build the articulated door from the same material
+        # slots in PIE. A later rebake must include both pieces together.
+        self.assertTrue({'SM_WLG_Portal','SM_WLG_Hearth','SM_WLG_Dryer','SM_WLG_Cat'} <= set(models))
+        parts = {'SM_WLG_PortalFrame', 'SM_WLG_PortalLeaf'}
+        self.assertIn(len(parts.intersection(models)), (0, 2))
+        self.assertEqual(len(set(models) - parts), 62)
         story.install(n, self.project)
         self.assertEqual(n.sha(self.map), n.sha(source/story.PACKAGE))
         self.map.write_bytes(b'local sequencer edit')
