@@ -1,5 +1,6 @@
 """Offline regression tests. Run python3 -B Setup/RTX/Display/test_display.py."""
 from contextlib import redirect_stdout
+import argparse
 import io
 import json
 from pathlib import Path, PureWindowsPath
@@ -54,16 +55,61 @@ class DisplayTest(unittest.TestCase):
                               ((3840, 2160), 33.3333), ((1920, 1200), 60)]:
             cmd = display.command(PureWindowsPath("C:/UE 5/UnrealEditor.exe"), project, self.level,
                                   project / "Scenes/Test/WLG.nvforest", project / "Test.log", size)
-            for flag in ("-game", "-dx12", "-WLGNativeForest", f"-Res={size[0]}x{size[1]}wf",
+            for flag in ("-game", "-dx12", "-WLGNativeForest", "-fullscreen", "r.FullScreenMode=1",
+                         f"-ResX={size[0]} -ResY={size[1]}", '-LogCmds="LogViewport Verbose"',
                          f"r.ScreenPercentage={percent:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
                          "-ini:Game:[WLGNativeForest]:Scene=Scenes/Test/WLG.nvforest", '-abslog="',
                          '-ExecCmds="', 'stat unit,stat fps"'):
                 self.assertIn(flag, cmd)
             self.assertNotIn("-windowed", cmd)
+            self.assertNotIn("-Res=", cmd)
+            self.assertEqual(cmd.count("-ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings="), 4)
+            for key, value in (("F6", 50), ("F7", 75), ("F8", 100), ("F10", percent)):
+                self.assertIn(f'(Key={key},Command="r.ScreenPercentage {value:.4f}")', cmd)
             self.assertNotIn("EnablePlugins", cmd)
         with self.assertRaises(ValueError):
             display.command(project, project, self.level, project / "../other.nvforest",
                             project / "Test.log", (1280, 720))
+
+    def test_explicit_window_and_shortcuts(self):
+        for separator in ("x", "X", "×", "х", "Х"):
+            self.assertEqual(display.parse_window("1280" + separator + "720"), (1280, 720))
+        for bad in ("0x720", "1280x0", "99999x1080", "1280x720wf", "1280x720|quit", "HD"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                display.parse_window(bad)
+        cmd = display.command(self.root / "UE.exe", self.root, self.level, self.scene,
+                              self.logs / "Native.log", (2560, 1600), (1280, 720))
+        self.assertIn("-windowed -ResX=1280 -ResY=720", cmd)
+        self.assertIn("[SystemSettings]:r.ScreenPercentage=100.0000", cmd)
+        self.assertNotIn("-fullscreen", cmd)
+        self.assertNotIn("-Res=", cmd)
+        self.assertIn('(Key=F10,Command="r.ScreenPercentage 100.0000")', cmd)
+        self.assertEqual(display.small_window((1920, 1080)), (1280, 720))
+        self.assertLess(display.small_window((1280, 720))[1], 720)
+
+    def test_internal_resolution_is_independent_of_window(self):
+        args = (self.root / "UE.exe", self.root, self.level, self.scene, self.logs / "Native.log")
+        for height, scale in ((360, 25), (720, 50), (900, 62.5), (1080, 75), (1440, 100), (2160, 100)):
+            cmd = display.command(*args, (2560, 1440), render_height=height)
+            self.assertIn("-fullscreen -ResX=2560 -ResY=1440", cmd)
+            self.assertIn(f"[SystemSettings]:r.ScreenPercentage={scale:.4f}", cmd)
+            self.assertIn(f'(Key=F10,Command="r.ScreenPercentage {scale:.4f}")', cmd)
+            self.assertNotIn("setres", display.display_keys(scale).lower())
+        self.assertEqual(display.scale_for(2560, 1600, 1080), 67.5)
+        with self.assertRaises(ValueError):
+            display.scale_for(1920, 1080, 0)
+
+    def test_status_distinguishes_window_from_trace_resolution(self):
+        log = self.logs / "Native-20261227-test.log"
+        log.write_text("LogViewport: Verbose: Scene viewport resized to 1280x720, mode Windowed.\n"
+                       "LogViewport: Verbose: Scene viewport resized to 2560x1440, mode WindowedFullscreen.\n"
+                       "WLG_RESOLVE passes=600 size=1280x720\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(display.last_state(n), "UNCONFIRMED")
+        self.assertIn("2560x1440 WindowedFullscreen", out.getvalue())
+        self.assertNotIn("1280x720 Windowed", out.getvalue())
+        self.assertIn("WLG_RESOLVE passes=600 size=1280x720", out.getvalue())
 
     def test_profiles_keep_original_and_restore_on_failure(self):
         original = self.scene.read_bytes()

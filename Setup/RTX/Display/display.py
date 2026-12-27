@@ -42,8 +42,12 @@ def last_state(native, log=None):
         print("Журнал Native пока не найден.")
         return "UNCONFIRMED"
     markers = {}
+    viewport = None
+    resize = re.compile(r"Scene viewport resized to (\d+x\d+), mode (WindowedFullscreen|Windowed|Fullscreen)\.")
     with log.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
+            if "LogViewport:" in line and (event := resize.search(line)):
+                viewport = event.groups()
             match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START)\b|Fatal error:", line)
             if match:
                 markers[match[0]] = line[match.start():].strip()[:280]
@@ -51,6 +55,8 @@ def last_state(native, log=None):
     if "WLG_ENGINE_PREVIEW_MISSING" in markers:
         result = "FALLBACK_OR_ERROR"
     print("\nПоследний журнал:", log.name)
+    if viewport:
+        print("Последнее изменение окна UE:", *viewport)
     print(result, " | ", STATUS[result])
     for text in markers.values():
         print(" ", text)
@@ -201,31 +207,63 @@ def lighting(scene, mode):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def scale_for(w, h):
-    # Keep the original 720-line render target, including on 16:10 panels.
-    # Respect the legacy 25% minimum and never supersample a smaller display.
-    return max(25.0, min(100.0, math.floor(720 * 1000000 / h) / 10000))
+def scale_for(w, h, render_height=720):
+    # One scale for both axes preserves the aspect ratio. Avoid supersampling.
+    check(0 < render_height <= 16384, "Укажите положительную высоту рендера в пикселях.")
+    return max(25.0, min(100.0, math.floor(render_height * 1000000 / h) / 10000))
 
 
-def command(exe, project, level, scene, log, size):
-    w, h = size
-    scale = scale_for(w, h)
+def parse_window(text):
+    match = re.fullmatch(r"([0-9]{1,5})[xX×хХ]([0-9]{1,5})", text)
+    if match:
+        w, h = map(int, match.groups())
+        if 0 < w <= 16384 and 0 < h <= 16384:
+            return w, h
+    raise argparse.ArgumentTypeError("Укажите размер окна, например 1280x720.")
+
+
+def small_window(desktop):
+    # Leave space for the taskbar and title bar on smaller notebook panels.
+    w, h = desktop
+    units = min(80, max(1, (w - 32) // 16), max(1, (h - 80) // 9))
+    return units * 16, units * 9
+
+
+def display_keys(initial_scale):
+    # These are process-local input overrides. Never issue SETRES when changing
+    # the density of the traced image or save anything in the player's keymap.
+    scales = (("F6", 50), ("F7", 75), ("F8", 100), ("F10", initial_scale))
+    return "".join(' -ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings='
+                   f'(Key={key},Command="r.ScreenPercentage {scale:.4f}")'
+                   for key, scale in scales)
+
+
+def command(exe, project, level, scene, log, size, window=None, render_height=720):
+    w, h = window or size
+    scale = scale_for(w, h, render_height)
     rel = scene.relative_to(project).as_posix()
     check(re.fullmatch(r"Scenes/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.nvforest", rel),
           "Недопустимое имя временной сцены.")
-    settings = [f"r.ScreenPercentage={scale:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
+    settings = ["r.FullScreenMode=1", f"r.ScreenPercentage={scale:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
                 "r.FXAA.Quality=5", "r.DynamicRes.OperationMode=0"]
+    # UE 5.9 re-parses -Res=...wf during Alt+Enter and F11, overriding the
+    # requested mode. Keep the start mode separate from the numeric size.
     args = [str(exe), str(project / "WLGForest.uproject"), level + "?game=/Script/WLGForest.WLGWalkMode",
-            "-game", "-dx12", "-WLGNativeForest", f"-Res={w}x{h}wf", "-NoSplash", "-log",
+            "-game", "-dx12", "-WLGNativeForest", "-windowed" if window else "-fullscreen",
+            f"-ResX={w}", f"-ResY={h}", "-NoSplash", "-log",
             "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in settings)
             + ",[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True",
             "-ini:Game:[WLGNativeForest]:Scene=" + rel]
     # UE parses a quoted value after '='. Do not send the command through cmd.exe.
-    return (sp.list2cmdline(args) + ' -abslog="' + str(log) + '"'
-            ' -ExecCmds="r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,stat unit,stat fps"')
+    return (sp.list2cmdline(args) + display_keys(scale)
+            + ' -abslog="' + str(log) + '" -LogCmds="LogViewport Verbose"'
+            ' -ExecCmds="r.SetRes,r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,stat unit,stat fps"')
 
 
-def run(n, mode, size):
+def run(n, mode, size, window=None, render_height=720):
+    w, h = window or size
+    scale = scale_for(w, h, render_height)
+    print(f"Вывод {w}x{h}  |  Рендер ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%)")
     ensure_idle()
     print("Проверяю сборку, видеокарту и данные последнего запуска Play-Native...")
     exe, level, scene = check_build(n)
@@ -234,8 +272,10 @@ def run(n, mode, size):
     env = os.environ.copy()
     env.pop("UE_ADDITIONAL_PLUGIN_PATHS", None)
     with tree_variant(n, scene, mode == "4") as model, lighting(model, "1" if mode == "4" else mode) as selected:
-        cmd = command(exe, n.PROJECT, level, selected, log, size)
+        cmd = command(exe, n.PROJECT, level, selected, log, size, window, render_height)
         print(MODES[mode], "\nЖурнал:", log)
+        print(f"Рендер  F6 — 50%   F7 — 75%   F8 — 100%   F10 — исходные {scale:g}%")
+        print("Смотрите RenderRes в stat unit. Alt+Enter меняет режим окна.")
         print("Дождитесь загрузки NVIDIA. Выход из игры — Esc.")
         if mode == "4":
             ensure_idle()  # The tree export can take a while.
@@ -255,6 +295,10 @@ def main():
     action.add_argument("--status", action="store_true", help="Read the last Native log only")
     action.add_argument("--check", action="store_true", help="Verify the existing Win64 build and map without starting UE")
     action.add_argument("--mode", choices=MODES, help="Launch the specified display preset")
+    parser.add_argument("--window", type=parse_window, metavar="WIDTHxHEIGHT",
+                        help="Start in a window, e.g. --window 1280x720. Default: borderless.")
+    parser.add_argument("--render-height", type=int, default=720, metavar="PIXELS",
+                        help="Initial height of the rendered frame (default 720, limited to 25-100%% of output).")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     check(sys.platform == "win32" and sys.maxsize > 2**32, "Требуется Windows x64.")
@@ -269,25 +313,31 @@ def main():
         check_build(n)
         print("Проверка сборки завершена. UE не запускался.")
         return
-    w, h = display_size()
-    scale = scale_for(w, h)
-    print("WLG Native  |  DX12  |  Без рамки  |  FXAA  |  DLSS выключен")
-    print(f"Основной экран {w}x{h}. Цель ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%).")
+    desktop = display_size()
+    window = args.window
     if args.mode:
-        run(n, args.mode, (w, h))
+        run(n, args.mode, desktop, window, args.render_height)
         return
     while True:
+        w, h = window or desktop
+        scale = scale_for(w, h, args.render_height)
+        label = "Окно" if window else "Без рамки"
+        print(f"WLG Native  |  DX12  |  {label} {w}x{h}  |  FXAA  |  DLSS выключен")
+        print(f"Цель рендера ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%).")
         last_state(n)
         print("\nСначала закройте игру, если собираетесь запустить другой режим.")
         for k, label in MODES.items():
             print(f"  {k}  {label}")
         print("     Режим 4 создаёт временные модели и отдельный кэш. Возможен долгий запуск.")
-        print("  R  Перечитать журнал, не запуская игру\n  0  Выход")
+        print("  W  Сменить режим окна перед стартом\n  R  Перечитать журнал, не запуская игру\n  0  Выход")
         choice = input("Выбор: ").strip().lower()
         if choice == "0":
             return
+        if choice in ("w", "ц"):
+            window = None if window else args.window or small_window(desktop)
+            continue
         if choice in MODES:
-            run(n, choice, (w, h))
+            run(n, choice, desktop, window, args.render_height)
             return
 
 
