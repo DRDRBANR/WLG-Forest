@@ -232,6 +232,48 @@ class ForestLightingTest(unittest.TestCase):
         if os.environ.get("WLG_GLM") and shutil.which("clang++"):
             compile_cpp(self.tmp / "layout", '#include "renderer/render_shaderio.h"\nint main(){}',
                         "-I", vendor / "shaders", "-I", os.environ["WLG_GLM"])
+            self.check_snow_metadata(vendor)
+
+    def check_snow_metadata(self, vendor):
+        # Compile the actual staged CPU classifier in the restricted GLM mode
+        # seen on Windows. The shader simulator uses a separate swizzle mode.
+        forest = (vendor / "src/forest/forest_generator.hpp").read_text()
+        material = forest[forest.index("enum MaterialType"):forest.index("struct ForestCreateInfo")]
+        init = (vendor / "src/forest/forest_dx12_init.cpp").read_text()
+        packing = init[init.index("static uint32_t packAverageTextureUvDensity"):
+                       init.index("// ForestDx12::ForestInitContext owns")]
+        gltf = (vendor / "shaders/nvpro/dh_scn_desc.h").read_text()
+        # No serialization templates are instantiated by this test.
+        gltf = gltf.replace("#include <cereal/cereal.hpp>", "")
+        source = """
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <glm/gtc/packing.hpp>
+#include "scene/scene_shaderio.h"
+""" + gltf + "\nnamespace forestgen {\n" + material + "\n}\n" + packing + """
+int main() {
+    using namespace scene_shaderio;
+    forestgen::Material sample{};
+    sample.type = forestgen::eMaterialBark;
+    sample.averageTextureUvDensity = 2.f;
+    sample.material.pbrBaseColorFactor = glm::vec4(.69f, .77f, .84f, 1.f);
+    auto flags = [&]() { return materialToPackedMetadata(sample) & MATERIAL_FLAGS_MASK; };
+    assert(flags() == (MATERIAL_FLAG_BARK | MATERIAL_FLAG_WLG_SNOW));
+    assert((materialToPackedMetadata(sample) >> MATERIAL_TEXTURE_UV_DENSITY_SHIFT) == glm::packHalf1x16(2.f));
+    sample.type = forestgen::eMaterialNeedle;
+    assert(flags() == MATERIAL_FLAG_NEEDLE);
+    sample.type = forestgen::eMaterialBark;
+    sample.material.pbrBaseColorTexture.index = 0;
+    assert(flags() == MATERIAL_FLAG_BARK);
+    sample.material.pbrBaseColorTexture.index = -1;
+    sample.material.pbrBaseColorFactor = glm::vec4(.32f, .23f, .13f, 1.f);
+    assert(flags() == MATERIAL_FLAG_BARK);
+}
+"""
+        binary = self.tmp / "snow_metadata"
+        compile_cpp(binary, source, "-DGLM_FORCE_XYZW_ONLY", "-I", vendor / "shaders", "-I", os.environ["WLG_GLM"])
+        subprocess.run([binary], check=True)
 
 
 if __name__ == "__main__":

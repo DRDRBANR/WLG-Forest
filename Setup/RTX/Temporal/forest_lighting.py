@@ -31,10 +31,11 @@ _UPLOAD = """
 # single-sided slot. SpeedTree maps all single-sided slots to eMaterialBark.
 # Label this one before upload, preserving bark flags for the legacy path.
 # This works on a warm forest cache too, without changing its on-disk schema.
+# GLM can expose only XYZW in the Win64 host. RGB maps to XYZ in that order.
 _TAG = """
       {
         const auto& tint = material.material.pbrBaseColorFactor;
-        if(material.material.pbrBaseColorTexture.index < 0 && tint.b > tint.g && tint.g > tint.r)
+        if(material.material.pbrBaseColorTexture.index < 0 && tint.z > tint.y && tint.y > tint.x)
           flags |= scene_shaderio::MATERIAL_FLAG_WLG_SNOW;
       }"""
 
