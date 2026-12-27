@@ -1,0 +1,183 @@
+"""Install the TSR bridge only into an isolated copy of the Native project."""
+from pathlib import Path
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+LENS = HERE / "WLGTemporalLens.h"
+
+
+def edit(text, before, after):
+    if text.count(before) != 1:
+        raise ValueError(f"Unexpected UE/NVIDIA sources at {before[:76]}")
+    return text.replace(before, after)
+
+
+def _plugin(text):
+    text = edit(text, '#include "SceneView.h"', '#include "SceneView.h"\n#include "SceneUtils.h"')
+    text = edit(text, '        SHADER_PARAMETER(float, WLGExposure)',
+                '        SHADER_PARAMETER(FVector2f, WLGShift)\n        SHADER_PARAMETER(float, WLGExposure)')
+    text = edit(text, '        if (FMath::Abs(P.M[2][0]) > 1.e-5 || FMath::Abs(P.M[2][1]) > 1.e-5 ||',
+                '''        const FVector2D Jitter = View.ViewMatrices.GetTemporalAAJitter();
+        if (View.AntiAliasingMethod != AAM_TSR ||
+            !WLGTemporal::SetLens(Frame.lens, Frame.width, Frame.height, P.M[0][0], P.M[1][1],
+                                  P.M[2][0], P.M[2][1], Jitter.X, Jitter.Y) ||''')
+    text = edit(text, "Unmatched projection. Use the native profile with FXAA",
+                "Temporal forest requires TSR and a symmetric camera")
+    text = edit(text, '    bool Started = false;', '    bool LoggedJitter = false;\n    bool Started = false;')
+    return edit(text, '        Args->WLGHits = Hits;', '''        Args->WLGHits = Hits;
+        Args->WLGShift = FVector2f(Frame.lens.shiftX, Frame.lens.shiftY);
+        if (!LoggedJitter && (Frame.lens.shiftX != 0.f || Frame.lens.shiftY != 0.f))
+        {
+            UE_LOG(LogWLGForest, Display, TEXT("WLG_TEMPORAL abi=2 TSR=1 shiftNDC=%.9g,%.9g"),
+                   Frame.lens.shiftX, Frame.lens.shiftY);
+            LoggedJitter = true;
+        }''')
+
+
+def _play_in_editor(text):
+    # Editor worlds and thumbnails stay in Nanite. Only one playing world
+    # owns the offscreen renderer. Never hide actors in the edit world.
+    text = edit(text, '#include "SceneUtils.h"',
+                '#include "SceneUtils.h"\n#include "ProfilingDebugging/CpuProfilerTrace.h"')
+    text = edit(text, 'class FWLGForestView final', '''static TAutoConsoleVariable<int32> CWLGEnabled(TEXT("wlg.Forest.Enabled"), 1,
+    TEXT("Show NVIDIA trees during play (1) or return to UE Nanite (0)."));
+
+class FWLGForestView final''')
+    text = edit(text, '    bool Suppressed = false;', '''    bool Suppressed = false;
+    std::atomic<bool> Drawing{true};''')
+    text = edit(text, '        const bool UseNative = Verified.load() && !Failed.load() && Scanned.IsValid();',
+                '''        const bool Requested = CWLGEnabled.GetValueOnGameThread() != 0;
+        if (Drawing.exchange(Requested) != Requested)
+            UE_LOG(LogWLGForest, Display, TEXT("WLG_DRAW enabled=%d"), int32(Requested));
+        const bool UseNative = Requested && Verified.load() && !Failed.load() && Scanned.IsValid();''')
+    text = edit(text, 'if (Failed.load() || !Supported(View)', 'if (!Drawing.load() || Failed.load() || !Supported(View)')
+    text = edit(text, '        FTextureRHIRef Image = Platform.Render(Frame);',
+                '''        FTextureRHIRef Image;
+        {
+            TRACE_CPUPROFILER_EVENT_SCOPE(WLG_NvidiaSubmitAndWait);
+            Image = Platform.Render(Frame);
+        }''')
+    text = edit(text, '    bool IsActiveThisFrame_Internal(', '''    bool Matches(const UWorld* World) const
+    {
+        if (!World) return false;
+        const FString Name = World->GetPackage()->GetName();
+#if WITH_EDITOR
+        if (World->WorldType == EWorldType::PIE)
+            return World->GetNetMode() == NM_Standalone && UWorld::RemovePIEPrefix(Name) == Map;
+#endif
+        return World->WorldType == EWorldType::Game && Name == Map;
+    }
+
+    bool IsActiveThisFrame_Internal(''')
+    text = edit(text, '''World && World->IsGameWorld() &&
+            World->GetPackage()->GetName() == Map;''', 'Matches(World);')
+    text = edit(text, 'if (!World || !World->HasBegunPlay() || World->GetPackage()->GetName() != Map) return;',
+                '''if (!Matches(World) || !World->HasBegunPlay()) return;
+        if (Scanned.IsValid() && Scanned.Get() != World) return;''')
+    text = edit(text, '            Restore();\n            Trees.Reset();',
+                '            Restore();\n            Trees.Reset();\n            Scanned = World;')
+    text = edit(text, '            Scanned = World;\n            Target.store(Family.Scene);',
+                '            Target.store(Family.Scene);')
+    text = edit(text, '    void Shutdown()\n    {', '''    void CleanupWorld(UWorld* World, bool, bool)
+    {
+        if (!World || (Scanned.Get() != World && (!World->Scene || Target.load() != World->Scene))) return;
+        // Shutdown drains outstanding commands and joins any bootstrap worker.
+        // Reset render-thread state only after that fence, before the next PIE.
+        Shutdown();
+        Scanned.Reset();
+        Trees.Reset();
+        Verified.store(false);
+        Frames = Composites = 0;
+        Started = LoggedJitter = false;
+        Failed.store(false);
+        UE_LOG(LogWLGForest, Display, TEXT("WLG_SESSION_END"));
+    }
+
+    void Shutdown()
+    {
+        Target.store(nullptr);''')
+    text = edit(text, '        FCoreDelegates::OnBeginFrame.AddRaw(',
+                '''        FWorldDelegates::OnWorldCleanup.AddRaw(Extension.Get(), &FWLGForestView::CleanupWorld);
+        FCoreDelegates::OnBeginFrame.AddRaw(''')
+    return edit(text, '            FCoreDelegates::OnBeginFrame.RemoveAll(Extension.Get());',
+                '''            FWorldDelegates::OnWorldCleanup.RemoveAll(Extension.Get());
+            FCoreDelegates::OnBeginFrame.RemoveAll(Extension.Get());''')
+
+
+def _normals(text):
+    # The sample perturbs even a static surface using hashed hit positions
+    # and pc.timeMs. For a stable TSR input retain the source mesh normal.
+    start = '  // Coarse plant LODs get the normal-distribution correction below.'
+    end = '  meshState.N     = f16vec3(hit.nrm);'
+    if text.count(start) != 1:
+        raise ValueError("Unexpected coarse foliage shader")
+    a = text.index(start)
+    b = text.index(end, a)
+    if 'if(isCoarseFoliage)' not in text[a:b] or 'mod(pc.timeMs' not in text[a:b]:
+        raise ValueError("Unexpected time-dependent normal correction")
+    return text[:a] + '  // WLG TSR: retain the hit normal at every LOD.\n' + text[b:]
+
+
+def apply(plugin, vendor):
+    plugin, vendor = Path(plugin).resolve(strict=True), Path(vendor).resolve(strict=True)
+    if plugin.parents[1] != vendor.parents[1] or plugin.parents[1].name != "TemporalForest":
+        raise ValueError("Only a staged TemporalForest may receive this patch")
+    ue = plugin / "Source/WLGNativeForest/Private"
+    nv = vendor / "src"
+    files = {}
+
+    def read(base, name):
+        path = base / name
+        if path.resolve(strict=True) != path:
+            raise ValueError(f"Unexpected linked input {path}")
+        return path.read_text(encoding="utf-8")
+
+    original = read(ue, "WLGForestABI.h")
+    if original != read(nv, "WLGForestABI.h"):
+        raise ValueError("UE and NVIDIA have different ABIs")
+    abi = edit(original, '#include <stdint.h>', '#include <stdint.h>\n#include "WLGTemporalLens.h"')
+    abi = edit(abi, 'WLG_ABI = 1,', 'WLG_ABI = 2,')
+    abi = edit(abi, '    uint32_t width, height;', '    uint32_t width, height;\n    WLGTemporalLens lens;')
+    abi = edit(abi, 'sizeof(WLGFrame)==48', 'sizeof(WLGFrame)==64')
+    for base in (ue, nv):
+        files[base / "WLGForestABI.h"] = abi
+        files[base / LENS.name] = LENS.read_text(encoding="utf-8")
+    cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
+    if cpp.count("bool LoggedJitter = false;") != 1:
+        raise ValueError("Missing temporal frame guard")
+    files[ue / "WLGNativeForest.cpp"] = cpp
+    shader = "Shaders/WLGResolve.usf"
+    body = edit(read(plugin, shader), 'float WLGExposure;', 'float2 WLGShift;\nfloat WLGExposure;')
+    # Pixel lookup is integer and unshifted. Only the ray direction changes.
+    files[plugin / shader] = edit(body, 'pixel * WLGRect.zw * 2.0 - 1.0)',
+                                 'pixel * WLGRect.zw * 2.0 - 1.0 + WLGShift)')
+    paths = read(nv, 'WLGHostPaths.hpp')
+    files[nv / 'WLGHostPaths.hpp'] = edit(paths, 'namespace wlg_host {',
+        '#include "WLGTemporalLens.h"\nnamespace wlg_host {\ninline thread_local WLGTemporalLens lens{};')
+    files[nv / 'WLGRenderer.cpp'] = edit(read(nv, 'WLGRenderer.cpp'),
+        '    if(view.width != width || view.height != height)', '''    require(WLGTemporal::Valid(view.lens, view.width, view.height), "Invalid TSR projection");
+    wlg_host::lens = view.lens;
+    if(view.width != width || view.height != height)''')
+    # Only the ray generator's inverse projection gets jitter. Previous and
+    # current camera matrices for culling/history stay unjittered.
+    renderer = 'renderer/renderer.cpp'
+    files[nv / renderer] = edit(read(nv, renderer), '  m_finfo.projInv   = glm::inverse(proj);',
+        '''  const auto rayLens = wlg_host::lens;
+  const auto rayProjection = rayLens.scaleX > 0.f ? WLGTemporal::RayProjection(proj, rayLens) : proj;
+  m_finfo.projInv = glm::inverse(rayProjection);''')
+    raygen = read(vendor, 'shaders/renderer/raytrace_beauty_gi.rgen.hlsl')
+    if raygen.count('const vec2 jitteredPixel = pixelCenter;') != 1:
+        raise ValueError("NVIDIA sample offsets must be off when UE drives temporal jitter")
+    normal = 'shaders/forest/raytrace_forest_utils.h'
+    files[vendor / normal] = _normals(read(vendor, normal))
+    for path in files:
+        if path.resolve() != path or (path.name == LENS.name and path.exists()):
+            raise ValueError(f"Unexpected existing or redirected file {path}")
+    for path, body in files.items():
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            staged = Path(out.name)
+            out.write(body.encode("utf-8"))
+        try:
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)

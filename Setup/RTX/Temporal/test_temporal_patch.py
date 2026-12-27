@@ -1,0 +1,95 @@
+"""Offline checks with WLG_NVIDIA_SOURCE, WLG_GLM and optional WLG_UE_SOURCE/WLG_UE_SYNTAX_RSP."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "Integrated")]
+import native
+import temporal_build
+import temporal_patch
+
+
+class LensTest(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("WLG_GLM") and shutil.which("clang++"), "requires GLM and clang++")
+    def test_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "lens"
+            subprocess.run(["clang++", "-std=c++20", "-I", os.environ["WLG_GLM"],
+                            HERE / "temporal_lens_test.cpp", "-o", binary], check=True)
+            subprocess.run([binary], check=True)
+
+
+@unittest.skipUnless(os.environ.get("WLG_NVIDIA_SOURCE"), "requires the pinned NVIDIA sources")
+class TemporalPatchTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.project = Path(tmp.name).resolve() / "TemporalForest"
+        cls.vendor = cls.project / temporal_build.VENDOR
+        cls.plugin = cls.project / temporal_build.PLUGIN
+        cls.ue = cls.plugin / "Source/WLGNativeForest/Private"
+        cls.nv = cls.vendor / "src"
+        source = Path(os.environ["WLG_NVIDIA_SOURCE"]).resolve(strict=True)
+        origin = native.HERE / "Plugin"
+        originals = [source / name for name in native.scene_patch.PATCHES]
+        originals += [source / "src/renderer/renderer.cpp", source / "shaders/forest/raytrace_forest_utils.h"]
+        originals += [path for path in origin.rglob("*") if path.is_file()]
+        cls.before = {path: native.sha(path) for path in originals}
+        shutil.copytree(origin, cls.plugin)
+        native.stage_sample(source, cls.vendor)
+        temporal_patch.apply(cls.plugin, cls.vendor)
+
+    def test_projection_and_shared_abi(self):
+        for name in ("WLGForestABI.h", "WLGTemporalLens.h"):
+            self.assertEqual((self.ue / name).read_bytes(), (self.nv / name).read_bytes())
+        abi = (self.ue / "WLGForestABI.h").read_text()
+        self.assertIn("WLG_ABI = 2", abi)
+        self.assertIn("sizeof(WLGFrame)==64", abi)
+        plugin = (self.ue / "WLGNativeForest.cpp").read_text()
+        self.assertIn("GetTemporalAAJitter()", plugin)
+        self.assertIn("WLG_TEMPORAL abi=2 TSR=1", plugin)
+        self.assertIn("UWorld::RemovePIEPrefix(Name) == Map", plugin)
+        self.assertNotIn("World->GetPackage()->GetName() != Map", plugin)
+        self.assertIn("FWorldDelegates::OnWorldCleanup.AddRaw", plugin)
+        self.assertIn("FWorldDelegates::OnWorldCleanup.RemoveAll", plugin)
+        self.assertIn("Started = LoggedJitter = false;", plugin)
+        self.assertIn("Verified.store(false);", plugin)
+        self.assertIn("Args->WLGShift", plugin)
+        shader = (self.plugin / "Shaders/WLGResolve.usf").read_text()
+        self.assertIn("1.0 + WLGShift)", shader)
+        self.assertIn("WLGHits.Load(int3(int2(pixel), 0))", shader)
+        renderer = (self.nv / "renderer/renderer.cpp").read_text()
+        self.assertIn("WLGTemporal::RayProjection(proj, rayLens)", renderer)
+        self.assertIn("glm::inverse(rayProjection)", renderer)
+        self.assertIn("wlg_host::lens = view.lens", (self.nv / "WLGRenderer.cpp").read_text())
+        raygen = (self.vendor / "shaders/renderer/raytrace_beauty_gi.rgen.hlsl").read_text()
+        self.assertEqual(raygen.count("const vec2 jitteredPixel = pixelCenter;"), 1)
+        normals = (self.vendor / "shaders/forest/raytrace_forest_utils.h").read_text()
+        self.assertIn("retain the hit normal at every LOD", normals)
+        self.assertNotIn("if(isCoarseFoliage)", normals)
+
+    def test_isolation_and_reapplication(self):
+        snapshot = temporal_build._patched(native, self.project)
+        with self.assertRaises(ValueError):
+            temporal_patch.apply(self.plugin, self.vendor)
+        with self.assertRaises(ValueError):
+            temporal_patch.apply(native.HERE / "Plugin", self.vendor)
+        self.assertEqual(snapshot, temporal_build._patched(native, self.project))
+        self.assertEqual(self.before, {path: native.sha(path) for path in self.before})
+
+    @unittest.skipUnless(os.environ.get("WLG_UE_SOURCE") and os.environ.get("WLG_UE_SYNTAX_RSP")
+                         and shutil.which("clang++"), "requires UE headers and a local syntax response file")
+    def test_ue_plugin_syntax(self):
+        rsp = Path(os.environ["WLG_UE_SYNTAX_RSP"]).resolve(strict=True)
+        subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), self.ue / "WLGNativeForest.cpp"],
+                       check=True, cwd=os.environ["WLG_UE_SOURCE"])
+
+
+if __name__ == "__main__":
+    unittest.main()

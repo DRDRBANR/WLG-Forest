@@ -1,5 +1,7 @@
 # WLG · Зимний лес 0.4.3
 
+Для работы с картой в полноценном редакторе Win64 запустите [Open-WLG-Editor.cmd](Open-WLG-Editor.cmd). [Инструкция для редактора и Play In Editor](Setup/RTX/Temporal/README_RU.md) описывает подготовку отдельного проекта, проверку NVIDIA + TSR и сохранение правок.
+
 [Встроенный рендерер леса с PTLAS и OMM](Setup/RTX/Integrated/README_RU.md) запускается через **Play-Native.cmd** после сборки отдельного редактора Win64. Статус экспериментальный.
 
 [Начало работы и синхронизация](README.md) · [Маршрут](Route.svg) · [Прогулка](Setup/Playtest/README.md)

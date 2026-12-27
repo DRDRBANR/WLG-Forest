@@ -1,0 +1,263 @@
+"""Build the experimental TSR bridge beside a verified Native installation."""
+import argparse
+import configparser
+import datetime
+import json
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "Display"), str(HERE.parent / "Integrated")]
+import display
+
+PLUGIN = Path("Plugins/WLGNativeForest")
+VENDOR = Path("External/NVIDIA")
+DESCRIPTOR = Path("WLGForest.uproject")
+STAGED = ".wlg-temporal-inputs.json"
+STAMP = ".wlg-temporal-build.json"
+FORMAT = "WLG-TemporalForest-1"
+AUTHORING = ("Config", "Content", "Source")
+
+
+def _file(n, base, rel):
+    rel = Path(rel)
+    n.require(rel.parts and not rel.anchor and ".." not in rel.parts, "Invalid project path.")
+    return n.preview.local_file(n.preview.checked(base), rel)
+
+
+def _tree(n, root):
+    n.require(n.preview.checked(root).is_dir(), "Missing directory: " + str(root))
+    for path in sorted(root.iterdir()):
+        n.preview.checked(path)
+        if path.is_dir():
+            yield from _tree(n, path)
+        elif path.is_file() and path.name not in (".DS_Store", ".gitkeep"):
+            yield path
+
+
+def _hashes(n, base, relatives):
+    files = {}
+    for rel in relatives:
+        path = _file(n, base, rel)
+        for item in _tree(n, path) if path.is_dir() else (path,):
+            files[item.relative_to(base).as_posix()] = n.sha(item)
+    return files
+
+
+def _inputs(n, exe, level, scene):
+    # display.check_build has validated the scene's file list and its digests.
+    rel = scene.relative_to(n.PROJECT)
+    meta = _file(n, n.PROJECT, rel.with_name("WLG-Bridge.json"))
+    names = n.preview.read_json(meta)["digests"]
+    files = _hashes(n, n.PROJECT, [DESCRIPTOR, "Config", "Source", "Content", rel.with_name(meta.name)])
+    for name, digest in names.items():
+        local = _file(n, scene.parent, name)
+        files[local.relative_to(n.PROJECT).as_posix()] = digest
+    return {"format": FORMAT, "native": n.sha(_file(n, n.PROJECT, n.STAMP)),
+            "patch": _hashes(n, HERE, ["temporal_patch.py", "WLGTemporalLens.h"]),
+            "builder": n.sha(Path(__file__)),
+            "editor": str(exe), "level": level, "scene": rel.as_posix(), "files": files}
+
+
+def _patched(n, project):
+    return _hashes(n, project, [PLUGIN / "WLGNativeForest.uplugin", PLUGIN / "Shaders",
+                                PLUGIN / "Source", VENDOR / "CMakeLists.txt",
+                                VENDOR / "src", VENDOR / "shaders", VENDOR / "libs/ommlod/shaders"])
+
+
+def _binaries(n, project):
+    files = [VENDOR / n.BIN / filename for filename in n.RUNTIME]
+    for folder, name in ((Path(), "WLGForest"), (PLUGIN, "WLGNativeForest")):
+        win = folder / "Binaries/Win64"
+        files += [win / f"UnrealEditor-{name}.dll", win / "UnrealEditor.modules"]
+    return _hashes(n, project, files)
+
+
+def _save(n, path, data):
+    n.engine_patch.write(n.preview.checked(path), json.dumps(data, indent=2, sort_keys=True).encode())
+
+
+def _editable(name):
+    return name == DESCRIPTOR.name or Path(name).parts[0] in AUTHORING
+
+
+def _check_stage(n, project, inputs, *, initial=False):
+    staged = n.preview.read_json(_file(n, project, STAGED))
+    n.require(staged["inputs"] == inputs, "Temporal inputs changed. Run Build-Temporal.cmd.")
+    # Byte-verify the initial clone. After that, maps, Blueprints and project
+    # settings belong to the editor. A Save All must survive the next launch.
+    fixed = {path: h for path, h in inputs["files"].items() if initial or not _editable(path)}
+    n.require(_hashes(n, project, fixed) == fixed and
+              _patched(n, project) == staged["patched"], "Temporal project changed. No files replaced.")
+    n.require(_file(n, project, DESCRIPTOR).is_file() and _file(n, project, "Content").is_dir(),
+              "Temporal project or Content is missing.")
+    scene = _file(n, project, inputs["scene"])
+    _file(n, scene.parent, "Cache")
+    return scene
+
+
+def _carry_edits(n, previous, staged, old, new):
+    # Refresh the bridge without silently abandoning saved assets. Never
+    # merge two different revisions of the same .umap or Blueprint.
+    current = _hashes(n, previous, [DESCRIPTOR, *AUTHORING])
+    original = {p: h for p, h in old["files"].items() if _editable(p)}
+    for name in sorted(set(current) | set(original)):
+        existing, base, incoming = current.get(name), original.get(name), new["files"].get(name)
+        if existing in (base, incoming):
+            continue
+        n.require(incoming == base, "Both projects changed " + name + ". Original left untouched.")
+        target = _file(n, staged, name)
+        if existing is None:
+            target.unlink()
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(_file(n, previous, name), target)
+            n.require(n.sha(target) == existing, "Failed to preserve " + name)
+    for rel in ("Plugins", "Build", "Shaders"):
+        folder = _file(n, previous, rel)
+        if folder.is_dir():
+            for item in _tree(n, folder):
+                name = item.relative_to(previous)
+                if name.is_relative_to(PLUGIN) or {"Binaries", "Intermediate"} & set(name.parts):
+                    continue
+                target = _file(n, staged, name)
+                n.require(not target.exists(), "Duplicate project file: " + str(name))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, target)
+                n.require(n.sha(item) == n.sha(target), "Failed to preserve " + str(name))
+
+
+def verify(n, exe, level, scene):
+    """Call after display.check_build(n) using its unchanged Native module."""
+    project = n.preview.checked(n.PROJECT.with_name("TemporalForest"))
+    stamp = _file(n, project, STAMP)
+    n.require(stamp.is_file(), "No completed Temporal build. Run Build-Temporal.cmd.")
+    manifest = n.preview.read_json(stamp)
+    n.require(manifest["inputs"] == n.sha(_file(n, project, STAGED)) and
+              manifest["binaries"] == _binaries(n, project), "Temporal manifest or binaries changed.")
+    selected = _check_stage(n, project, _inputs(n, exe, level, scene))
+    return project, selected
+
+
+def _prepare(n, project, inputs, git, env):
+    import temporal_patch
+    previous = None
+    if n.preview.checked(project).exists():
+        marker = _file(n, project, STAGED)
+        n.require(marker.is_file(), "Unrecognized directory, left untouched: " + str(project))
+        old = n.preview.read_json(marker)["inputs"]
+        n.require(old["format"] == FORMAT, "Unknown Temporal project. Move it aside first.")
+        if old == inputs:
+            _check_stage(n, project, inputs)
+            print("Reusing Temporal sources and build cache.")
+            return
+        _check_stage(n, project, old)
+        previous = project.with_name("TemporalForest-Previous-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        n.require(not previous.exists(), "Backup directory already exists.")
+    # Finish both patches before publishing any source files. Configure CMake
+    # only at the final path, so its absolute build paths survive a retry.
+    source = n.download_sample(git, env)
+    with tempfile.TemporaryDirectory(dir=project.parent, prefix="wlg-tsr-") as tmp:
+        staged = Path(tmp) / "TemporalForest"
+        for name in inputs["files"]:
+            src = _file(n, n.PROJECT, name)
+            dst = _file(n, staged, name)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        (staged / inputs["scene"]).parent.joinpath("Cache").mkdir()
+        plugin = staged / PLUGIN
+        origin = n.HERE / "Plugin"
+        for src in _tree(n, origin):
+            if src.suffix in (".cs", ".h", ".cpp", ".usf", ".uplugin"):
+                dst = plugin / src.relative_to(origin)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        n.stage_sample(source, staged / VENDOR)
+        temporal_patch.apply(plugin, staged / VENDOR)
+        _save(n, staged / STAGED, {"inputs": inputs, "patched": _patched(n, staged)})
+        _check_stage(n, staged, inputs, initial=True)
+        if previous:
+            _carry_edits(n, project, staged, old, inputs)
+            project.rename(previous)
+            print("Previous Temporal project retained:", previous)
+        try:
+            staged.rename(project)
+        except BaseException:
+            if previous and not project.exists():
+                previous.rename(project)
+            raise
+
+
+def _compile(n, engine, project, tools, env, compact, log):
+    _, cmake, generator, vs = tools
+    vendor = _file(n, project, VENDOR)
+    for directory in (VENDOR / "_build", VENDOR / "_build/_deps", VENDOR / n.BIN,
+                      "Intermediate", "Binaries/Win64", PLUGIN / "Intermediate", PLUGIN / "Binaries/Win64"):
+        _file(n, project, directory)
+    n.run([cmake, "-S", ".", "-B", "_build", "-G", generator, "-A", "x64", "-DCMAKE_GENERATOR_INSTANCE=" + vs,
+           "-DDXFOREST_ENABLE_AUDIO=OFF", "-DUSE_STREAMLINE_FG=OFF", "-DDXFOREST_BUILD_BACKEND_TEST=OFF",
+           "-DOMMLOD_BUILD_TESTS=OFF", "-DDXFOREST_VALIDATE_SHADERS=ON"], vendor, env, log=log)
+    n.require((vendor / "_build/NVIDIA.vcxproj").is_file(), "Missing NVIDIA target.")
+    n.run([cmake, "--build", "_build", "--config", "RelWithDebInfo", "--target", "NVIDIA",
+           "--parallel", "4"], vendor, env, log=log)
+    for name in n.RUNTIME:
+        n.require(_file(n, vendor, n.BIN / name).is_file(), "Missing Temporal runtime file: " + name)
+    dll = (vendor / n.BIN / n.RUNTIME[0]).read_bytes()
+    n.require(all(symbol in dll for symbol in (b"WLGStart\0", b"WLGRender\0", b"WLGStop\0")),
+              "Missing Temporal renderer exports.")
+    flags = ["-NoDebugInfo", "-NoLinkerDebugInfo"] if compact else []
+    # The new project needs its own .modules files. Build only its editor
+    # target and refuse to replace engine products, even on a flag mismatch.
+    n.run([engine / "Engine/Build/BatchFiles/Build.bat", "WLGForestEditor", "Win64", "Development",
+           "-Project=" + str(project / DESCRIPTOR), "-NoEngineChanges", *flags,
+           "-WaitMutex", "-NoHotReloadFromIDE"], engine, log=log)
+
+
+def build(n, compact=True):
+    display.ensure_idle()
+    exe, level, scene = display.check_build(n)
+    engine = exe.parents[3]
+    n.require(exe.with_name("ShaderCompileWorker.exe").is_file(), "Missing existing ShaderCompileWorker.exe.")
+    project = n.preview.checked(n.PROJECT.with_name("TemporalForest"))
+    inputs = _inputs(n, exe, level, scene)
+    print("Temporal project:", project, " | Free GiB:", shutil.disk_usage(project.parent).free // 2**30)
+    tools = n.nv.prerequisites(ue59=True)
+    env = n.build_env(*tools[:2])
+    env.pop("UE_ADDITIONAL_PLUGIN_PATHS", None)
+    _prepare(n, project, inputs, tools[0], env)
+    logs = _file(n, project, "Saved/Logs")
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / datetime.datetime.now().strftime("Build-Temporal-%Y%m%d-%H%M%S-%f.log")
+    print("Temporal build log:", path)
+    display.ensure_idle()
+    stamp = _file(n, project, STAMP)
+    stamp.unlink(missing_ok=True)
+    with path.open("x", encoding="utf-8") as log:
+        _compile(n, engine, project, tools, env, compact, log)
+    _check_stage(n, project, inputs)
+    _save(n, stamp, {"inputs": n.sha(project / STAGED), "binaries": _binaries(n, project), "compact": compact})
+    print("Temporal build complete. Launch WLG-Display.cmd --mode 9.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compact", action="store_true", help="No debug information (default)")
+    mode.add_argument("--no-compact", action="store_true", help="Match a Native engine built with debug info")
+    args = parser.parse_args()
+    if sys.platform != "win32" or sys.maxsize <= 2**32:
+        raise ValueError("Requires Windows x64.")
+    import native as n
+    n.require(n.ROOT == HERE.parents[2], "Incorrect WLG root.")
+    build(n, compact=not args.no_compact)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, ImportError, KeyError, TypeError, configparser.Error,
+            sp.SubprocessError, EOFError, KeyboardInterrupt) as exc:
+        sys.exit("WLG Temporal: " + str(exc))

@@ -189,6 +189,75 @@ class DisplayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "TSR"):
             display.command(*args, self.scene, self.logs / "Native.log", (2560, 1440), tsr=True)
 
+    def test_editor_launch_drives_tsr_without_game_overrides(self):
+        project = self.root.with_name("TemporalForest")
+        scene = project / "Scenes/WLG-Light-a125/WLG-Test-Dawn.nvforest"
+        args = (self.root / "UnrealEditor.exe", project, self.level, scene,
+                project / "Saved/Logs/Native-M9-a.log", (2560, 1440))
+        with self.assertRaises(ValueError):
+            display.command(*args, editor=True)
+        editor = display.command(*args, tsr=True, temporal=True, editor=True)
+        game = display.command(*args, tsr=True, temporal=True, render_height=900)
+        for cmd in (editor, game):
+            for flag in ("-WLGNativeForest", "-dx12", "r.AntiAliasingMethod=4",
+                         "r.Translucency.EarlyVelocityPass=0", "r.TSR.ThinGeometryDetection=-1",
+                         "Scene=Scenes/WLG-Light-a125/WLG-Test-Dawn.nvforest"):
+                self.assertIn(flag, cmd)
+        self.assertIn("-editor", editor)
+        for flag in ("-game", "DebugExecBindings", "-fullscreen", "r.ScreenPercentage=62.5000",
+                     "?game=", "-ExecCmds="):
+            self.assertNotIn(flag, editor)
+            self.assertIn(flag, game)
+
+    def test_require_jitter_marker_after_each_play_in_editor(self):
+        logs = self.root.with_name("TemporalForest") / "Saved/Logs"
+        logs.mkdir(parents=True)
+        log = logs / "Native-M9-test.log"
+        session = (f"WLG_MAP {self.level} trees=6032\n"
+                   "WLG_GPU PTLAS=1 OMM=1 CLAS=1 hitSamples=61 frame=8\n"
+                   "WLG_SWITCH native trees=6032\nWLG_RESOLVE passes=3 size=1280x720\n")
+        ok = session + "WLG_TEMPORAL abi=2 TSR=1 shiftNDC=0.0001,0.0002\n"
+        with redirect_stdout(io.StringIO()):
+            for text, state in ((session, "UNCONFIRMED"), (ok, "GPU_HITS_AND_RESOLVE"),
+                                (ok + "WLG_SESSION_END\n" + session, "UNCONFIRMED"),
+                                (ok + "WLG_SESSION_END\n" + ok, "GPU_HITS_AND_RESOLVE"),
+                                (ok + "WLG_FALLBACK", "FALLBACK_OR_ERROR")):
+                log.write_text(text)
+                self.assertEqual(display.last_state(n), state)
+
+    def test_editor_prepares_only_once_and_does_not_require_a_play_session(self):
+        project = self.root.with_name("TemporalForest")
+        model = project / "Scenes/WLG-Light-a125/WLG.nvforest"
+        model.parent.mkdir(parents=True)
+        model.write_bytes(self.scene.read_bytes())
+        stamp = project / ".wlg-temporal-build.json"
+        builder = Mock(STAMP=stamp.name)
+        builder.verify.return_value = (project, model)
+        builder.build.side_effect = lambda _: stamp.touch()
+        light = Mock()
+        light.cached.return_value = model
+
+        def editor(cmd, **kwargs):
+            self.assertIn("-editor", cmd)
+            self.assertNotIn("-game", cmd)
+            self.assertIn(str(project / "WLGForest.uproject"), cmd)
+            relative = cmd.split("[WLGNativeForest]:Scene=")[1].split(" ")[0]
+            config = json.loads((project / relative).read_text())
+            self.assertFalse(config["animation"]["animate"])
+            self.assertFalse(config["visibility"]["showTerrain"])
+            Path(cmd.split('-abslog="')[1].split('"')[0]).write_text("LogInit: Ready")
+            return Mock(**{"wait.return_value": 0})
+
+        with (patch.dict(sys.modules, temporal_build=builder, wlg_light=light),
+              patch.object(display, "ensure_idle"),
+              patch.object(display, "check_build", return_value=(self.root/"UE.exe", self.level, self.scene)),
+              patch.object(display.sp, "Popen", side_effect=editor), redirect_stdout(io.StringIO())):
+            for _ in range(2):
+                display.run(n, "9", (2560, 1440), editor=True)
+        builder.build.assert_called_once_with(n)
+        self.assertEqual(builder.verify.call_count, 2)
+        self.assertEqual(list(model.parent.iterdir()), [model])
+
     def test_raster_is_not_mistaken_for_a_native_success_or_a_fallback(self):
         log = self.logs / "Raster-M7-test.log"
         ready = "LogTemp: Display: WLG: walk ready at X=150 Y=32 Z=40\n"
