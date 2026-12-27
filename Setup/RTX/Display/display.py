@@ -21,11 +21,18 @@ MODES = {
     "2": "Прямой свет | без теневых лучей и отскоков NVIDIA",
     "3": "Контроль    | исходное освещение NVIDIA",
     "4": "Ветки       | эксперимент на трёх нижних ветвях, свет как в 1",
+    "5": "Быстрый RTX | прямой свет, один рельеф, адаптивная детализация, движение вблизи",
+    "6": "Штиль RTX   | как в 5, с остановленной анимацией леса для проверки ряби",
+    "7": "Nanite FXAA | та же карта и масштаб, деревья Unreal, без трассировки NVIDIA",
+    "8": "Nanite TSR  | как в 7, с временным сглаживанием тонких веток и хвои",
 }
+RASTER_MODES = ("7", "8")
 STATUS = {
     "GPU_HITS_AND_RESOLVE": "Подтверждено: NVIDIA рисовала деревья внутри UE.",
     "FALLBACK_OR_ERROR": "Был отказ или ошибка. Проверьте строки ниже.",
     "UNCONFIRMED": "Переход на NVIDIA пока не подтверждён.",
+    "UE_ONLY": "Карта запущена со штатными деревьями Unreal.",
+    "UE_UNCONFIRMED": "Запуск без рендерера NVIDIA не подтверждён. Проверьте журнал.",
 }
 
 
@@ -34,26 +41,40 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def last_state(native, log=None):
+def last_state(native, log=None, *, captures=None):
     if log is None:
-        files = (native.PROJECT / "Saved/Logs").glob("Native-*.log")
+        folder = native.PROJECT / "Saved/Logs"
+        files = (f for pattern in ("Native-*.log", "Raster-*.log") for f in folder.glob(pattern))
         log = max(files, key=lambda x: x.stat().st_mtime_ns, default=None)
     if log is None or not log.is_file():
         print("Журнал Native пока не найден.")
         return "UNCONFIRMED"
     markers = {}
     viewport = None
+    ready_at_start = False
+    ready_marker = "WLG: walk ready at" if log.name.startswith("Raster-") else "WLG_SWITCH"
     resize = re.compile(r"Scene viewport resized to (\d+x\d+), mode (WindowedFullscreen|Windowed|Fullscreen)\.")
     with log.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
+            if captures is not None and "LogCsvProfiler:" in line:
+                # The warm-up forest is rasterized. A later WLG_SWITCH alone
+                # cannot prove that the *recording* measured the native pass.
+                if "Capture Starting" in line:
+                    ready_at_start = ready_marker in markers
+                if "Capture Ended. Writing CSV to file" in line:
+                    name = re.split(r"[/\\]", line.strip())[-1]
+                    captures[name] = ready_at_start
+                    ready_at_start = False
             if "LogViewport:" in line and (event := resize.search(line)):
                 viewport = event.groups()
-            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START)\b|Fatal error:", line)
+            match = re.search(r"WLG_(?:MAP|GPU|SWITCH|RESOLVE|FALLBACK|REJECTED_FRAME|ENGINE_PREVIEW_MISSING|START)\b|WLG: walk ready at|Fatal error:", line)
             if match:
                 markers[match[0]] = line[match.start():].strip()[:280]
     result = native.result("\n".join(markers.values()))
     if "WLG_ENGINE_PREVIEW_MISSING" in markers:
         result = "FALLBACK_OR_ERROR"
+    if log.name.startswith("Raster-"):
+        result = "UE_ONLY" if set(markers) == {"WLG: walk ready at"} else "UE_UNCONFIRMED"
     print("\nПоследний журнал:", log.name)
     if viewport:
         print("Последнее изменение окна UE:", *viewport)
@@ -187,15 +208,27 @@ def tree_variant(n, scene, enabled):
 
 @contextlib.contextmanager
 def lighting(scene, mode):
-    if mode == "3":
+    if mode == "3" or mode in RASTER_MODES:
         yield scene
         return
-    check(mode in ("1", "2"), "Нет такого режима освещения.")
+    check(mode in ("1", "2", "5", "6"), "Нет такого режима освещения.")
     data = json.loads(scene.read_text(encoding="utf-8-sig"))
     render = data.setdefault("rendering", {})
     lights = data.setdefault("lights", {})
     render.update(maxDepth=1 if mode == "1" else 0, checkerboardEnvironmentSampling=False)
-    lights.update(primaryOnlyNoShadows=(mode == "2"), shadowRayBudget=1, giDistanceCutoff=20.0)
+    lights.update(primaryOnlyNoShadows=(mode != "1"), shadowRayBudget=1, giDistanceCutoff=20.0)
+    if mode in ("5", "6"):
+        # WLG primary rays see only trees (0x40). With neither secondary nor
+        # shadow rays the extra DXR terrain can skip its per-frame CLAS build.
+        data.setdefault("visibility", {}).update(showTerrain=False, scatteredObjectsEnabled=False)
+        # Use the existing baked levels, preserving LOD 0 and the instance budget.
+        data.setdefault("lodControl", {})["lodSwitchDistanceFactor"] = 0.8
+        animation = data.setdefault("animation", {})
+        animation.update(animationStopDistance=18.0, animate=(mode == "5"))
+        if mode == "6":
+            # Freezes the shader clock used for coarse foliage normals as well.
+            animation["windStrength"] = 0.0
+            animation.setdefault("playerWake", {})["enabled"] = False
     # Keep all map, cache and biome paths relative to their original directory.
     tmp = tempfile.NamedTemporaryFile(mode="w", prefix="WLG-Test-", suffix=".nvforest",
                                       dir=scene.parent, encoding="utf-8", delete=False)
@@ -233,60 +266,95 @@ def display_keys(initial_scale):
     # These are process-local input overrides. Never issue SETRES when changing
     # the density of the traced image or save anything in the player's keymap.
     scales = (("F6", 50), ("F7", 75), ("F8", 100), ("F10", initial_scale))
-    return "".join(' -ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings='
-                   f'(Key={key},Command="r.ScreenPercentage {scale:.4f}")'
-                   for key, scale in scales)
+    binding = ' -ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings='
+    resize = "".join(binding + f'(Key={key},Command="r.ScreenPercentage {scale:.4f}")'
+                     for key, scale in scales)
+    return resize + binding + '(Key=B,Command="CsvProfile FRAMES=180",bIgnoreCtrl=True,bIgnoreAlt=True)'
 
 
-def command(exe, project, level, scene, log, size, window=None, render_height=720):
+def command(exe, project, level, scene, log, size, window=None, render_height=720, *,
+            low_latency=False, tsr=False):
     w, h = window or size
     scale = scale_for(w, h, render_height)
-    rel = scene.relative_to(project).as_posix()
-    check(re.fullmatch(r"Scenes/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.nvforest", rel),
-          "Недопустимое имя временной сцены.")
+    native_args = []
+    if scene is not None:
+        check(not tsr, "TSR несовместим с текущей проекцией NVIDIA.")
+        rel = scene.relative_to(project).as_posix()
+        check(re.fullmatch(r"Scenes/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.nvforest", rel),
+              "Недопустимое имя временной сцены.")
+        native_args = ["-WLGNativeForest", "-ini:Game:[WLGNativeForest]:Scene=" + rel]
     settings = ["r.FullScreenMode=1", f"r.ScreenPercentage={scale:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
                 "r.FXAA.Quality=5", "r.DynamicRes.OperationMode=0"]
+    if tsr:
+        # The UE raster path supplies its own motion vectors and jitter. Keep
+        # history at display resolution to limit the cost on an 8 GiB laptop.
+        settings.extend(["r.AntiAliasingMethod=4", "r.TemporalAA.Upsampling=1",
+                         "r.TSR.History.ScreenPercentage=100", "r.TSR.ShadingRejection.Flickering=1",
+                         "r.TSR.ThinGeometryDetection=1"])
+    if low_latency:
+        # Limit the game thread to one RHI frame ahead, without a full CPU flush.
+        settings.extend(["r.GTSyncType=1", "r.OneFrameThreadLag=1", "r.VSync=0"])
     # UE 5.9 re-parses -Res=...wf during Alt+Enter and F11, overriding the
     # requested mode. Keep the start mode separate from the numeric size.
     args = [str(exe), str(project / "WLGForest.uproject"), level + "?game=/Script/WLGForest.WLGWalkMode",
-            "-game", "-dx12", "-WLGNativeForest", "-windowed" if window else "-fullscreen",
+            "-game", "-dx12", *native_args, "-windowed" if window else "-fullscreen",
             f"-ResX={w}", f"-ResY={h}", "-NoSplash", "-log",
             "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in settings)
-            + ",[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True",
-            "-ini:Game:[WLGNativeForest]:Scene=" + rel]
+            + ",[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True"]
+    if low_latency:
+        args.append("-ini:Input:[/Script/Engine.InputSettings]:bEnableMouseSmoothing=False")
     # UE parses a quoted value after '='. Do not send the command through cmd.exe.
     return (sp.list2cmdline(args) + display_keys(scale)
             + ' -abslog="' + str(log) + '" -LogCmds="LogViewport Verbose"'
-            ' -ExecCmds="r.SetRes,r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,stat unit,stat fps"')
+            ' -ExecCmds="r.SetRes,r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,'
+            'r.VSync,r.GTSyncType,r.OneFrameThreadLag,stat unit,stat fps"')
 
 
-def run(n, mode, size, window=None, render_height=720):
+def run(n, mode, size, window=None, render_height=720, *, low_latency=False):
+    # -I omits the launcher directory from the module search path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import wlg_capture
+    finally:
+        sys.path.pop(0)
     w, h = window or size
     scale = scale_for(w, h, render_height)
     print(f"Вывод {w}x{h}  |  Рендер ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%)")
     ensure_idle()
     print("Проверяю сборку, видеокарту и данные последнего запуска Play-Native...")
     exe, level, scene = check_build(n)
-    log = n.PROJECT / "Saved/Logs" / datetime.datetime.now().strftime("Native-%Y%m%d-%H%M%S-%f.log")
+    raster = mode in RASTER_MODES
+    prefix = "Raster" if raster else "Native"
+    log = n.PROJECT / "Saved/Logs" / datetime.datetime.now().strftime(f"{prefix}-M{mode}-%Y%m%d-%H%M%S-%f.log")
     n.preview.local_file(n.PROJECT, Path("Saved/Logs")).mkdir(exist_ok=True, parents=True)
     env = os.environ.copy()
     env.pop("UE_ADDITIONAL_PLUGIN_PATHS", None)
     with tree_variant(n, scene, mode == "4") as model, lighting(model, "1" if mode == "4" else mode) as selected:
-        cmd = command(exe, n.PROJECT, level, selected, log, size, window, render_height)
+        cmd = command(exe, n.PROJECT, level, None if raster else selected, log, size, window,
+                      render_height, low_latency=low_latency, tsr=(mode == "8"))
         print(MODES[mode], "\nЖурнал:", log)
+        if low_latency:
+            print("Тест отклика включён. VSync и сглаживание мыши отключены, возможны разрывы кадра.")
         print(f"Рендер  F6 — 50%   F7 — 75%   F8 — 100%   F10 — исходные {scale:g}%")
         print("Смотрите RenderRes в stat unit. Alt+Enter меняет режим окна.")
-        print("Дождитесь загрузки NVIDIA. Выход из игры — Esc.")
+        if not raster:
+            print("Дождитесь переключения на NVIDIA (WLG_SWITCH).")
+        print("R — к крыльцу. B — замер 180 кадров. Дождитесь записи CSV перед выходом через Esc.")
         if mode == "4":
             ensure_idle()  # The tree export can take a while.
+        before = wlg_capture.snapshot(n.PROJECT)
         proc = sp.Popen(cmd, executable=str(exe), cwd=exe.parent, env=env, shell=False)
         try:
             rc = proc.wait()
         except KeyboardInterrupt:
             print("Закройте окно игры через Esc. Ожидаю завершения UE.")
             rc = proc.wait()
-    status = last_state(n, log)
-    check(rc == 0 and status == "GPU_HITS_AND_RESOLVE", f"Проверьте журнал Native. Код выхода UE: {rc}")
+    captures = {}
+    status = last_state(n, log, captures=captures)
+    expected = "UE_ONLY" if raster else "GPU_HITS_AND_RESOLVE"
+    check(rc == 0 and status == expected, f"Проверьте журнал игры. Код выхода UE: {rc}")
+    print(f"Режим {mode} | --low-latency {'ON' if low_latency else 'OFF'} | сверяйте RenderRes во время замера")
+    wlg_capture.report(n.PROJECT, before, captures)
 
 
 def main():
@@ -299,6 +367,8 @@ def main():
                         help="Start in a window, e.g. --window 1280x720. Default: borderless.")
     parser.add_argument("--render-height", type=int, default=720, metavar="PIXELS",
                         help="Initial height of the rendered frame (default 720, limited to 25-100%% of output).")
+    parser.add_argument("--low-latency", action="store_true",
+                        help="Test one-frame RHI sync without VSync or mouse smoothing.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     check(sys.platform == "win32" and sys.maxsize > 2**32, "Требуется Windows x64.")
@@ -316,13 +386,13 @@ def main():
     desktop = display_size()
     window = args.window
     if args.mode:
-        run(n, args.mode, desktop, window, args.render_height)
+        run(n, args.mode, desktop, window, args.render_height, low_latency=args.low_latency)
         return
     while True:
         w, h = window or desktop
         scale = scale_for(w, h, args.render_height)
         label = "Окно" if window else "Без рамки"
-        print(f"WLG Native  |  DX12  |  {label} {w}x{h}  |  FXAA  |  DLSS выключен")
+        print(f"WLG Native  |  DX12  |  {label} {w}x{h}  |  FXAA (в 8 — TSR)  |  DLSS выключен")
         print(f"Цель рендера ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%).")
         last_state(n)
         print("\nСначала закройте игру, если собираетесь запустить другой режим.")
@@ -337,7 +407,7 @@ def main():
             window = None if window else args.window or small_window(desktop)
             continue
         if choice in MODES:
-            run(n, choice, desktop, window, args.render_height)
+            run(n, choice, desktop, window, args.render_height, low_latency=args.low_latency)
             return
 
 

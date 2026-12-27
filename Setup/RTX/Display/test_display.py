@@ -7,7 +7,7 @@ from pathlib import Path, PureWindowsPath
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Integrated")]
@@ -63,7 +63,8 @@ class DisplayTest(unittest.TestCase):
                 self.assertIn(flag, cmd)
             self.assertNotIn("-windowed", cmd)
             self.assertNotIn("-Res=", cmd)
-            self.assertEqual(cmd.count("-ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings="), 4)
+            self.assertEqual(cmd.count("-ini:Input:[/Script/Engine.PlayerInput]:+DebugExecBindings="), 5)
+            self.assertIn('(Key=B,Command="CsvProfile FRAMES=180"', cmd)
             for key, value in (("F6", 50), ("F7", 75), ("F8", 100), ("F10", percent)):
                 self.assertIn(f'(Key={key},Command="r.ScreenPercentage {value:.4f}")', cmd)
             self.assertNotIn("EnablePlugins", cmd)
@@ -131,6 +132,100 @@ class DisplayTest(unittest.TestCase):
                 display.run(n, "1", (1920, 1080))
         self.assertEqual(list(self.scene.parent.iterdir()), [self.scene])
         self.assertEqual(self.scene.read_bytes(), original)
+
+    def test_fast_profiles_do_not_change_bake_or_other_modes(self):
+        self.data.update(visibility={"showTerrain": True, "showVegetation": True},
+                         animation={"windStrength": 2, "playerWake": {"enabled": True, "radius": 1.35}},
+                         lodControl={"adaptiveBudget": {"enabled": True}},
+                         forestPtlasMaxInstanceCountPercentage=35)
+        original = json.dumps(self.data)
+        self.scene.write_text(original)
+        for mode in ("1", "2", "3", "5", "6", "7", "8"):
+            with self.subTest(mode=mode), display.lighting(self.scene, mode) as selected:
+                data = json.loads(selected.read_text())
+                for key in ("camera", "biome", "cachePath", "forestPtlasMaxInstanceCountPercentage"):
+                    self.assertEqual(self.data[key], data[key])
+                if mode not in ("5", "6"):
+                    for key in ("lodControl", "visibility", "animation"):
+                        self.assertEqual(self.data[key], data[key])
+                    continue
+                self.assertEqual(data["rendering"]["maxDepth"], 0)
+                self.assertTrue(data["lights"]["primaryOnlyNoShadows"])
+                self.assertEqual(data["visibility"], dict(showTerrain=False, showVegetation=True,
+                                                          scatteredObjectsEnabled=False))
+                self.assertEqual(data["lodControl"], dict(adaptiveBudget={"enabled": True},
+                                                          lodSwitchDistanceFactor=0.8))
+                anim = data["animation"]
+                self.assertEqual(anim["animationStopDistance"], 18.0)
+                self.assertEqual(anim["animate"], mode == "5")
+                self.assertEqual(anim["windStrength"], 2 if mode == "5" else 0)
+                self.assertEqual(anim["playerWake"], dict(enabled=mode == "5", radius=1.35))
+        self.assertEqual(self.scene.read_text(), original)
+        self.assertEqual(list(self.scene.parent.iterdir()), [self.scene])
+
+    def test_optional_latency_controls_and_same_view_raster_comparison(self):
+        args = (self.root / "UE.exe", self.root, self.level)
+        flags = ("r.GTSyncType=1", "r.OneFrameThreadLag=1", "r.VSync=0", "bEnableMouseSmoothing=False")
+        for scene in (self.scene, None):
+            for enabled in (True, False):
+                cmd = display.command(*args, scene, self.logs / "Test.log", (2560, 1440),
+                                      render_height=900, low_latency=enabled)
+                self.assertEqual("-WLGNativeForest" in cmd, scene is not None)
+                self.assertEqual("Scene=" in cmd, scene is not None)
+                self.assertIn(self.level + "?game=/Script/WLGForest.WLGWalkMode", cmd)
+                self.assertIn("r.ScreenPercentage=62.5000", cmd)
+                self.assertIn("-fullscreen -ResX=2560 -ResY=1440", cmd)
+                self.assertNotIn("r.TSR.", cmd)
+                for flag in flags:
+                    self.assertEqual(flag in cmd, enabled)
+
+    def test_temporal_aa_is_only_allowed_with_unreal_trees(self):
+        args = (self.root / "UE.exe", self.root, self.level)
+        cmd = display.command(*args, None, self.logs / "Raster.log", (2560, 1440), tsr=True)
+        self.assertNotIn("-WLGNativeForest", cmd)
+        for flag in ("r.AntiAliasingMethod=4", "r.TSR.History.ScreenPercentage=100",
+                     "r.TSR.ShadingRejection.Flickering=1", "r.TSR.ThinGeometryDetection=1"):
+            self.assertIn("[SystemSettings]:" + flag, cmd)
+        with self.assertRaisesRegex(ValueError, "TSR"):
+            display.command(*args, self.scene, self.logs / "Native.log", (2560, 1440), tsr=True)
+
+    def test_raster_is_not_mistaken_for_a_native_success_or_a_fallback(self):
+        log = self.logs / "Raster-M7-test.log"
+        ready = "LogTemp: Display: WLG: walk ready at X=150 Y=32 Z=40\n"
+        with redirect_stdout(io.StringIO()):
+            log.write_text(ready)
+            self.assertEqual(display.last_state(n), "UE_ONLY")
+            for unexpected in ("WLG_START", "Fatal error:", "WLG_FALLBACK", "WLG_GPU"):
+                log.write_text(ready + unexpected)
+                self.assertEqual(display.last_state(n), "UE_UNCONFIRMED")
+            log.write_text("")
+            self.assertEqual(display.last_state(n), "UE_UNCONFIRMED")
+
+    def test_only_captures_after_switch_are_reported(self):
+        def fake_game(cmd, **kwargs):
+            folder = self.root / "Saved/Profiling/CSV"
+            folder.mkdir(parents=True)
+            for name in ("early", "valid", "other"):
+                (folder / (name + ".csv")).write_text("EVENTS,FrameTime,RenderThreadTime\n" + ",50,20\n" * 180)
+            log_path = Path(cmd.split('-abslog="')[1].split('"')[0])
+            self.assertEqual(self.logs, log_path.parent)
+            log_path.write_text("WLG_MAP BlueHour trees=6032\nWLG_START\nLogCsvProfiler: Display: Capture Starting\n"
+                                "WLG_GPU PTLAS=1 OMM=1 CLAS=1 hitSamples=61 frame=8\n"
+                                "WLG_SWITCH native trees=6032\nWLG_RESOLVE passes=3 size=1280x720\n"
+                                "LogCsvProfiler: Display: Capture Ended. Writing CSV to file : path/early.csv\n"
+                                "LogCsvProfiler: Display: Capture Starting\n"
+                                "LogCsvProfiler: Display: Capture Ended. Writing CSV to file : path\\valid.csv\n")
+            return Mock(**{"wait.return_value": 0})
+        out = io.StringIO()
+        with (patch.object(display, "ensure_idle"),
+              patch.object(display, "check_build", return_value=(self.root/"UE.exe", self.level, self.scene)),
+              patch.object(display.sp, "Popen", side_effect=fake_game), redirect_stdout(out)):
+            display.run(n, "5", (2560, 1440), low_latency=True)
+        self.assertIn("early.csv — замер пропущен", out.getvalue())
+        self.assertIn("valid.csv — 180 кадров", out.getvalue())
+        self.assertIn("20.0 FPS", out.getvalue())
+        self.assertIn("RenderThreadTime (медиана) 20.00", out.getvalue())
+        self.assertNotIn("other.csv", out.getvalue())
 
     def test_manifest_retry_does_not_skip_validation(self):
         expected = {"project": "test", "engine": str(self.root), "revision": n.UE_REV, "binaries": {}}
