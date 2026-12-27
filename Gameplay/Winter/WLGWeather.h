@@ -163,6 +163,12 @@ class FWLGWeather
         Batch->SetHiddenInSceneCapture(true);
         Cloud = Batch;
         FRandomStream Random(20261228);
+        // FRandRange returns FVector::FReal (double in UE5). Keep the flake
+        // parameters in float and make the conversion explicit before list initialization.
+        const auto Sample = [&Random](float Min, float Max)
+        {
+            return static_cast<float>(Random.FRandRange(Min, Max));
+        };
         Grains.Reset(Capacity);
         Transforms.SetNum(Capacity);
         LastEye = Eye;
@@ -170,13 +176,13 @@ class FWLGWeather
         {
             const bool Close = I >= FarCount + MidCount;
             const float R = I < FarCount ? 1350.f : (Close ? 112.f : 440.f);
-            const float X = Random.FRandRange(-R, R);
-            const float Y = Random.FRandRange(-R, R);
-            const float Z = Random.FRandRange(-R, R);
+            const float X = Sample(-R, R);
+            const float Y = Sample(-R, R);
+            const float Z = Sample(-R, R);
             const float Size = I < FarCount ? 1.65f : (Close ? .24f : .76f);
-            Grains.Add(FGrain{FVector(X, Y, Z), R, Size * Random.FRandRange(.65f, 1.42f),
-                Random.FRandRange(.67f, 1.25f), Random.FRandRange(38.f, 105.f),
-                Random.FRandRange(0.f, 2.f * UE_PI), Random.FRandRange(0.f, .9f)});
+            Grains.Add(FGrain{FVector(X, Y, Z), R, Size * Sample(.65f, 1.42f),
+                Sample(.67f, 1.25f), Sample(38.f, 105.f),
+                Sample(0.f, 2.f * UE_PI), Sample(0.f, .9f)});
         }
         UE_LOG(LogTemp, Display, TEXT("WLG_WEATHER pool=%d peakVisibilityCm=99"), Capacity);
         return Batch;

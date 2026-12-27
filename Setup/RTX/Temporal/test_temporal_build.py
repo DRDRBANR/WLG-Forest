@@ -205,6 +205,32 @@ class TemporalTest(unittest.TestCase):
         self.assertEqual(self.download.call_count, 1)
         builder.verify(n, *self.base)
 
+    def test_failed_build_with_updated_patch_reuses_cache_and_reports_first_error(self):
+        error = "WLGWeather.h(177,57): error C2397: ????? double -> float"
+
+        def fail(*args):
+            log = args[-1]
+            log.write("warning C4244: previous warning\n" + error + "\n")
+            log.write("WLGWeather.h(178,34): error C2397: later error\n[15/18] WriteMetadata\n")
+            raise sp.CalledProcessError(6, "Build.bat")
+
+        with patch.object(builder, "_compile", side_effect=fail), redirect_stdout(io.StringIO()) as output:
+            with self.assertRaises(sp.CalledProcessError) as failure:
+                builder.build(n)
+        self.assertEqual(failure.exception.returncode, 6)
+        self.assertIn(error, output.getvalue())
+        self.assertNotIn("later error", output.getvalue())
+        self.assertFalse((self.project / builder.STAMP).exists())
+        cached = write(self.vendor / "_build/_deps/DLSS/keep", b"cached")
+        authored = write(self.project / "Content/Cabin.umap", b"edited level")
+        write(self.patch, b"new")
+        builder.build(n)
+        builder.verify(n, *self.base)
+        self.assertEqual((self.vendor / "src/Temporal.hpp").read_bytes(), b"new")
+        self.assertEqual(cached.read_bytes(), b"cached")
+        self.assertEqual(authored.read_bytes(), b"edited level")
+        self.assertFalse(list(self.project.parent.glob("TemporalForest-Previous-*")))
+
     def legacy_marker(self):
         marker = self.project / builder.STAGED
         data = json.loads(marker.read_bytes())

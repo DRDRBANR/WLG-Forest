@@ -50,7 +50,7 @@ class FWLGFootprints
     static int32 Level(double Age)
     {
         const double T = FMath::Clamp((1. - Age) / .72, 0., 1.);
-        return T <= 0. ? 0 : FMath::Max(1, FMath::RoundToInt(Levels * T*T*(3. - 2.*T)));
+        return T <= 0. ? 0 : FMath::Max(1, FMath::RoundToInt32(Levels * T*T*(3. - 2.*T)));
     }
 
     // Strides measured along the actual path. AWLGWalker walks at 155 cm/s,

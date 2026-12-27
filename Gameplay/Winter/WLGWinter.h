@@ -99,8 +99,10 @@ class FWLGWinter
         UFont* Font = GEngine->GetLargeFont();
         float W = 0.f, H = 0.f;
         Canvas->StrLen(Font, Message, W, H);
-        const float Scale = FMath::Min(1.25f, .9f * Canvas->SizeX / FMath::Max(1.f, W));
-        const FVector2D Pos((Canvas->SizeX - W*Scale)*.5f, Canvas->SizeY*.78f);
+        const float Width = static_cast<float>(Canvas->SizeX);
+        const float Height = static_cast<float>(Canvas->SizeY);
+        const float Scale = FMath::Min(1.25f, .9f * Width / FMath::Max(1.f, W));
+        const FVector2D Pos((Width - W*Scale)*.5f, Height*.78f);
         Canvas->K2_DrawText(Font, Message, Pos, FVector2D(Scale,Scale), FLinearColor::White, 0.f,
             FLinearColor::Black, FVector2D(1.,1.), false, false, true, FLinearColor::Black);
     }

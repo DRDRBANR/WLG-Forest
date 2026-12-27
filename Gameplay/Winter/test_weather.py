@@ -136,7 +136,9 @@ int main() {
     def test_unreal_syntax(self):
         base = Path(os.environ["WLG_UE_SOURCE"])
         rsp = Path(os.environ["WLG_UE_SYNTAX_RSP"]).resolve(strict=True)
-        subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), "-I", HERE, "-x", "c++", "-"],
+        # Override UE's -Wno-c++11-narrowing to catch MSVC C2397 on the Mac.
+        subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), "-Werror=c++11-narrowing",
+                        "-I", HERE, "-x", "c++", "-"],
                        input='#include "WLGWeather.h"\n', text=True, check=True,
                        cwd=base / "Source" if (base / "Source").is_dir() else base)
 

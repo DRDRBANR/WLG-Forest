@@ -58,7 +58,7 @@ namespace FMath {
     template<typename T> T Clamp(T x,T a,T b){return std::clamp(x,a,b);}
     auto Max(auto a, auto b){return std::max(a,b);}
     auto Abs(auto x){return std::abs(x);}
-    int RoundToInt(double x){return int(std::round(x));}
+    int RoundToInt32(double x){return int(std::round(x));}
 }
 ''' + next(x for x in h.splitlines() if 'int32 Levels =' in x) + core + r'''
 int main(){
@@ -108,7 +108,7 @@ int main(){
     def test_native_syntax(self):
         engine = Path(os.environ['WLG_UE_SOURCE']).resolve()
         rsp = Path(os.environ['WLG_UE_SYNTAX_RSP']).resolve(strict=True)
-        subprocess.run(['clang++','-fsyntax-only','@'+str(rsp),'-x','c++','-'],
+        subprocess.run(['clang++','-fsyntax-only','@'+str(rsp),'-Werror=c++11-narrowing','-x','c++','-'],
                        input='#include "'+str(HEADER)+'"\n',text=True,check=True,
                        cwd=engine/'Source' if (engine/'Source').is_dir() else engine)
 

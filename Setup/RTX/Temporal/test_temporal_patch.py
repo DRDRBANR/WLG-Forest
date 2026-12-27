@@ -100,7 +100,8 @@ class TemporalPatchTest(unittest.TestCase):
     def test_ue_plugin_syntax(self):
         rsp = Path(os.environ["WLG_UE_SYNTAX_RSP"]).resolve(strict=True)
         base = Path(os.environ["WLG_UE_SOURCE"])
-        subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), "-IRuntime/LevelSequence/Public",
+        subprocess.run(["clang++", "-fsyntax-only", "@" + str(rsp), "-Werror=c++11-narrowing",
+                        "-IRuntime/LevelSequence/Public",
                         "-I../Intermediate/Build/Mac/UnrealEditor/Inc/LevelSequence/UHT",
                         "-DLEVELSEQUENCE_API=DLLIMPORT", self.ue / "WLGNativeForest.cpp"],
                        check=True, cwd=base / "Source" if (base / "Source").is_dir() else base)

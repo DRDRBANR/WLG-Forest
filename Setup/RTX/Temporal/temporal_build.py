@@ -4,6 +4,7 @@ import configparser
 import datetime
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess as sp
 import sys
@@ -340,6 +341,21 @@ def _compile(n, engine, project, tools, env, compact, log):
            "-WaitMutex", "-NoHotReloadFromIDE"], engine, log=log)
 
 
+def _first_error(path):
+    # UBA can finish unrelated jobs after the compiler error scrolls away.
+    # Match MSVC codes even if the localized diagnostic text was lost.
+    pattern = re.compile(r"\b(?:C|LNK|MSB|D|UHT)\d{4}\s*:|\b(?:fatal )?(?:error|ошибка)\s*:|^CMake Error\b",
+                         re.IGNORECASE)
+    try:
+        with path.open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                if pattern.search(line) and not re.search(r"\b(?:warning|предупреждение)\s+", line, re.I):
+                    return line.strip()
+    except OSError:
+        pass  # Preserve the original build failure if the log is unavailable.
+    return None
+
+
 def build(n, compact=True):
     display.ensure_idle()
     exe, level, scene = display.check_build(n)
@@ -363,6 +379,9 @@ def build(n, compact=True):
         with path.open("x", encoding="utf-8") as log:
             _compile(n, engine, project, tools, env, compact, log)
     except sp.CalledProcessError:
+        first = _first_error(path)
+        if first:
+            print("WLG | Первая ошибка сборки:", first, flush=True)
         print("Temporal build stopped. Full log:", path, flush=True)
         raise
     _check_stage(n, project, inputs)
