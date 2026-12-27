@@ -111,7 +111,8 @@ def check(world):
     if dense:
         check_spatial(festive, "TaigaFestive")
     lamps = [a.get_component_by_class(ue.PointLightComponent) for a in actors if isinstance(a, ue.PointLight)]
-    require(len(lamps) == doc["counts"].get("Marker", 0) + 5, "Missing light sources.")
+    story_lights = sum(light.get_owner().actor_has_tag("WLG_Story") for light in lamps)
+    require(len(lamps) - story_lights == doc["counts"].get("Marker", 0) + 5, "Missing light sources.")
     for light in lamps:
         require(light.get_editor_property("specular_scale") == 0 and
                 0 < light.get_editor_property("max_distance_fade_range") < light.get_editor_property("max_draw_distance"),

@@ -103,6 +103,23 @@ def snow(albedo=None, name="M_DriftingSnow"):
     ns = node(mat,ue.MaterialExpressionTextureSample,-510,140,texture=n,
               sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     link(uv,"",ns,"UVs")
+    if name == "M_WindSnow_Story":
+        # A second mip-filtered sample at 0.8 m. Add XY slopes only so that
+        # grazing silhouettes stay still and distant snow does not glitter.
+        fine = node(mat,ue.MaterialExpressionTextureSample,-1020,490,texture=n,
+                    sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        tile = node(mat,ue.MaterialExpressionTextureCoordinate,-1390,490,u_tiling=480.,v_tiling=400.)
+        weight = node(mat,ue.MaterialExpressionConstant3Vector,-1010,830,constant=C(.42,.42,0.,1.))
+        amp = node(mat,ue.MaterialExpressionMultiply,-710,490)
+        mix = node(mat,ue.MaterialExpressionAdd,-460,480)
+        unit = node(mat,ue.MaterialExpressionNormalize,-250,480)
+        link(tile,"",fine,"UVs")
+        link(fine,"",amp,"A")
+        link(weight,"",amp,"B")
+        link(ns,"",mix,"A")
+        link(amp,"",mix,"B")
+        link(mix,"",unit,"")
+        ns = unit
     connect(ns,ue.MaterialProperty.MP_NORMAL)
     rough = node(mat,ue.MaterialExpressionConstant,-320,35,r=.91)
     connect(rough,ue.MaterialProperty.MP_ROUGHNESS)

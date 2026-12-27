@@ -66,6 +66,12 @@ float3 wlgForestLighting(float3 pos, float3 V, float3 shading, float3 vertexNorm
   float3 L = wlgSafeNormal(moon.xyz, up);
   float3 moonDiffuse = moonColor.xyz * invPi;
   indirect += moonDiffuse * (0.22f * saturate(L.y) * (1.0f - hemisphere));
+  // The snow field fills vertical trunks and the underside of branches.
+  // Keep the zenith response and local lamp colour unchanged. This broad
+  // lobe uses the same scene sky and moon, with no secondary ray.
+  float bank = (1.0f - hemisphere) * (0.32f + 0.46f * (1.0f - abs(N.y)));
+  indirect += (sky.xyz + 0.14f * moonDiffuse * saturate(L.y))
+            * float3(0.79f, 0.88f, 0.97f) * bank * saturate(sky.w);
   float3 light = indirect * moonColor.w;
 
   // Approximate scattering through fine translucent sprays. Soften contrast

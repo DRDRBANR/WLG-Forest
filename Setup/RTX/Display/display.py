@@ -300,7 +300,7 @@ def display_keys(initial_scale):
 
 
 def command(exe, project, level, scene, log, size, window=None, render_height=720, *,
-            low_latency=False, tsr=False, temporal=False, editor=False):
+            low_latency=False, tsr=False, temporal=False, editor=False, story_meta=None):
     w, h = window or size
     scale = scale_for(w, h, render_height)
     native_args = []
@@ -313,6 +313,12 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
         check(re.fullmatch(r"Scenes/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.nvforest", rel),
               "Недопустимое имя временной сцены.")
         native_args = ["-WLGNativeForest", "-ini:Game:[WLGNativeForest]:Scene=" + rel]
+    if story_meta is not None:
+        check(temporal and scene and level == MAP + "Story" and story_meta["level"] == "Story"
+              and type(story_meta["trees"]) is int and story_meta["trees"] > 0
+              and math.isfinite(story_meta["y0"]), "Не согласована карта NVIDIA.")
+        native_args[-1] += (f",[WLGNativeForest]:Map={level},[WLGNativeForest]:Trees={story_meta['trees']}"
+                           f",[WLGNativeForest]:TerrainMinimum={story_meta['y0']:.9g}")
     settings = ["r.FullScreenMode=1", f"r.ScreenPercentage={scale:.4f}", "r.SecondaryScreenPercentage.GameViewport=100",
                 "r.FXAA.Quality=5", "r.DynamicRes.OperationMode=0"]
     # UE 5.9's early translucency pass can restore a pre-forest depth copy.
@@ -320,6 +326,9 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
     bridge_settings = ["r.Translucency.EarlyVelocityPass=0",
                        "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
                        "r.TSR.ShadingRejection.Flickering=0", "r.TSR.ThinGeometryDetection=-1"]
+    if story_meta is not None:
+        bridge_settings += ["wlg.Forest.Fill=1.12", "wlg.Forest.Snow=0.82",
+                            "wlg.Forest.NeedleSaturation=0.50"]
     if editor:
         # UE computes the actual budget from the PIE viewport, not the desktop.
         # Use the same budget in both runs. The edit viewport has a separate cap.
@@ -366,7 +375,8 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
 
 
 def run(n, mode, size, window=None, render_height=720, *, low_latency=False, editor=False,
-        needles=False, legacy_needles=False, ue_only=False):
+        needles=False, legacy_needles=False, ue_only=False, story=False):
+    check(not story or mode == "9", "Карта Story доступна в режиме 9.")
     check(not ue_only or (editor and mode == "9" and not needles and not legacy_needles),
           "Для сравнения в редакторе используйте --editor --ue-only без параметров хвои.")
     # -I omits the launcher directory from the module search path.
@@ -398,6 +408,10 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
                 print("Обновляю плагин и рендерер NVIDIA с сохранением кэша сборки.")
                 temporal_build.build(n, compact=compact)
         project, scene = temporal_build.verify(n, exe, level, scene)
+    story_meta = None
+    if story:
+        import story_install
+        level, scene, story_meta = story_install.activate(n, project, scene, raster=ue_only)
     if not ue_only and (temporal or needles):
         print("Проверяю новые иголки. При первой подготовке дождитесь экспорта моделей.")
         scene = wlg_light.cached(n, scene, legacy=legacy_needles or not temporal)
@@ -413,7 +427,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
     with tree_variant(n, scene, mode == "4") as model, lighting(model, lighting_mode) as selected:
         cmd = command(exe, project, level, None if raster else selected, log, size, window,
                       render_height, low_latency=low_latency, tsr=(mode in ("8", "9")),
-                      temporal=temporal, editor=editor)
+                      temporal=temporal, editor=editor, story_meta=story_meta)
         print("Редактор UE без рендерера NVIDIA" if ue_only else MODES[mode], "\nЖурнал:", log)
         if low_latency:
             print("Тест отклика включён. VSync и сглаживание мыши отключены, возможны разрывы кадра.")
@@ -468,6 +482,7 @@ def main():
     parser.add_argument("--legacy-needles", action="store_true", help="Compare the previous tree meshes in mode 9.")
     parser.add_argument("--editor", action="store_true", help="Build if missing and open the full Unreal editor with the TSR bridge.")
     parser.add_argument("--ue-only", action="store_true", help="With --editor, compare the same project in Nanite without loading WLGRenderer.")
+    parser.add_argument("--original-map", action="store_true", help="Open the previous Native level instead of Story.")
     args = parser.parse_args()
     check(not args.ue_only or args.editor, "Используйте --ue-only вместе с --editor.")
     if args.editor:
@@ -494,7 +509,8 @@ def main():
     window = args.window
     if args.mode:
         run(n, args.mode, desktop, window, args.render_height, low_latency=args.low_latency,
-            needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles, ue_only=args.ue_only)
+            needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles, ue_only=args.ue_only,
+            story=args.mode == "9" and not args.original_map)
         return
     while True:
         w, h = window or desktop
@@ -515,7 +531,8 @@ def main():
             window = None if window else args.window or small_window(desktop)
             continue
         if choice in MODES:
-            run(n, choice, desktop, window, args.render_height, low_latency=args.low_latency)
+            run(n, choice, desktop, window, args.render_height, low_latency=args.low_latency,
+                story=choice == "9" and not args.original_map)
             return
 
 

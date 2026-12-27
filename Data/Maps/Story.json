@@ -1,0 +1,57 @@
+{
+  "level": "Story",
+  "seed": 20261228,
+  "cabin": {"xy": [-139,-49], "yaw": 0, "floor": 4.0},
+  "mill": {"xy": [128,40], "yaw": 180, "floor": 6.8},
+  "lake": {"xy": [-48,14], "scale": [0.8,0.78], "water": 19.0},
+  "relief": {"hills": 1.12, "perimeter": 0.79, "drift": 0.61, "east_rise": 3.2},
+  "forest": {"spacing": 3.65, "understory": 810, "needle_range": 16},
+  "outward": [
+    [-125,-49], [-113,-46], [-104,-34], [-107,-17], [-99,-7],
+    [-92,8], [-89,24], [-78,36], [-64,44], [-48,45], [-35,44],
+    [-24,40], [-7,50], [6,69], [18,84], [35,95], [47,99], [60,92],
+    [78,84], [89,73], [91,55], [104,43], [112,40]
+  ],
+  "return": [
+    [112,36], [102,26], [105,10], [92,-8], [76,-16], [68,-32],
+    [69,-53], [55,-69], [31,-65], [12,-76], [4,-95], [-13,-101],
+    [-29,-88], [-29,-68], [-44,-58], [-63,-66], [-75,-81],
+    [-94,-83], [-109,-73], [-116,-62], [-128,-55]
+  ],
+  "lighting": {"moon_lux": 1.42, "ambient_gain": 2.45, "exposure_ev": -0.5, "sky_gain": 0.8,
+               "trail_cd": 10.1, "porch_cd": 11.6, "star_cd": 3.0, "mill_cd": 15.0},
+  "story": {
+    "waypoints": {
+      "portal":       {"path": 0, "node": 0, "radius": 3.2},
+      "dryer":        {"path": 0, "node": 1, "radius": 4},
+      "chatters":     {"path": 0, "node": 3, "radius": 6},
+      "jar":          {"path": 0, "node": 6, "radius": 7},
+      "jaeger":       {"path": 0, "node": 10, "radius": 8},
+      "sleds":        {"path": 0, "node": 12, "radius": 6},
+      "south_ridge":  {"path": 0, "node": 16, "radius": 8},
+      "stream_house": {"path": 0, "node": 19, "radius": 8},
+      "raid":         {"path": 0, "node": 24, "radius": 7},
+      "escape":       {"path": 1, "node": 2, "radius": 6},
+      "fork":         {"path": 1, "node": 5, "radius": 6},
+      "blizzard":     {"path": 1, "node": 6, "radius": 7},
+      "lost":         {"path": 1, "node": 11, "radius": 8},
+      "radio":        {"path": 1, "node": 15, "radius": 8},
+      "lights":       {"path": 1, "node": 18, "radius": 8},
+      "home":         {"path": 1, "node": 22, "radius": 4}
+    },
+    "props": {
+      "dryer":        {"xy": [-126,-50.5], "yaw": 90, "clear": 4.2, "pad": 1.6, "floor": 4.0},
+      "chatters":     {"xy": [-101,-34], "clear": 5, "pad": 1.4},
+      "jar":          {"xy": [-95,8], "clear": 5.2, "pad": 1.5},
+      "jaeger":       {"xy": [-48,42.4], "clear": 5.6, "pad": 1.25},
+      "sleds":        {"xy": [-24,43.4], "clear": 5, "pad": 1.8},
+      "south_ridge":  {"xy": [36,91.6], "clear": 6.5, "pad": 1.7},
+      "stream_house": {"xy": [84,92], "clear": 13.5, "pad": 10, "floor": 4.4},
+      "escape":       {"xy": [98.6,27.2], "clear": 5.6, "pad": 2},
+      "fork":         {"xy": [79.2,-19.1], "clear": 4.5, "pad": 1.2},
+      "radio":        {"xy": [-44,-54.4], "clear": 5, "pad": 1.5}
+    },
+    "descent": {"start": "sleds", "finish": "south_ridge", "bottom": 5.6},
+    "old_road": [[76,-16],[58,-17],[45,-23],[21,-21],[4,-33],[-14,-39],[-31,-42],[-44,-58]]
+  }
+}

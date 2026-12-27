@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Display"), str(HERE.parent / "Integrated")]
 import display
+from temporal_patch import WINTER, WINTER_HEADERS
 
 PLUGIN = Path("Plugins/WLGNativeForest")
 VENDOR = Path("External/NVIDIA")
@@ -85,6 +86,11 @@ def _hashes(n, base, relatives):
     return files
 
 
+def _patch_inputs(n):
+    return {**_hashes(n, HERE, PATCH_FILES),
+            **{"Winter/" + k: v for k, v in _hashes(n, WINTER, WINTER_HEADERS).items()}}
+
+
 def _inputs(n, exe, level, scene):
     # display.check_build has validated the scene's file list and its digests.
     rel = scene.relative_to(n.PROJECT)
@@ -95,7 +101,7 @@ def _inputs(n, exe, level, scene):
         local = _file(n, scene.parent, name)
         files[local.relative_to(n.PROJECT).as_posix()] = digest
     return {"format": FORMAT, "native": n.sha(_file(n, n.PROJECT, n.STAMP)),
-            "patch": _hashes(n, HERE, PATCH_FILES),
+            "patch": _patch_inputs(n),
             "editor": str(exe), "level": level, "scene": rel.as_posix(), "files": files}
 
 
@@ -198,7 +204,7 @@ def editor_upgrade(n, exe, level, scene):
     old = n.preview.read_json(marker)["inputs"]
     # On a normal launch verify() below the upgrade check validates every
     # baseline asset. Avoid streaming all of Native/Content once more here.
-    if old["patch"] == _hashes(n, HERE, PATCH_FILES):
+    if old["patch"] == _patch_inputs(n):
         return None
     if not _patch_only(old, _inputs(n, exe, level, scene)):
         return None

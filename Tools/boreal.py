@@ -121,6 +121,11 @@ def build(spec,dest):
     x=np.arange(-W,W+1,dtype=float)[None,:];y=np.arange(-H,H+1,dtype=float)[:,None]
     S=shore(x,y)
     D=routes(paths,x,y)
+    story=None
+    if "story" in spec:
+        from story_terrain import StoryTerrain
+        story=StoryTerrain(spec,paths,shore)
+        story.openings(x,y,D,routes)
     far=ease(99,178,np.hypot(.89*x,1.26*y))
     z=2.1+rel['hills']*(.94*np.sin(.046*x-.019*y)+.83*np.cos(.074*y+.028*x))
     z+=rel['east_rise']*ease(34,106,x)*ease(-50,39,y)
@@ -129,6 +134,7 @@ def build(spec,dest):
     U,V=(x+W)/(2*W),(y+H)/(2*H)
     curl=geo.noise(U,V,38,33)
     wind=geo.noise(U,V,133,91)
+    if story:z=story.shape(z,x,y)
     z=water+(np.maximum(z,.24)-water)*ease(1.025,1.6,S)
     # Snow covers the perimeter of the ice. Keep every interior triangle below the lake.
     z+=-.21*(1-ease(.944,1.015,S))+ease(.975,1.045,S)*(.19+.05*wind)*(1-ease(1.055,1.24,S))
@@ -175,6 +181,7 @@ def build(spec,dest):
             if run<24 or length<.01:continue
             X,Y=xx+side*(yy-b)/length*3.32,yy-side*(xx-a)/length*3.32
             if distance(X,Y)<2.78 or clearance(X,Y)<10 or shore(X,Y)<1.04:continue
+            if story and story.dark(X,Y):continue
             place('Marker',X,Y);markers.append((X,Y));side=-side;run=0
     def lampdist(a,b):return min((m.hypot(a-x,b-y) for x,y in markers),default=100.)
     # Variable-density clusters with a guaranteed corridor and clear house entrances.
@@ -248,6 +255,7 @@ def build(spec,dest):
             if m.sin(6*theta+1.1)+m.sin(11*theta)<-.15: continue
             place('FrostReed',X,Y,r(0,360),r(.45,1.17),dz=-.022)
     z+=snow_surface(x,y,D,S,curl,wind,objects,ridges,spec)
+    if story:z=story.pads(z,x,y,S,sample)
     if z.min() < -6 or z.max()>44: raise ValueError('Terrain outside the supported play volume')
     for obj,offset in anchored:
         floor=ground(*obj['p'][:2])
@@ -265,6 +273,7 @@ def build(spec,dest):
     # A seamless snow field with fine wind-scouring and two shallow sled grooves.
     U,V=geo.axes(2048,2048)
     d=routes(paths,U*2*W-W,V*2*H-H)
+    if story:d=story.track(U*2*W-W,V*2*H-H,d,routes)
     rough=geo.noise(U,V,512,448)
     wind=geo.noise(U,V,96,80)
     trail=d+.098*wind+.038*rough
@@ -277,6 +286,7 @@ def build(spec,dest):
              lights=spec['lighting'],needle_range=trees['needle_range'],cabin=C,mill=M,lake=L,
              paths=[[rounded([a,b,ground(a,b)]) for a,b in line] for line in paths])
     doc['counts']=dict(sorted(Counter(q['mesh'] for q in objects).items()))
+    if story:story.mark(doc,ground)
     write(dest/('Layout_'+name+'.json'),doc)
     write(dest/'Layout.json',doc)
     print(name,len(objects),doc['counts'])

@@ -4,6 +4,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
+WINTER = HERE.parents[2] / "Gameplay/Winter"
+WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
@@ -272,7 +274,17 @@ def apply(plugin, vendor):
         files[base / LENS.name] = LENS.read_text(encoding="utf-8")
         files[base / "WLGForestLight.h"] = read(HERE, "WLGForestLight.h")
     files[ue / "WLGLightingView.h"] = read(HERE, "WLGLightingView.h")
+    for header in WINTER_HEADERS:
+        files[ue / header] = read(WINTER, header)
+    rules = ue.parent / "WLGNativeForest.Build.cs"
+    files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
+                        '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore"')
     cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
+    cpp = edit(cpp, '#include "WLGPlatform.h"', '#include "WLGPlatform.h"\n#include "WLGWinter.h"')
+    cpp = edit(cpp, "    void StartupModule() override\n    {",
+               "    FWLGWinter Winter;\n    void StartupModule() override\n    {\n        Winter.Start();")
+    cpp = edit(cpp, "    void ShutdownModule() override\n    {",
+               "    void ShutdownModule() override\n    {\n        Winter.Stop();")
     if cpp.count("bool LoggedJitter = false;") != 1:
         raise ValueError("Missing temporal frame guard")
     files[ue / "WLGNativeForest.cpp"] = _diagnostics(_raster_range(_lighting_view(cpp)))
