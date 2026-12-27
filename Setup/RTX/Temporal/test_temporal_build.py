@@ -86,9 +86,10 @@ class TemporalTest(unittest.TestCase):
             self.assertEqual(cwd, self.engine)
             self.assertEqual(cmd[1:4], ["WLGForestEditor", "Win64", "Development"])
             self.assertIn("-Project=" + str(self.project / builder.DESCRIPTOR), cmd)
-            self.assertIn("-NoEngineChanges", cmd)
+            self.assertNotIn("-NoEngineChanges", cmd)
+            self.assertEqual(cmd[-2:], ["-WaitMutex", "-NoHotReloadFromIDE"])
             if self.failure:
-                raise sp.CalledProcessError(6, cmd)
+                raise sp.CalledProcessError(5, cmd)
             for folder, name in ((self.project, "WLGForest"),
                                  (self.project / builder.PLUGIN, "WLGNativeForest")):
                 write(folder / "Binaries/Win64" / f"UnrealEditor-{name}.dll")
@@ -158,6 +159,45 @@ class TemporalTest(unittest.TestCase):
         self.assertTrue(cache.exists())
         self.assertEqual(self.download.call_count, 1)
         builder.verify(n, *self.base)
+
+    def legacy_marker(self):
+        marker = self.project / builder.STAGED
+        data = json.loads(marker.read_bytes())
+        data["inputs"]["builder"] = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c180"
+        write(marker, json.dumps(data).encode())
+        return marker
+
+    def test_resume_cbffc50_after_engine_change(self):
+        self.failure = True
+        with self.assertRaises(sp.CalledProcessError) as error:
+            builder.build(n)
+        self.assertEqual(error.exception.returncode, 5)
+        self.assertFalse((self.project / builder.STAMP).exists())
+        marker = self.legacy_marker()
+        original = marker.read_bytes()
+        cache = write(self.vendor / "_build/_deps/DLSSRR-310.9.1/keep")
+        self.failure = False
+        self.commands.clear()
+        builder.build(n)
+        self.assertEqual(self.commands[-1][5:], ["-NoDebugInfo", "-NoLinkerDebugInfo",
+                                                "-WaitMutex", "-NoHotReloadFromIDE"])
+        self.assertEqual(self.download.call_count, 1)
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertTrue(cache.exists())
+        self.assertFalse(list(self.project.parent.glob("TemporalForest-Previous-*")))
+        builder.verify(n, *self.base)
+
+    def test_completed_cbffc50_verifies_only_with_matching_inputs(self):
+        builder.build(n)
+        marker = self.legacy_marker()
+        stamp = self.project / builder.STAMP
+        manifest = json.loads(stamp.read_bytes())
+        manifest["inputs"] = n.sha(marker)
+        write(stamp, json.dumps(manifest).encode())
+        builder.verify(n, *self.base)
+        write(self.lens, b"changed")
+        with self.assertRaisesRegex(ValueError, "Temporal inputs changed"):
+            builder.verify(n, *self.base)
 
     def test_unmarked_directory_is_not_used(self):
         existing = write(self.project / "Content/private.txt")

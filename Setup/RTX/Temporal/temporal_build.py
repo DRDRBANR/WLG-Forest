@@ -18,7 +18,10 @@ VENDOR = Path("External/NVIDIA")
 DESCRIPTOR = Path("WLGForest.uproject")
 STAGED = ".wlg-temporal-inputs.json"
 STAMP = ".wlg-temporal-build.json"
+# Bump FORMAT when the staged layout changes. Build flags and diagnostics
+# must not move a valid project away from CMake's absolute cache paths.
 FORMAT = "WLG-TemporalForest-1"
+LEGACY_BUILDER = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c180"
 AUTHORING = ("Config", "Content", "Source")
 
 
@@ -58,8 +61,13 @@ def _inputs(n, exe, level, scene):
         files[local.relative_to(n.PROJECT).as_posix()] = digest
     return {"format": FORMAT, "native": n.sha(_file(n, n.PROJECT, n.STAMP)),
             "patch": _hashes(n, HERE, ["temporal_patch.py", "WLGTemporalLens.h"]),
-            "builder": n.sha(Path(__file__)),
             "editor": str(exe), "level": level, "scene": rel.as_posix(), "files": files}
+
+
+def _same_inputs(stored, expected):
+    # cbffc50 included this script's SHA. Accept its identical staging
+    # without rewriting the marker, which is hashed by completed builds.
+    return stored == expected or stored == {**expected, "builder": LEGACY_BUILDER}
 
 
 def _patched(n, project):
@@ -86,7 +94,7 @@ def _editable(name):
 
 def _check_stage(n, project, inputs, *, initial=False):
     staged = n.preview.read_json(_file(n, project, STAGED))
-    n.require(staged["inputs"] == inputs, "Temporal inputs changed. Run Build-Temporal.cmd.")
+    n.require(_same_inputs(staged["inputs"], inputs), "Temporal inputs changed. Run Build-Temporal.cmd.")
     # Byte-verify the initial clone. After that, maps, Blueprints and project
     # settings belong to the editor. A Save All must survive the next launch.
     fixed = {path: h for path, h in inputs["files"].items() if initial or not _editable(path)}
@@ -150,7 +158,7 @@ def _prepare(n, project, inputs, git, env):
         n.require(marker.is_file(), "Unrecognized directory, left untouched: " + str(project))
         old = n.preview.read_json(marker)["inputs"]
         n.require(old["format"] == FORMAT, "Unknown Temporal project. Move it aside first.")
-        if old == inputs:
+        if _same_inputs(old, inputs):
             _check_stage(n, project, inputs)
             print("Reusing Temporal sources and build cache.")
             return
@@ -209,10 +217,10 @@ def _compile(n, engine, project, tools, env, compact, log):
     n.require(all(symbol in dll for symbol in (b"WLGStart\0", b"WLGRender\0", b"WLGStop\0")),
               "Missing Temporal renderer exports.")
     flags = ["-NoDebugInfo", "-NoLinkerDebugInfo"] if compact else []
-    # The new project needs its own .modules files. Build only its editor
-    # target and refuse to replace engine products, even on a flag mismatch.
+    # Match the Native editor invocation on the verified UE-WLG59 source
+    # checkout. UBT must be able to refresh out-of-date engine outputs.
     n.run([engine / "Engine/Build/BatchFiles/Build.bat", "WLGForestEditor", "Win64", "Development",
-           "-Project=" + str(project / DESCRIPTOR), "-NoEngineChanges", *flags,
+           "-Project=" + str(project / DESCRIPTOR), *flags,
            "-WaitMutex", "-NoHotReloadFromIDE"], engine, log=log)
 
 
@@ -235,8 +243,12 @@ def build(n, compact=True):
     display.ensure_idle()
     stamp = _file(n, project, STAMP)
     stamp.unlink(missing_ok=True)
-    with path.open("x", encoding="utf-8") as log:
-        _compile(n, engine, project, tools, env, compact, log)
+    try:
+        with path.open("x", encoding="utf-8") as log:
+            _compile(n, engine, project, tools, env, compact, log)
+    except sp.CalledProcessError:
+        print("Temporal build stopped. Full log:", path, flush=True)
+        raise
     _check_stage(n, project, inputs)
     _save(n, stamp, {"inputs": n.sha(project / STAGED), "binaries": _binaries(n, project), "compact": compact})
     print("Temporal build complete. Launch WLG-Display.cmd --mode 9.")
