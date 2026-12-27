@@ -12,6 +12,7 @@
 | --- | --- |
 | Предыдущая версия 0.2 без Unreal | Открой `WLG-Winter-Walk.html` локально в современном браузере с WebGL 2. Нажми «Начать прогулку». |
 | Тестовая сборка Win64 с PTLAS, OMM и CLAS | [Подготовка исходников и сборка](Setup/RTX/Integrated/README_RU.md). После сборки открывай **Play-Native.cmd**. Для этого режима нужен отдельный Unreal 5.9.0 из исходников. |
+| Уже собранный Native на Windows | [WLG-Display.cmd](Setup/RTX/Display/README_RU.md) запускает последнюю подготовленную карту без рамки. Выбор света и проверка реакции веток доступны в меню. |
 | Windows с RTX и поддержкой CLAS | Для игры с трассировкой лунных теней по кронам запусти **Play-NVIDIA.cmd**. Для Ridge выполни `Play-Ridge.cmd --clas`. [Проверка CLAS](Setup/RTX/README_RU.md) |
 | Windows с DX12 и SM6 | Для объёмной хвои без трассировки запусти **Play-Forest.cmd**. |
 | Windows в обычном режиме | Установи UE 5.9.0 с Templates and Feature Packs через Epic Games Launcher. Запусти `Play-Windows.cmd`. По умолчанию DX12, TSR, 1600 × 900. |
