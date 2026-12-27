@@ -25,6 +25,9 @@ def check(world):
     start = starts[0].get_actor_location()
     require(all(abs(a - b * 100) < 1 for a, b in zip((start.x, start.y, start.z), doc["start"])),
             "Start moved away from the porch.")
+    fog = labels["WLG_BlueHaze"].get_component_by_class(ue.ExponentialHeightFogComponent)
+    cutoff = fog.get_editor_property("fog_cutoff_distance")
+    require(51000. < cutoff < 150000., "Fog cutoff must be beyond the forest and inside the sky dome.")
     sky = labels["WLG_SkyDome"]
     comp = sky.static_mesh_component
     require(not sky.get_actor_enable_collision(), "The sky actor can collide.")

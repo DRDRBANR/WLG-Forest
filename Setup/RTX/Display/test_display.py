@@ -256,6 +256,8 @@ class DisplayTest(unittest.TestCase):
                 display.run(n, "9", (2560, 1440), editor=True)
         builder.build.assert_called_once_with(n)
         self.assertEqual(builder.verify.call_count, 2)
+        self.assertEqual(builder.update_fog_maps.call_count, 2)
+        builder.update_fog_maps.assert_called_with(n, project)
         self.assertEqual(list(model.parent.iterdir()), [model])
 
     def test_raster_is_not_mistaken_for_a_native_success_or_a_fallback(self):

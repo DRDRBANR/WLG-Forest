@@ -383,6 +383,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         if editor:
             print("Проект:", project / "WLGForest.uproject")
             print("Редактор — Nanite. Для NVIDIA выберите Play > New Editor Window (PIE), один игрок.")
+            print("Сборка готова. Оставьте консоль открытой до выхода из редактора.")
         else:
             print(f"Рендер  F6 — 50%   F7 — 75%   F8 — 100%   F10 — исходные {scale:g}%")
             print("Смотрите RenderRes в stat unit. Alt+Enter меняет режим окна.")
@@ -391,6 +392,8 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
             print("Дождитесь переключения на NVIDIA (WLG_SWITCH).")
         if mode == "4" or temporal or needles:
             ensure_idle()  # The tree export can take a while.
+        if temporal:
+            temporal_build.update_fog_maps(n, project)
         before = wlg_capture.snapshot(project)
         proc = sp.Popen(cmd, executable=str(exe), cwd=exe.parent, env=env, shell=False)
         try:

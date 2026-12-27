@@ -24,11 +24,42 @@ FORMAT = "WLG-TemporalForest-1"
 LEGACY_BUILDER = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c180"
 AUTHORING = ("Config", "Content", "Source")
 
+# SHA-256 before and after the UE 5.9 resave. Temporal levels are editable:
+# update only the two untouched, shipped maps, never a user's saved revision.
+FOG_MAPS = {
+    "BlueHour": ("e5e930c932cf3edcfc0f1f0e85788e161e12e8c3a5931b0e9707110ffb30c16b",
+                 "dc15b1ea68be5c585e17acee4974c19f1d869727bc6bc98323c00afae59fec74"),
+    "Ridge": ("d979b964460b9b971d37ef638edc57f1c0a7c81855e653e7a722a997cae00af9",
+              "55cbe6e7663ca63408404215c560eef9e0f2ed1820793bec4de834b4e149877b"),
+}
+
 
 def _file(n, base, rel):
     rel = Path(rel)
     n.require(rel.parts and not rel.anchor and ".." not in rel.parts, "Invalid project path.")
     return n.preview.local_file(n.preview.checked(base), rel)
+
+
+def update_fog_maps(n, project):
+    """Run after verify and the final idle check. Never change the Native baseline."""
+    n.require(project == n.PROJECT.with_name("TemporalForest"), "Unexpected map destination.")
+    for level, (old, new) in FOG_MAPS.items():
+        relative = Path("Content/WLG_Dusk/Maps") / f"L_{level}.umap"
+        local = _file(n, project, relative)
+        if not local.is_file():
+            continue
+        current = n.sha(local)
+        if current == new:
+            continue
+        if current != old:
+            print(f"WLG: {level} has local edits. Map kept. Check WLG_BlueHaze > Fog Cutoff Distance = 100000.")
+            continue
+        data = _file(n, n.ROOT / "Unreal", relative).read_bytes()
+        n.require(n.engine_patch.digest(data) == new,
+                  f"Unexpected {level} map in Unreal/Content. Check Git LFS. Local map unchanged.")
+        n.require(n.sha(local) == old, f"{level} changed during update. Local map kept.")
+        n.engine_patch.write(local, data)
+        print(f"WLG: {level} updated. Fog Cutoff Distance = 100000 cm.")
 
 
 def _tree(n, root):

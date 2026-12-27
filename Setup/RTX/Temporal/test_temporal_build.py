@@ -136,6 +136,45 @@ class TemporalTest(unittest.TestCase):
         self.assertEqual(config.read_bytes(), b"new controls")
         self.assertEqual((self.native / "Content/Snow.umap").read_bytes(), b"x")
 
+    def test_haze_update_preserves_cached_build_and_user_maps(self):
+        maps = Path("Content/WLG_Dusk/Maps")
+        source = self.project.parents[1] / "Unreal"
+        revisions = {}
+        for level in ("BlueHour", "Ridge"):
+            rel = maps / f"L_{level}.umap"
+            original = write(self.native / rel, b"old" + level.encode())
+            updated = write(source / rel, b"new" + level.encode())
+            revisions[level] = (n.sha(original), n.sha(updated))
+        builder.build(n)
+        stamp = self.project / builder.STAMP
+        signature = stamp.read_bytes()
+        blue, ridge = [self.project / maps / f"L_{k}.umap" for k in revisions]
+        cache = write(self.vendor / "_build/_deps/DLSS/keep")
+        with patch.object(n, "ROOT", source.parent), patch.object(builder, "FOG_MAPS", revisions):
+            with self.assertRaises(ValueError):
+                builder.update_fog_maps(n, self.native)
+            write(ridge, b"my saved level")
+            builder.update_fog_maps(n, self.project)
+            self.assertEqual(blue.read_bytes(), b"newBlueHour")
+            self.assertEqual(ridge.read_bytes(), b"my saved level")
+            blue.unlink()
+            write(ridge, b"oldRidge")
+            builder.update_fog_maps(n, self.project)
+            self.assertFalse(blue.exists())
+            self.assertEqual(ridge.read_bytes(), b"newRidge")
+            with patch.object(n.engine_patch, "write") as writer:
+                builder.update_fog_maps(n, self.project)
+                writer.assert_not_called()
+            write(blue, b"oldBlueHour")
+            write(source / maps / blue.name, b"missing LFS object")
+            with self.assertRaisesRegex(ValueError, "Git LFS"):
+                builder.update_fog_maps(n, self.project)
+            self.assertEqual(blue.read_bytes(), b"oldBlueHour")
+        builder.verify(n, *self.base)
+        self.assertEqual(stamp.read_bytes(), signature)
+        self.assertTrue(cache.exists())
+        self.assertEqual(self.download.call_count, 1)
+
     def test_conflicting_editor_changes_are_never_overwritten(self):
         builder.build(n)
         level = write(self.project / "Content/Snow.umap", b"editor")

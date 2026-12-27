@@ -246,7 +246,9 @@ def lights(groups, layout=None):
     fc.set_fog_height_falloff(.122)
     fc.set_start_distance(560.)
     fc.set_fog_max_opacity(.87)
-    fc.set_fog_cutoff_distance(30100.)
+    # Boreal maps have a 500 m diagonal and an 1800 m sky dome. The cutoff
+    # removes fog entirely beyond it, including on distant DXR tree hits.
+    fc.set_fog_cutoff_distance(100000. if layout else 30100.)
     fc.set_fog_inscattering_color(C(.101,.158,.264,1.))
     fc.set_directional_inscattering_color(C(.084,.082,.14,1.))
     fc.set_volumetric_fog(False)
