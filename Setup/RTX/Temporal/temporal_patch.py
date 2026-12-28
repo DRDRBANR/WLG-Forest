@@ -14,7 +14,7 @@ WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDo
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",
                   "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGSledRun.h", "WLGSledScene.h",
-                  "WLGBlizzard.h", "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
+                  "WLGBlizzard.h", "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormMusic.h", "WLGStormShot.h",
                   "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
                   "WLGEntrance.h", "WLGSwarm.h", "WLGWinter.h")
 

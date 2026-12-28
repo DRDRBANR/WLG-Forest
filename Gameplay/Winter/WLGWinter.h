@@ -124,6 +124,7 @@ class FWLGWinter
         Reset();
         Scene = World;
         Viewer = PC;
+        Shot.Music.Bind();
         // The first outdoor frame already has to populate new shadow pages.
         // Stream the snowfall and footprint materials during the indoor sequence
         // and retain the handle across garbage collection until this Play ends.
@@ -320,7 +321,9 @@ class FWLGWinter
         if (Phase==EPhase::Merged || Phase==EPhase::Opening) Blizzard.Trail(Pawn,Dt);
         if (Phase==EPhase::Whiteout)
         {
-            if (!Blizzard.Walk(PC,Pawn,Dt)) return;
+            const bool Arrived=Blizzard.Walk(PC,Pawn,Dt);
+            Shot.Music.Walk(World,Dt,Blizzard.Progress.Walking,Blizzard.Ending,Blizzard.SnowVeil,Cuts);
+            if (!Arrived) return;
             // Build during the opaque gust so the reveal has no loading cut.
             if (Entrance.PrepareHome(World)) Finale.Prepare(PC,Pawn);
             Phase=EPhase::Rover;

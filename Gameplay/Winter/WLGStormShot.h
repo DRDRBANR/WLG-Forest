@@ -2,6 +2,7 @@
 
 #include "WLGFoley.h"
 #include "WLGStormWalker.h"
+#include "WLGStormMusic.h"
 #include "WLGStream.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -302,6 +303,7 @@ class FWLGStormShot
         {
             // No camera in cuts-off mode. The radio and the objective still play.
             T=Hiss;
+            Music.Reset();
             Sound.Radio(World);
             return;
         }
@@ -374,8 +376,11 @@ class FWLGStormShot
     }
 
 public:
+    FWLGStormMusic Music;
+
     void Reset()
     {
+        Music.Reset();
         if (Cinematic)
         {
             if (auto* PC=Controller.Get())
@@ -414,6 +419,7 @@ public:
         T+=FMath::Min(.1,double(Dt));
         Sound.Tick(Dt);
         auto* World=Pawn->GetWorld();
+        if (Prev<Hiss) Music.Fade(T/(Hiss-.20));
         if (Prev<Hiss && T>=Hiss) Sound.Radio(World);
         if (Prev<Hiss+.47 && T>=Hiss+.47) Sound.Question(World);
         if (Prev<Hiss+2.03 && T>=Hiss+2.03) Sound.Question(World);
