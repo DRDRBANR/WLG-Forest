@@ -335,22 +335,25 @@ class FWLGWinter
             UE_LOG(LogTemp,Display,TEXT("WLG_STORM QTE ready"));
             return;
         }
+        using EBell=WLGFoleyDSP::EStormBell;
         if (Phase==EPhase::Link)
         {
             if (!Blizzard.Join(PC,Dt)) return;
             Phase=EPhase::Panorama;
-            Reply.Chime(World);
+            Reply.StormBell(World,EBell::Join);
             Time=0.f;
             UE_LOG(LogTemp, Display, TEXT("WLG_STORM joined"));
         }
-        if (Phase==EPhase::Panorama &&
-            ((Time>=3.75f && Time-Dt<3.75f) || (Time>=8.f && Time-Dt<8.f)))
-            Reply.Chime(World,.36f);
+        if (Phase==EPhase::Panorama)
+        {
+            if (Time>=8.f && Time-Dt<8.f) Reply.StormBell(World,EBell::Trail);
+            else if (Time>=3.75f && Time-Dt<3.75f) Reply.StormBell(World,EBell::Sweep);
+        }
         const FVector Delta=Threshold-Pawn->GetActorLocation();
         const double Before=LastDoor.Age();
         const bool Visible=LastDoor.Reveal(World,Phase==EPhase::Merged || Phase==EPhase::Opening,Delta,Dt);
         const double Magic=LastDoor.Age();
-        if (Before<0. && Magic>=0.) Reply.Chime(World,.80f);
+        if (Before<0. && Magic>=0.) Reply.StormBell(World,EBell::Door);
         if (Before<FWLGLastDoor::Flash && Magic>=FWLGLastDoor::Flash) Reply.Glass(World,.65f);
         if (Waltz.Tick(PC,Pawn,Threshold,Dt,Cuts,Magic)) return;
         if (Phase==EPhase::Panorama)

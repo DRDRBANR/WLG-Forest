@@ -11,6 +11,19 @@ HEADER = (HERE / "WLGFoley.h").read_text(encoding="utf-8")
 
 
 class FoleyTest(unittest.TestCase):
+    def test_storm_bell_bindings(self):
+        winter = (HERE / "WLGWinter.h").read_text(encoding="utf-8")
+        before, rest = winter.split("void FinishWalk(", 1)
+        storm, after = rest.split("void Story(", 1)
+        self.assertNotIn(".Chime(", storm)
+        self.assertNotIn(".StormBell(", before + after)
+        self.assertIn("Reply.Chime(", after)
+        self.assertEqual(storm.count("Reply.StormBell("), 4)
+        for cue in ("Join", "Sweep", "Trail", "Door"):
+            self.assertIn("::" + cue + ")", storm)
+        self.assertIn("Reply.Glass(", storm)
+        self.assertIn("Reply.Portal(", storm)
+
     @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
     def test_waveforms_and_stop(self):
         # Only the UE types are stubbed. Capture what would reach SpawnSound2D.
@@ -70,13 +83,15 @@ struct UAudioComponent {
         return std::sqrt(sum/(b-a));
     }
 };
-UAudioComponent sounds[16];
+constexpr int capacity=24;
+UAudioComponent sounds[capacity];
 int count=0;
 namespace UGameplayStatics {
     UAudioComponent* SpawnSound2D(UWorld*, USoundWaveProcedural* w, float gain,float,float,
                                   void*, bool persist, bool destroy) {
         assert(!persist && destroy && !w->bLooping && w->NumChannels==1);
         assert(w->Samples.size()==std::round(w->Duration*24000));
+        assert(count < capacity);
         auto& c=sounds[count++];
         c.Gain=gain;
         c.Samples=w->Samples;
@@ -146,6 +161,49 @@ int main() {
     for (int i=11; i<14; ++i) assert(sounds[i].Rms()>30 && sounds[i].Rms()<3000);
     f.Tick(8.f);
     assert(sounds[12].Stops==1 && sounds[13].Stops==1);
+
+    // At the earliest normal reveal, the trail has finished but its cleanup
+    // timer still has 60 ms left. The door should be audible in that gap.
+    using B = WLGFoleyDSP::EStormBell;
+    const int first=count;
+    auto check = [&](B cue, double seconds) {
+        const int frames=int(std::round(seconds*24000));
+        int index=count;
+        f.StormBell(&w,cue);
+        assert(count==index+1);
+        const auto& c=sounds[index];
+        assert(c.Gain==1.f && int(c.Samples.size())==frames);
+        assert(c.Delay>=frames/24000. && c.Delay<=frames/24000.+.1);
+        // A quiet tail alone must not disguise an aggressive attack.
+        double loudest=0;
+        for (int i=0;i+2400<=frames;i+=240)
+            loudest=std::max(loudest,c.Rms(i,i+2400));
+        assert(loudest>100 && loudest<560);
+        assert(c.Rms(0,240)<.3*loudest && c.Rms(frames-480)<.1*loudest);
+        // A gain-only edit of the high, glassy catch cue must fail here.
+        // For a 1 kHz sine at 24 kHz, first-difference RMS is 0.261 of RMS.
+        double diff=0;
+        for (int i=1;i<frames;++i) {
+            double delta=c.Samples[i]-c.Samples[i-1];
+            diff+=delta*delta;
+        }
+        assert(std::sqrt(diff/frames)<.27*c.Rms());
+        for (int i=first;i<index;++i)
+            assert(!std::equal(c.Samples.begin(),c.Samples.begin()+24000,sounds[i].Samples.begin()));
+    };
+    check(B::Join,2.92);
+    // Without camera cuts a player already at the door can reveal it immediately.
+    f.Tick(.02f);
+    f.StormBell(&w,B::Door);
+    assert(count==first+1 && !sounds[first].Stops);
+    f.Tick(3.73f);
+    check(B::Sweep,2.64);
+    f.Tick(4.25f);
+    check(B::Trail,2.16);
+    f.Tick(2.40f);
+    check(B::Door,1.26);
+    f.Reset();
+    for (int i=first;i<count;++i) assert(sounds[i].Stops==1);
 }
 """
         source = code.replace("// FOLEY", HEADER[HEADER.index("#include <algorithm>"):])

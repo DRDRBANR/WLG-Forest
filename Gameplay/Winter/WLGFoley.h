@@ -15,7 +15,7 @@ namespace WLGFoleyDSP
 {
     constexpr int Rate = 24000;
     constexpr float Pi = 3.14159265f;
-    enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot, Count };
+    enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot, StormBell, Count };
 
     inline float Ease(float T)
     {
@@ -150,8 +150,88 @@ namespace WLGFoleyDSP
         }
     }
 
+    // LS_Lights only. Keep the existing Chime for dialogue and net catches.
+    enum class EStormBell { Join, Sweep, Trail, Door };
+
+    struct FBellPhrase
+    {
+        struct FStrike { float At, Hz, Level, Rise; };
+        float Duration;
+        static constexpr int NoteCount=5;
+        FStrike Notes[NoteCount];
+    };
+
+    inline const FBellPhrase& BellPhrase(EStormBell Cue)
+    {
+        // The quieter notes are sympathetic rings. Leave room for the glass at 1.36 s.
+        static constexpr FBellPhrase Phrases[] = {
+            {2.92f, {{.033f,698.46f,.86f,.033f}, {.147f,880.00f,.21f,.028f}, {.462f,523.25f,.76f,.048f},
+                     {.926f,587.33f,.51f,.056f}, {1.211f,880.00f,.19f,.065f}}},
+            {2.64f, {{.051f,440.00f,.73f,.052f}, {.191f,783.99f,.29f,.031f}, {.305f,698.46f,.22f,.046f},
+                     {.811f,523.25f,.64f,.051f}, {1.064f,783.99f,.15f,.063f}}},
+            {2.16f, {{.037f,783.99f,.48f,.041f}, {.256f,880.00f,.19f,.038f}, {.484f,698.46f,.67f,.047f},
+                     {.754f,440.00f,.38f,.067f}, {.998f,587.33f,.23f,.071f}}},
+            {1.26f, {{.026f,523.25f,.81f,.039f}, {.148f,783.99f,.21f,.036f}, {.303f,349.23f,.50f,.062f},
+                     {.369f,698.46f,.18f,.049f}, {.545f,523.25f,.21f,.056f}}}
+        };
+        return Phrases[std::clamp(int(Cue),0,3)];
+    }
+
+    inline void StormBells(std::int16_t* Out, int Count, EStormBell Cue)
+    {
+        // Closely spaced modes give a slow shimmer. The upper modes
+        // follow small brass bells (2.68 and 2.73 times the fundamental),
+        // but fade quickly. No impulse, noise burst or high-pitched chirp.
+        struct FMode
+        {
+            float X, Y, C, S;
+            void Set(float Hz, float Level, float Decay)
+            {
+                const float Step=2.f*Pi*Hz/Rate, R=std::exp(-Decay/Rate);
+                X=Level; Y=0.f;
+                C=R*std::cos(Step); S=R*std::sin(Step);
+            }
+            float Next()
+            {
+                const float Temp=X*C-Y*S;
+                Y=Y*C+X*S;
+                X=Temp;
+                return Y;
+            }
+        };
+        const auto& Phrase=BellPhrase(Cue);
+        FMode Modes[FBellPhrase::NoteCount][7];
+        for (int J=0; J<FBellPhrase::NoteCount; ++J)
+        {
+            const float Hz=Phrase.Notes[J].Hz;
+            auto& M=Modes[J];
+            M[0].Set(Hz, .67f,2.01f);
+            M[1].Set(Hz+2.32f+.51f*J, .26f,2.44f);
+            M[2].Set(Hz*2.681f, .265f,4.27f);
+            M[3].Set(Hz*2.728f, .155f,5.63f);
+            M[4].Set(Hz*4.216f, .074f,9.42f);
+            M[5].Set(Hz*1.499f+1.6f, .144f,3.39f);
+            M[6].Set(Hz*2.681f-5.73f, .115f,4.24f);
+        }
+        for (int I=0; I<Count; ++I)
+        {
+            float Mix=0.f;
+            for (int J=0; J<FBellPhrase::NoteCount; ++J)
+            {
+                const auto& Note=Phrase.Notes[J];
+                const float D=float(I)/Rate-Note.At;
+                if (D<=0.f) continue;
+                float Ring=0.f;
+                for (auto& Mode:Modes[J]) Ring+=Mode.Next();
+                Mix+=Note.Level*Ease(D/Note.Rise)*Ring;
+            }
+            Out[I]=Sample(.048f*Mix*Ease(float(Count-1-I)/(.32f*Rate)));
+        }
+    }
+
     inline void Render(std::int16_t* Out, int Count, ECue Kind, int Variant)
     {
+        if (Kind == ECue::StormBell) { StormBells(Out,Count,EStormBell(Variant)); return; }
         if (Kind == ECue::Question) { Question(Out,Count); return; }
         if (Kind == ECue::Murmur) { Murmur(Out,Count,Variant); return; }
         FNoise Noise{0xa329b3u + std::uint32_t(Kind) + 1153u*std::uint32_t(Variant)};
@@ -267,6 +347,7 @@ class FWLGFoley
             Left = 0.f;
         }
     };
+    static constexpr float CleanupDelay=.30f;
     FClip Clips[int32(ECue::Count)]; // A repeated cue replaces only its own stream.
 
     void Play(UWorld* World, ECue Kind, float Seconds, int32 Variant=0, float Gain=1.f)
@@ -291,7 +372,7 @@ class FWLGFoley
             // audio clock even if gameplay pauses, with a game tick backstop.
             C->StopDelayed(Wave->Duration+.06f);
             Clip.Source = C;
-            Clip.Left = Wave->Duration+.30f;
+            Clip.Left = Wave->Duration+CleanupDelay;
         }
     }
 
@@ -301,6 +382,14 @@ public:
     void Crack(UWorld* W) { Play(W, ECue::Crack, .49f); }
     void Portal(UWorld* W) { Play(W, ECue::Portal, 1.1f); }
     void Chime(UWorld* W, float Gain=1.f) { Play(W, ECue::Chime, 1.77f, 0, Gain); }
+    void StormBell(UWorld* W, WLGFoleyDSP::EStormBell Cue)
+    {
+        // With cuts skipped the door may appear immediately after joining.
+        // Let that first phrase finish instead of cutting or doubling it.
+        const auto& Playing=Clips[int32(ECue::StormBell)];
+        if (Playing.Source.IsValid() && Playing.Left>CleanupDelay) return;
+        Play(W, ECue::StormBell, WLGFoleyDSP::BellPhrase(Cue).Duration, int32(Cue));
+    }
     void Radio(UWorld* W) { Play(W, ECue::Radio, .43f); }
     void Question(UWorld* W) { Play(W, ECue::Question, 1.49f); }
     void Wind(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Wind, 7.3f, Variant, Gain); }
