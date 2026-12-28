@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -14,6 +15,12 @@
 #include "Math/RotationMatrix.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+#include "WLGGlove.h"
+#include "WLGFieldKit.h"
+#include "WLGJarLabel.h"
+#include "WLGFlyingMitten.h"
+#include "WLGPlayerBody.h"
+#include "UObject/StrongObjectPtr.h"
 
 // Local, headless first-person rig. World-sized boots/coat follow the capsule.
 // The moving arms and tools use the camera's first-person near-depth transform.
@@ -23,14 +30,34 @@ class FWLGHands
     using FPart = TWeakObjectPtr<UStaticMeshComponent>;
     struct FSide
     {
-        FPart Upper, Sleeve, Mitten, Tool, Thigh, Shin, Boot;
-        double Lift = 0.;
+        FPart Upper, Sleeve, Palm, Tool, Thigh, Shin, Boot;
+        FWLGGlove Fingers;
+        FWLGFlyingMitten Cloth;
+        TWeakObjectPtr<UProceduralMeshComponent> Delivery, BareHand;
+        FPart Courier, StaticCopy;
+        bool Covered = false;
+        FTransform PickupFrom = FTransform::Identity;
+        bool FromWorld = false;
+        double Lift = 0., Curl = 0.;
     };
     FSide Left, Right;
-    FPart Coat, Guest, Pins[2], Jar, Loop;
+    FWLGPlayerBody BodyRig;
+    TStrongObjectPtr<UStaticMesh> KnitPalm;
+    double WelcomeTime = -1., WelcomePose = 0.;
+    bool Welcomed = false, Rehearsal = false;
+    bool IntroCamera = false;
+    FPart Coat, Guest, Pins[2], Jar, Loop, HandJar, Captives[2], Lid, Pen, Prisoner, JarHinge;
+    FWLGJarLabel Label;
+    bool BeltNamed=false;
+    double Press=0., Write=0., Letter=0., PresentJar=0.;
+    double ShowCatch = 0., TowardJar = 0.;
+    double DoorRaise=0., DoorHit=0.;
+    bool TakingPicks=false;
+    bool Pinching = false;
     TWeakObjectPtr<APawn> Walker;
     TWeakObjectPtr<UCameraComponent> Camera;
-    TArray<FPart> Parts;
+    TWeakObjectPtr<UPointLightComponent> HandLight;
+    TArray<TWeakObjectPtr<UPrimitiveComponent>> Parts;
     float OldScale = 1.f;
     bool OldEnabled = false, Shown = false, Ready = false;
     double Clock = 0., Step = 0., Pace = 0., Heat = 0., Inspect = 0., SweepTime = 1., NetTime = 0.;
@@ -59,7 +86,7 @@ class FWLGHands
     // Make each garment once, then instance the same meshes on both sides.
     // Axis +Z runs along the bone, +X points towards the front of the coat.
     static UStaticMesh* Sew(TArray<FRing> Rings, TArray<UMaterialInterface*> Fabric,
-                            bool Cuff = false)
+                            bool Cuff = false, bool Palm = false, FMeshDescription* PatternCopy = nullptr)
     {
         int32 Pattern = -1;
         if (Cuff)
@@ -71,8 +98,12 @@ class FWLGHands
                 Rings.Add(FRing{21. + .73*I, R, R+.17});
             }
             Rings.Add(FRing{30.4,5.75,5.9,0.,1});
-            Rings.Add(FRing{31.,5.46,5.6});
-            Rings.Add(FRing{31.2,.1,.1});
+            Rings.Add(FRing{31.,5.46,5.6,0.,1});
+            Rings.Add(FRing{31.16,5.1,5.35});
+            Rings.Add(FRing{31.04,4.75,5.03});
+            Rings.Add(FRing{30.32,4.18,4.73});
+            Rings.Add(FRing{29.64,3.54,4.24});
+            Rings.Add(FRing{29.34,.1,.1});
         }
         FMeshDescription M;
         FStaticMeshAttributes A(M);
@@ -94,14 +125,18 @@ class FWLGHands
             A.GetPolygonGroupMaterialSlotNames()[Id] = Mat->GetFName();
             Slots.Emplace(Mat, Mat->GetFName());
         }
-        const int32 Count = Cuff ? 48 : 24;
+        const int32 Count = Palm ? 72 : 48;
         M.ReserveNewTriangles(Count * (Rings.Num()-1)*2);
         TArray<FVertexID> Vertices;
-        auto Point = [&Rings, Count](int32 Row, int32 Col)
+        auto Point = [&Rings, Count, Palm](int32 Row, int32 Col)
         {
             const FRing& R = Rings[Row];
             const double T = (2.*UE_DOUBLE_PI/Count)*Col;
-            return FVector(R.XOffset + R.XRadius*FMath::Cos(T),R.YRadius*FMath::Sin(T),R.Z);
+            const double X = FMath::Cos(T), Y = FMath::Sin(T);
+            // Rounded rectangular palm, raised ribs on the elastic cuff.
+            const double Rib = Palm && R.Z<3.1 ? 1.+.032*FMath::Cos(T*24.) : 1.;
+            const double Pad = Palm && R.Z>=4. ? 1.+.48*Y*Y : 1.;
+            return FVector(R.XOffset + Rib*Pad*R.XRadius*X,Rib*R.YRadius*Y,R.Z);
         };
         for (int32 Row=0; Row<Rings.Num(); ++Row)
             for (int32 Col=0; Col<Count; ++Col)
@@ -126,19 +161,91 @@ class FWLGHands
             for (int32 Col=0; Col<Count; ++Col)
             {
                 const bool Thread = Cuff && Row>=Pattern && Row<Pattern+12 && Stitch(Row-Pattern,Col);
-                const auto Group = Groups[Thread ? 1 : Rings[Row].Fabric];
+                const bool Patch = Palm && Rings[Row].Z>=4. && Col>=20 && Col<52;
+                const auto Group = Groups[Thread ? 1 : Patch ? 2 : Rings[Row].Fabric];
                 const FVertexInstanceID A0[] = {Corner(Row,Col),Corner(Row+1,Col),Corner(Row,Col+1)};
                 const FVertexInstanceID A1[] = {Corner(Row,Col+1),Corner(Row+1,Col),Corner(Row+1,Col+1)};
                 M.CreateTriangle(Group,A0);
                 M.CreateTriangle(Group,A1);
             }
+        if (Palm)
+        {
+            // Blue Hour's raised snowflake and marigold knots follow the
+            // curved back of the glove. They share its static mesh and slots.
+            auto Surface = [&Rings](FVector2D P)
+            {
+                int32 I = 1;
+                while (I<Rings.Num()-1 && Rings[I].Z<P.Y) ++I;
+                const FRing& Lo = Rings[I-1];
+                const FRing& Hi = Rings[I];
+                const double T = (P.Y-Lo.Z)/(Hi.Z-Lo.Z);
+                const double V = P.X/FMath::Lerp(Lo.YRadius,Hi.YRadius,T);
+                const double X = FMath::Lerp(Lo.XOffset,Hi.XOffset,T) +
+                    FMath::Lerp(Lo.XRadius,Hi.XRadius,T)*FMath::Sqrt(1.-V*V)*(1.+.48*V*V);
+                return FVector(X+.04,P.X,P.Y);
+            };
+            auto Thread = [&](FVector2D From, FVector2D To, double Radius, int32 Material)
+            {
+                const FVector Start = Surface(From), Finish = Surface(To);
+                const FVector Axis = (Finish-Start).GetSafeNormal();
+                const FVector Width = FVector::CrossProduct(Axis,FVector::ForwardVector).GetSafeNormal();
+                const FVector Out = FVector::CrossProduct(Width,Axis);
+                constexpr int32 Steps = 12;
+                FVertexInstanceID Ids[2][Steps];
+                for (int32 Row=0; Row<8; ++Row)
+                {
+                    const double Latitude = (Row%4- (Row<4 ? 3 : 0))*(1.56/3.);
+                    const FVector Center = Row<4 ? Start : Finish;
+                    for (int32 J=0; J<Steps; ++J)
+                    {
+                        const double Angle = (2.*UE_DOUBLE_PI/Steps)*J;
+                        const FVector Radial = Out*FMath::Cos(Angle)+Width*FMath::Sin(Angle);
+                        const FVector N = Radial*FMath::Cos(Latitude)+Axis*FMath::Sin(Latitude);
+                        const auto V = M.CreateVertex();
+                        XYZ[V] = FVector3f(Center+Radius*N);
+                        const auto Id = M.CreateVertexInstance(V);
+                        Ids[Row%2][J] = Id;
+                        Normals[Id] = FVector3f(N);
+                        Tangents[Id] = FVector3f(FVector::CrossProduct(Axis,Radial));
+                        Signs[Id] = 1.f;
+                        Colors[Id] = FVector4f(1.f,1.f,1.f,1.f);
+                        UV.Set(Id,0,FVector2f(float(J)/Steps,float(Row)/7.f));
+                    }
+                    if (Row==0) continue;
+                    const auto* Prev = Ids[1-Row%2];
+                    const auto* Next = Ids[Row%2];
+                    for (int32 J=0; J<Steps; ++J)
+                    {
+                        const int32 K = (J+1)%Steps;
+                        const FVertexInstanceID T0[] = {Prev[J],Next[J],Prev[K]};
+                        const FVertexInstanceID T1[] = {Prev[K],Next[J],Next[K]};
+                        M.CreateTriangle(Groups[Material],T0);
+                        M.CreateTriangle(Groups[Material],T1);
+                    }
+                }
+            };
+            const FVector2D Center(0.,7.3);
+            for (int32 I=0; I<6; ++I)
+            {
+                const double T = I*(UE_DOUBLE_PI/3.);
+                const FVector2D Dir(FMath::Sin(T),FMath::Cos(T)), Branch(Dir.Y,-Dir.X);
+                Thread(Center,Center+Dir*2.22,.136,1);
+                for (double Side : {-1.,1.})
+                    Thread(Center+Dir*1.16,Center+Dir*1.67+Branch*(Side*.53),.095,1);
+            }
+            for (double Z : {4.57,10.05})
+                for (int32 I=-2; I<=2; ++I)
+                    Thread(FVector2D(I*1.13,Z),FVector2D(I*1.13,Z+.055),.172,3);
+        }
         auto* Mesh = NewObject<UStaticMesh>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
         Mesh->SetStaticMaterials(Slots);
         UStaticMesh::FBuildMeshDescriptionsParams Params;
         Params.bFastBuild = true;
         Params.bMarkPackageDirty = false;
         Params.bCommitMeshDescription = false;
-        return Mesh->BuildFromMeshDescriptions({&M},Params) ? Mesh : nullptr;
+        if (!Mesh->BuildFromMeshDescriptions({&M},Params)) return nullptr;
+        if (PatternCopy) *PatternCopy = MoveTemp(M);
+        return Mesh;
     }
 
     static UStaticMesh* Prop(const TCHAR* Key)
@@ -148,14 +255,10 @@ class FWLGHands
         return LoadObject<UStaticMesh>(nullptr,*Path);
     }
 
-    UStaticMeshComponent* Add(UStaticMesh* Mesh, bool Arm = false)
+    void Attach(UPrimitiveComponent* C, USceneComponent* Parent, bool Arm)
     {
-        APawn* P = Walker.Get();
-        if (!Mesh || !P) return nullptr;
-        auto* C = NewObject<UStaticMeshComponent>(P,NAME_None,RF_Transient);
-        C->SetupAttachment(P->GetRootComponent());
+        C->SetupAttachment(Parent);
         C->SetMobility(EComponentMobility::Movable);
-        C->SetStaticMesh(Mesh);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetGenerateOverlapEvents(false);
         C->SetCanEverAffectNavigation(false);
@@ -167,6 +270,15 @@ class FWLGHands
         if (Arm) C->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
         C->RegisterComponent();
         Parts.Add(C);
+    }
+
+    UStaticMeshComponent* Add(UStaticMesh* Mesh, bool Arm = false)
+    {
+        APawn* P = Walker.Get();
+        if (!Mesh || !P) return nullptr;
+        auto* C = NewObject<UStaticMeshComponent>(P,NAME_None,RF_Transient);
+        C->SetStaticMesh(Mesh);
+        Attach(C,P->GetRootComponent(),Arm);
         return C;
     }
 
@@ -202,19 +314,33 @@ class FWLGHands
 
     // Each item's pivot is its actual rest-pose socket, in UE centimetres.
     // The handheld set stays clear of the centre of the frame when idle.
-    static FTransform Gear(bool Radio, double Raise, double Swing)
+    static FTransform Gear(bool Radio, double Raise, double Time)
     {
         if (Radio)
-            return FTransform(FRotator(14.+7.*Raise,156.+14.*Raise,-5.+3.*Raise),
-                              FVector(45.-4.*Raise,-17.+7.*Raise,-13.7+10.*Raise));
-        return FTransform(FRotator(-67.-13.*Swing,27.-49.*Swing,4.-21.*Swing),
-                          FVector(46.+7.*Swing,19.-22.*Swing,-13.5+9.5*Swing));
+            return FTransform(FRotator(-12.-10.*Raise,195.+7.*Raise,-5.+3.*Raise),
+                              FVector(45.-4.*Raise,-17.+7.*Raise,-11.+7.*Raise));
+        // The rim lies in the local YZ plane. Rotate about its Y axis:
+        // the opening (+X) is tangent to the descending arc, bag trailing.
+        const double Lift=SwingWeight(Time);
+        const double Cut=FMath::SmoothStep(.16,.42,Time);
+        return FTransform(FRotator(-67.+Lift*(10.-48.*Cut),27.-35.*Lift,4.-4.*Lift),
+                          FVector(46.-Lift,19.-9.5*Lift,-8.5+Lift*(2.-4.*Cut)));
+    }
+
+    static double SwingWeight(double Time)
+    {
+        return FMath::SmoothStep(0.,.16,Time)*(1.-FMath::SmoothStep(.42,.75,Time));
     }
 
     // Both contact frames are measured from the pickup, matching the sound cue.
     static double Bounce(double Time)
     {
         return 1.65*FMath::Square(FMath::Sin(UE_DOUBLE_PI*FMath::Clamp((Time-1.315)/.235,0.,1.)));
+    }
+
+    static double ShowCuff(double Time)
+    {
+        return FMath::SmoothStep(.47,1.05,Time)*(1.-FMath::SmoothStep(1.95,2.52,Time));
     }
 
     static FRotator PinAngle(double Side, double Time)
@@ -228,17 +354,19 @@ class FWLGHands
         return FRotator(-16.+Dip,0.,Side*8.);
     }
 
-    // The mitten shortens when it curls. Move the pair of FX_Jaw anchors
-    // with FX_Peg, but keep the wooden pegs full-size as the cloth stretches.
+    // Clip onto the outer edge of the cuff so the jaws remain visible when
+    // the wrist turns to align with the inclined net.
     static FTransform PinPose(const FTransform& Hand, double Side, double Time)
     {
-        const FVector Anchor = Hand.TransformPosition(FVector(3.8,Side*1.1,2.4));
-        const FQuat Q = Hand.GetRotation()*PinAngle(Side,Time).Quaternion();
-        return FTransform(Q,Anchor-Q.RotateVector(FVector(0.,0.,.8)));
+        const FQuat Edge = FRotator(0.,-48.,0.).Quaternion();
+        const FVector Anchor = Hand.TransformPosition(Edge.RotateVector(FVector(5.33,Side*1.1,-.55)));
+        const FQuat Q = Hand.GetRotation()*Edge*PinAngle(Side,Time).Quaternion();
+        return FTransform(Q,Anchor-Q.RotateVector(FVector(0.,0.,.8)*Hand.GetScale3D()),Hand.GetScale3D());
     }
 
     void Visitor(const FTransform& Hand, const FTransform& View, bool HasPegs)
     {
+        HasPegs = HasPegs && WelcomeTime<0. && !Welcomed;
         const FTransform Inner = PinPose(Hand,1.,NetTime);
         for (auto& Pin : Pins)
             if (Pin->IsVisible()!=HasPegs) Pin->SetVisibility(HasPegs);
@@ -275,58 +403,185 @@ class FWLGHands
         Jar->SetWorldTransform(FTransform(Q,Hinge-Q.RotateVector(FVector(-5.1,0.,16.1)))*Feet);
     }
 
+    // Solve the two rigid links in the same frame as the wrist. Transporting
+    // the elbow pole from +X avoids the flip of a projected pole when the
+    // player looks down. The extra 1.5 cm reserve keeps the arm off full lock.
+    static void SolveArm(double Sign, FVector Shoulder, FVector& Wrist, FVector& Elbow, FVector& Aim,
+                         double Open = 0.)
+    {
+        FVector Delta = Wrist-Shoulder;
+        Delta.X = FMath::Max(2.,Delta.X);
+        const double Span = FMath::Clamp(Delta.Size(),26.,63.5);
+        const FVector Axis = Delta.GetSafeNormal();
+        Wrist = Shoulder+Axis*Span;
+        const FVector CarryPole = Sign<0. ? FVector(0.,-.74,-.67) : FVector(0.,.95,-.31);
+        const FVector Pole = FMath::Lerp(CarryPole,FVector(0.,Sign*.56,-.83),Open).GetSafeNormal();
+        const FVector Bend = Pole-(Axis+FVector::ForwardVector)*(FVector::DotProduct(Axis,Pole)/(1.+Axis.X));
+        const double Along = (Span*Span+34.*34.-31.*31.)/(2.*Span);
+        Elbow = Shoulder+Axis*Along+Bend*FMath::Sqrt(34.*34.-Along*Along);
+
+        const FVector Forearm = (Wrist-Elbow).GetSafeNormal();
+        const double Cos = FVector::DotProduct(Aim,Forearm);
+        if (Cos<.8660254037844386) // 30 degrees of wrist flexion
+        {
+            const FVector Offset = (Aim-Forearm*Cos).GetSafeNormal();
+            Aim = Offset.IsNearlyZero() ? Forearm : Forearm*.8660254037844386+Offset*.5;
+        }
+    }
+
     void Arm(FSide& Side, double Sign, const FTransform& View, const FTransform& Body, bool Held, bool HasPegs)
     {
         const bool Radio = Sign<0.;
         const double Swing = Radio ? 0. : Sweep(SweepTime);
-        const double Pickup = HasPegs ? FMath::SmoothStep(0.,.27,Side.Lift) : 1.;
-        const double Reach = FMath::SmoothStep(HasPegs ? .27 : 0.,1.,Side.Lift);
-        const double Lift = Reach * (1.-Reach)*4.;
+        const double Reach = FMath::SmoothStep(0.,.37,Side.Lift);
+        const double Contact = FMath::SmoothStep(.25,.39,Side.Lift);
+        const double Close = FMath::SmoothStep(.30,.81,Side.Lift)*(1.-FMath::SmoothStep(.45,.82,WelcomePose));
+        const double Raise = FMath::SmoothStep(.39,1.,Side.Lift);
+        Side.Curl = !Radio && Held && Side.Covered && !Pinching ?
+            (Side.FromWorld ? FMath::SmoothStep(.25,.45,Side.Lift) : FMath::SmoothStep(.06,.34,Side.Lift)) : 0.;
+        const double Lift = Raise*(1.-Raise)*4.;
         const double Strum = FMath::Sin(Step*UE_DOUBLE_PI)*Pace*Sign;
         const double Breath = .45*FMath::Sin(Clock*2.);
         const FVector Bob(.8*Strum,.55*Strum,Breath+.56*Pace*FMath::Cos(Step*UE_DOUBLE_PI*2.));
-        FTransform Item = Gear(Radio, Inspect, Swing);
-        if (HasPegs && Reach<1.)
-            Item.SetRotation(FRotator(0.,58.*(1.-Reach),0.).Quaternion()*Item.GetRotation());
-        const FVector Grip = Item.GetTranslation() + Bob +
-            FVector(Lift*7.,Sign*Lift*4., -25.*(1.-Reach) + 2.8*Lift);
+        FTransform Item = Gear(Radio, Inspect, SweepTime);
+        FVector Grip = Item.GetTranslation() + Bob;
         const FVector Socket = Radio ? FVector(0.,0.,5.) : FVector(0.,0.,13.5);
-        Item.SetTranslation(Grip - Item.GetRotation().RotateVector(Socket));
-        const bool Carry = Held && Pickup>=1.;
-        if (Carry) Side.Tool->SetWorldTransform(Item * View);
-        if (Side.Tool->IsVisible()!=Carry) Side.Tool->SetVisibility(Carry);
-
-        const FVector Fingers = Radio ? FVector(.82,-.16,.41) : FVector(.76,.11,.61);
-        const FVector Back = Radio ? FVector(-.4,-1.,.15) : FVector(-.95,.4,.31);
-        const FQuat Grasp = FRotationMatrix::MakeFromZX(Fingers,Back).ToQuat();
-        const double Curl = Radio ? .75 : .74;
-        const FVector HeldWrist = Grip - Grasp.RotateVector(FVector(Radio ? -7.2 : -6.,0.,13.*Curl));
+        double Scale = 1.;
+        FQuat StartRotation = Item.GetRotation();
+        if (Held && !Side.FromWorld)
+        {
+            const double Draw = FMath::SmoothStep(0.,1.,Side.Lift);
+            const FQuat Stowed = (Radio ? FRotator(-6.,209.,-14.) : FRotator(-48.,72.,11.)).Quaternion();
+            Item.SetRotation(FQuat::Slerp(Stowed,Item.GetRotation(),Draw));
+            Grip=FMath::Lerp(FVector(22.,Sign*36.,-70.),Grip,Draw);
+            StartRotation=Item.GetRotation();
+        }
+        else if (Held && Raise<1.)
+        {
+            // The first sample matches the world prop. Keep the arm at full
+            // scale and roll the prop into a comfortable grip as we reach it.
+            FVector Source(46.,Sign*17.,-24.);
+            const FQuat Pickup = (Radio ? FRotator(-5.,185.,-4.) : FRotator(-18.,51.,-7.)).Quaternion();
+            StartRotation = Pickup;
+            if (Side.FromWorld)
+            {
+                const FVector Start = View.InverseTransformPosition(Side.PickupFrom.TransformPosition(Socket));
+                const double Distance = FMath::Max(1.,Start.Size());
+                const double Ratio = FMath::Min(1.,56./Distance);
+                const double InFront = FMath::SmoothStep(.18,.67,Start.X/Distance)*FMath::SmoothStep(8.,30.,Start.X);
+                Source = FMath::Lerp(Source,Start*Ratio,InFront);
+                // Match the apparent size on the rack until the fingers
+                // reach the handle. Bring the hoop forward only on lift.
+                Scale = FMath::Lerp(1.,Ratio,InFront*(1.-(Radio ? Reach : Raise)));
+                StartRotation = FQuat::Slerp(Pickup,View.GetRotation().Inverse()*Side.PickupFrom.GetRotation(),InFront);
+            }
+            Item.SetRotation(FQuat::Slerp(Radio ? Pickup : StartRotation,Item.GetRotation(),Raise));
+            Grip = FMath::Lerp(Source,Grip,Raise)+FVector(3.*Lift,-Sign*6.*Lift,10.*Lift);
+        }
+        // The shaft points down from the wrist. Lift the entire grip for
+        // both taps so the visitor's perch stays on screen at 21:9.
+        if (HasPegs) Grip += FVector(1.,-7.5,10.)*ShowCuff(NetTime);
+        // The finger row follows the long axis of each prop. The measured
+        // offsets seat the 47 mm net grip and the rectangular radio separately.
+        const FQuat Align = FRotationMatrix::MakeFromXY(
+            Radio ? FVector(0.,1.,0.) : FVector::ForwardVector,FVector(0.,0.,Sign)).ToQuat();
+        const FQuat Grasp = Item.GetRotation()*Align;
+        const FVector SocketInHand = Radio ? FVector(-6.1,0.,8.35) : FWLGFlyingMitten::NetSocket();
+        const FVector HeldWrist = Grip-Grasp.RotateVector(SocketInHand);
         const double Shiver = Heat*FMath::Sin(Clock*15.+Sign)*.48;
         const FVector AtFire(39.+Shiver,Sign*(13.5+1.6*FMath::Sin(Clock*2.)), -14.5+Breath+Shiver);
         const FQuat Palms = FRotationMatrix::MakeFromZX(
             FVector(.69,-Sign*.23,.68),FVector(-.83,Sign*.15,.38)).ToQuat();
         const FQuat Relax = FRotationMatrix::MakeFromZX(FVector(.27,-Sign*.05,-1.),FVector(0.,Sign,0.)).ToQuat();
-        const FVector Hanging(16.+12.*Strum,Sign*27.,-61.+2.*FMath::Abs(Strum));
-        // Show the two pegs after removing the shirt, then reach down for the net.
+        const FVector Hanging(12.+10.*Strum,Sign*27.,-78.+2.*FMath::Abs(Strum));
+        // Keep the cuff pose available for the peg animation.
         const double Check = HasPegs ? CheckCuff : 0.;
         const FVector Cuff = FVector(37.,16.,-15.5)+Bob;
-        const FTransform Space(Held ? View.GetRotation() :
-            FQuat::Slerp(Body.GetRotation(),View.GetRotation(),FMath::Max(Heat,Check)),View.GetTranslation());
-        const FVector Wrist = Held ? FMath::Lerp(Cuff,HeldWrist,Pickup) :
+        const FQuat Examine = FRotationMatrix::MakeFromZX(FVector(.76,.11,.61),FVector(-.95,.4,.31)).ToQuat();
+        // Blend the whole first-person rig into view space. Mixing a
+        // yaw-only shoulder with pitched hand targets used to stretch and
+        // reverse the forearm when the eye tilted through the horizon.
+        const double Rap=Radio ? 0. : DoorRaise;
+        const double Follow = FMath::Max(FMath::Max(ShowCatch,Rap),Held ? (HasPegs ? 1. : Reach) : FMath::Max(Heat,Check));
+        const FTransform Space(FQuat::Slerp(Body.GetRotation(),View.GetRotation(),Follow),View.GetTranslation());
+        FVector Wrist = Held ? FMath::Lerp(HasPegs ? Cuff : Hanging,HeldWrist,Reach) :
             FMath::Lerp(FMath::Lerp(Hanging,AtFire,Heat),Cuff,Check);
-        const FQuat Pose = Held ? Grasp : FQuat::Slerp(FQuat::Slerp(Relax,Palms,Heat),Grasp,Check);
-        FVector Elbow(13.+2.*Strum,Sign*29.,-42.);
+        FQuat Pose = Held ? FQuat::Slerp(HasPegs ? Examine : Relax,Grasp,Reach) :
+            FQuat::Slerp(FQuat::Slerp(Relax,Palms,Heat),Examine,Check);
+        const double Offer = FMath::SmoothStep(.45,1.,WelcomePose);
+        if (WelcomePose>0.)
+        {
+            // Tools go below the lower edge before the hands come back open.
+            const double Lower = FMath::SmoothStep(0.,.45,WelcomePose);
+            const FVector Down(26.,Sign*23.,-69.);
+            const FQuat Park = FRotationMatrix::MakeFromYZ(FVector(.15*Sign,.12,-Sign),FVector(1.,-Sign*.25,0.)).ToQuat();
+            const FQuat Open = FRotationMatrix::MakeFromZX(
+                FVector(.74,-Sign*.16,.67),FVector(-.67,Sign*.17,.74)).ToQuat();
+            Wrist = FMath::Lerp(FMath::Lerp(Wrist,Down,Lower),FVector(39.,Sign*13.,-12.),Offer);
+            Pose = FQuat::Slerp(FQuat::Slerp(Pose,Park,Lower),Open,Offer);
+        }
+        if (ShowCatch>0.)
+        {
+            FVector Target = Radio ? FVector(40.,-18.,-7.3)+FVector(-1.,5.,.8)*PresentJar :
+                FVector(40.,16.,3.) + FVector(-3.,-9.,5.)*TowardJar;
+            if (!Radio)
+            {
+                Target=FMath::Lerp(Target,FVector(40.,27.,-18.),PresentJar);
+                Target=FMath::Lerp(Target,FVector(32.,7.+5.*(1.-Press),.65),Press);
+                const FVector Tip=FWLGJarLabel::Tip(Letter);
+                Target=FMath::Lerp(Target,FVector(29.,15.+Tip.Y,-6.+Tip.Z),Write);
+            }
+            const FQuat Bend = Radio ?
+                FRotationMatrix::MakeFromZX(FVector(.7,.57,.45),FVector(0.,-1.,.1)).ToQuat() :
+                FRotationMatrix::MakeFromZX(FVector(.24,-.96,.14),FVector(-.13,.14,1.)).ToQuat();
+            Wrist=FMath::Lerp(Wrist,Target+Bob*.28,ShowCatch);
+            Pose=FQuat::Slerp(Pose,Bend,ShowCatch);
+        }
+        if (Rap>0.)
+        {
+            // Lead with the knuckles. The shoulder, elbow and stitched mitten
+            // still follow the same two-link solve as the rest of the game.
+            const FQuat Fist=FRotationMatrix::MakeFromZX(
+                FVector(.70,-.16,.69),FVector(.55,.38,-.55)).ToQuat();
+            Wrist=FMath::Lerp(Wrist,FVector(32.+15.*DoorHit,13.-4.*DoorHit,-13.+5.*DoorHit),Rap);
+            Pose=FQuat::Slerp(Pose,Fist,Rap);
+            Side.Curl=FMath::Max(Side.Curl,.94*Rap);
+        }
         const FVector Shoulder(-8.,Sign*23.,-21.);
-        // Solve in the actual shoulder's frame. When aiming up or down the
-        // hands follow the view while the upper sleeves stay at the shoulders.
-        const FVector Root = Body.TransformPosition(Shoulder);
+        FVector Elbow, Aim = Pose.GetUpVector();
+        SolveArm(Sign,Shoulder,Wrist,Elbow,Aim,Offer);
+        Pose = FQuat::FindBetweenNormals(Pose.GetUpVector(),Aim)*Pose;
+        // Allow pronation around the round grip. The elbow solver must not
+        // rotate the mouth sideways during the cut.
+        const double Cutting=Held && !Radio && !HasPegs ? SwingWeight(SweepTime)*Raise : 0.;
+        if (Cutting>0.)
+            Pose=FQuat::Slerp(Pose,FRotationMatrix::MakeFromYZ(Item.GetRotation().GetUpVector(),
+                (Wrist-Elbow).GetSafeNormal()).ToQuat(),Cutting);
+        const FVector Root = Space.TransformPosition(Shoulder);
         const FVector Tip = Space.TransformPosition(Wrist);
         const FVector Joint = Space.TransformPosition(Elbow);
         const FVector Front = Space.GetRotation().GetUpVector();
         Bone(Side.Upper,Root,Joint,Space.GetRotation().GetForwardVector(),34.);
         Bone(Side.Sleeve,Joint,Tip,Front,31.);
-        const FTransform Hand(Pose,Wrist,FVector(1.,1.,Held ? Curl : FMath::Lerp(1.,Curl,Check)));
-        Side.Mitten->SetWorldTransform(Hand * Space);
+        const FTransform Hand(Pose,Wrist);
+        Side.Palm->SetWorldTransform(Hand * Space);
+        const bool ShowTool = Held && WelcomePose<=.45 && !Pinching && Rap==0.;
+        if (ShowTool)
+        {
+            // Transfer to the corrected wrist without separating the shaft
+            // from the fingers during swing, inspection or stowing.
+            const FQuat Rest=FQuat::Slerp(FQuat::Slerp(StartRotation,Item.GetRotation(),Reach),
+                                            Pose*Align.Inverse(),Contact);
+            const FQuat ToolRotation=FQuat::Slerp(Rest,Item.GetRotation(),Cutting);
+            const FVector Seat = FMath::Lerp(Grip,Hand.TransformPosition(SocketInHand),Contact);
+            Item = FTransform(ToolRotation,Seat-ToolRotation.RotateVector(Socket*Scale),FVector(Scale));
+            Side.Tool->SetWorldTransform(Item * View);
+        }
+        if (Side.Tool->IsVisible()!=ShowTool) Side.Tool->SetVisibility(ShowTool);
+        const double Flex = Held ? .75*(1.-Reach)+.22*Offer :
+            FMath::Lerp(.75,.18+.13*FMath::Sin(Clock*5.+Sign),Heat+Check-Heat*Check);
+        if (Pinching && !Radio) Side.Fingers.Pose(Sign,.65,.1,0.,false,true);
+        else if (!Side.Covered) Side.Fingers.Pose(Sign,FMath::Max(Close,Rap),Flex,Radio ? Inspect : Swing);
         if (!Radio) Visitor(Hand,Space,HasPegs);
     }
 
@@ -339,11 +594,63 @@ class FWLGHands
     }
 
 public:
+    void Knock(double Raise,double Hit) { DoorRaise=Raise; DoorHit=Hit; }
+    // Called after the normal first-person visibility pass. The cutaway
+    // camera only needs the receiving forearm, at world scale.
+    void TakePicks(const FTransform* Grip,double Curl,float Dt)
+    {
+        if (!Ready || (!Grip && !TakingPicks)) return;
+        auto* Soft=Right.Delivery.Get();
+        UPrimitiveComponent* Glove=Soft ? static_cast<UPrimitiveComponent*>(Soft) : Right.StaticCopy.Get();
+        UPrimitiveComponent* Hand=Right.Covered ? Glove : Right.BareHand.Get();
+        if (!Hand || !Right.Sleeve.IsValid() || !Right.Palm.IsValid()) return;
+        const bool Show=Grip && !Shown;
+        if (TakingPicks!=Show)
+        {
+            TakingPicks=Show;
+            for (auto* C : {Hand,static_cast<UPrimitiveComponent*>(Right.Sleeve.Get())})
+            {
+                C->SetOnlyOwnerSee(!Show);
+                C->SetVisibility(Shown || Show);
+            }
+        }
+        if (!Show) return;
+        const FVector Wrist=Grip->TransformPosition(-FWLGFlyingMitten::NetSocket());
+        const FTransform Pose(Grip->GetRotation(),Wrist);
+        const FVector Elbow=Wrist+Grip->TransformVectorNoScale(FVector(1.,-12.,-28.6));
+        Bone(Right.Sleeve,Elbow,Wrist,FVector::UpVector,31.);
+        Right.Palm->SetWorldTransform(Pose);
+        if (!Right.Covered) Right.Fingers.Pose(1.,Curl,.1,0.);
+        // The three handles fan out below the ring, wider than the net shaft.
+        else if (Soft) Right.Cloth.Tick(Pose,FTransform::Identity,Dt,1.,.79*Curl);
+        else Glove->SetWorldTransform(Pose);
+    }
+    void SetIntroCamera(bool Enabled) { IntroCamera = Enabled; }
+
+    void Welcome(bool Preview)
+    {
+        if (Ready && (Preview || !Welcomed) && WelcomeTime<0.)
+        {
+            WelcomeTime = 0.;
+            Rehearsal = Preview;
+        }
+    }
+
+    bool Welcoming() const { return WelcomeTime>=0.; }
+
+    void BeginPickup(bool Radio, const FTransform& Source)
+    {
+        FSide& Side = Radio ? Left : Right;
+        Side.PickupFrom = Source;
+        Side.FromWorld = true;
+        Side.Lift = 0.;
+    }
+
     bool RightPalm(FVector& WorldPosition) const
     {
-        const auto* Glove = Right.Mitten.Get();
+        const auto* Glove = Right.Palm.Get();
         if (!Ready || !Shown || !Glove || !Glove->IsVisible()) return false;
-        WorldPosition = Glove->GetComponentTransform().TransformPosition(FVector(-4.1,0.,13.));
+        WorldPosition = Glove->GetComponentTransform().TransformPosition(FVector(-2.4,0.,8.35));
         return true;
     }
 
@@ -355,13 +662,18 @@ public:
         Camera = Pawn->FindComponentByClass<UCameraComponent>();
         auto* L = Prop(TEXT("MittenL"));
         auto* R = Prop(TEXT("MittenR"));
+        auto* Ranger = Prop(TEXT("Ranger"));
         auto* Net = Prop(TEXT("Net"));
         auto* Radio = Prop(TEXT("Radio"));
         auto* Shirt = Prop(TEXT("Shirt"));
         auto* Hearth = Prop(TEXT("Hearth"));
-        if (!L || !R || !Net || !Radio || !Shirt || !Hearth) return false;
+        if (!L || !R || !Ranger || !Net || !Radio || !Shirt || !Hearth) return false;
+        auto* Skin = Ranger->GetMaterial(Ranger->GetMaterialIndex(TEXT("M_Fa_Skin")));
+        auto* Nail = Ranger->GetMaterial(Ranger->GetMaterialIndex(TEXT("M_Fa_Chest")));
+        if (!Skin || !Nail) return false;
         auto* Red = L->GetMaterial(L->GetMaterialIndex(TEXT("M_WinterKnit")));
         auto* Cream = L->GetMaterial(L->GetMaterialIndex(TEXT("M_Linen")));
+        auto* Gold = L->GetMaterial(L->GetMaterialIndex(TEXT("M_Marigold")));
         auto* Check = Shirt->GetMaterial(Shirt->GetMaterialIndex(TEXT("M_Plaid")));
         auto* Ink = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_Graphite")));
         auto* Sole = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_Grip")));
@@ -375,6 +687,15 @@ public:
         auto* Sleeve = Sew({{-4.,.1,.1},{-2.,7.,7.},{0.,8.5,8.8},{6.,8.8,8.9},
             {10.,8.,8.},{11.,8.4,8.5},{15.,7.4,7.6},{17.,7.8,7.9},{19.5,7.,7.1,0.,1}},
             {Red,Cream},true);
+        FMeshDescription PatternCopy;
+        KnitPalm.Reset(Sew({{-2.,.1,.1,0.,1},{-1.,3.55,4.2,0.,1},{-.2,3.8,4.55,0.,1},
+            {.25,3.88,4.64,0.,1},{.65,3.85,4.6,0.,1},{1.4,3.74,4.55,0.,1},{2.5,3.65,4.48,0.,1},
+            {2.8,3.67,4.51,0.,1},{3.1,3.6,4.37,0.,1},{3.45,3.1,4.04},{4.,2.55,4.06},
+            {4.75,2.4,4.18,-.07},{5.45,2.31,4.3,-.12},{6.7,2.29,4.52,-.13},
+            {7.8,2.26,4.64,-.14},{8.9,2.18,4.68,-.14},{9.5,2.07,4.59,-.13},
+            {10.,1.95,4.4,-.08},{10.55,1.77,4.08},{11.,1.48,3.87},{11.35,1.21,3.37},
+            {11.6,.68,2.76},{11.73,.1,.1}}, {Red,Cream,Hide,Gold},false,true,&PatternCopy));
+        if (!KnitPalm.IsValid()) return false;
         auto* Thigh = Sew({{-5.,.1,.1},{-2.,7.,7.},{1.,8.3,8.2},{7.,8.6,8.3},
             {10.,8.,8.3},{27.,11.,10.},{39.,11.8,10.5},{45.,10.,10.},{49.,.1,.1}}, {Ink});
         auto* Shin = Sew({{0.,6.,6.},{10.,7.3,7.},{14.,8.,8.},{17.,7.5,7.7},
@@ -388,8 +709,36 @@ public:
             const bool IsLeft = Side==&Left;
             Side->Upper = Add(Upper,true);
             Side->Sleeve = Add(Sleeve,true);
-            Side->Mitten = Add(IsLeft ? L : R,true);
+            Side->Palm = Add(KnitPalm.Get(),true);
+            const FProcMeshSection* Pocket = nullptr;
+            if (Side->Palm.IsValid())
+            {
+                Side->Palm->SetStaticMesh(nullptr);
+                Side->Palm->ComponentTags.Add(TEXT("WLG_Wrist"));
+                auto* Fingers = NewObject<UProceduralMeshComponent>(Pawn,NAME_None,RF_Transient);
+                Side->Fingers.Build(Fingers,IsLeft ? -1. : 1.,Skin,Nail);
+                Side->BareHand = Fingers;
+                Fingers->ComponentTags.Add(TEXT("WLG_BareHand"));
+                Pocket = Fingers->GetProcMeshSection(3);
+                Attach(Fingers,Side->Palm.Get(),true);
+            }
+            Side->Courier = Add(Prop(IsLeft ? TEXT("EmberGold") : TEXT("Ember1001")),true);
+            auto* Fabric = NewObject<UProceduralMeshComponent>(Pawn,NAME_None,RF_Transient);
+            // BlueHour names the mittens as viewed in the catalogue. In
+            // wrist space the right thumb sits at +Y (the MittenL mesh).
+            if (Side->Cloth.Build(Fabric,IsLeft ? R : L,KnitPalm.Get(),PatternCopy,Pocket))
+            {
+                Side->Delivery = Fabric;
+                Fabric->ComponentTags.Add(TEXT("WLG_WornMitten"));
+                Attach(Fabric,Pawn->GetRootComponent(),true);
+            }
+            else
+            {
+                Side->StaticCopy = Add(IsLeft ? R : L,true);
+                if (Side->StaticCopy.IsValid()) Side->StaticCopy->ComponentTags.Add(TEXT("WLG_WornMitten"));
+            }
             Side->Tool = Add(IsLeft ? Radio : Net,true);
+            if (Side->Tool.IsValid()) Side->Tool->ComponentTags.Add(IsLeft ? TEXT("WLG_RadioHand") : TEXT("WLG_NetHand"));
             Side->Thigh = Add(Thigh);
             Side->Shin = Add(Shin);
             Side->Boot = Add(Boot);
@@ -397,10 +746,38 @@ public:
         Guest = Add(Prop(TEXT("Ember1001")),true);
         auto* Peg = Prop(TEXT("Peg"));
         for (auto& Pin : Pins) Pin = Add(Peg,true);
-        Jar = Add(Prop(TEXT("Jar")));
+        // The original prop has a closed lid and printed kraft paper. Keep
+        // the belt model, and articulate the matching 11 cm jar in close-up.
+        auto* Bottle=Prop(TEXT("Jar"));
+        if (!Bottle) return false;
+        auto* Glass=Bottle->GetMaterial(Bottle->GetMaterialIndex(TEXT("M_Jar_SodaLime")));
+        auto* Rim=Bottle->GetMaterial(Bottle->GetMaterialIndex(TEXT("M_Jar_Nickel")));
+        auto* Seal=Bottle->GetMaterial(Bottle->GetMaterialIndex(TEXT("M_Jar_Seal")));
+        Jar=Add(Bottle);
+        if (Jar.IsValid()) Jar->SetMaterial(Bottle->GetMaterialIndex(TEXT("M_Jar_Kraft")),Glass);
+        HandJar=Add(Sew({{0.,.1,.1},{.12,4.9,4.9},{.6,5.45,5.45},{1.,5.5,5.5},
+            {12.,5.5,5.5},{13.,5.24,5.24},{13.95,4.5,4.5},{14.2,4.5,4.5,0.,1},
+            {14.4,4.65,4.65},{14.95,4.5,4.5},{15.15,4.83,4.83},{15.55,4.83,4.83},
+            {15.65,4.3,4.3},{15.35,4.19,4.19}}, {Glass,Rim}),true);
+        Lid=Add(Sew({{-.5,.1,.1},{-.45,4.8,4.8},{-.12,4.92,4.92,0.,1},
+            {.12,4.95,4.95},{.32,4.8,4.8},{.6,4.72,4.72,0.,2},{1.35,4.46,4.46},
+            {1.52,4.1,4.1},{1.53,.1,.1}}, {Seal,Rim,Glass}),true);
+        Pen=Add(Sew({{0.,.065,.065},{.4,.15,.15},{.6,.32,.32,0.,1},
+            {1.4,.49,.49},{1.65,.53,.53,0.,0},{9.,.53,.53,0.,2},
+            {9.25,.58,.58},{12.7,.58,.58},{12.9,.05,.05}}, {Ink,Cream,Red}),true);
+        auto* Decal=NewObject<UProceduralMeshComponent>(Pawn,NAME_None,RF_Transient);
+        Label.Build(Decal,Cream,Ink);
+        Attach(Decal,Pawn->GetRootComponent(),true);
+        JarHinge=Add(Sew({{-1.65,.12,.12},{-1.6,.41,.41},{1.6,.41,.41},{1.65,.12,.12}},{Rim}),true);
+        Prisoner=Add(Prop(TEXT("BotRed")),true);
+        Captives[0] = Add(Prop(TEXT("EmberGold")),true);
+        Captives[1] = Add(Prop(TEXT("BotRed")),true);
+        if (HandJar.IsValid()) HandJar->ComponentTags.Add(TEXT("WLG_JarHand"));
+        for (auto& Captive : Captives)
+            if (Captive.IsValid()) Captive->ComponentTags.Add(TEXT("WLG_Captive"));
         Loop = Add(Sew({{-3.,1.,2.,-3.1},{-1.,1.3,2.,-.3},{1.,1.3,2.,-.3},
                         {2.8,1.,2.,-2.},{4.,1.,2.,-4.}}, {Hide}));
-        if (Parts.Num()!=20)
+        if (Parts.Num()!=34)
         {
             UE_LOG(LogTemp,Warning,TEXT("WLG_HANDS incomplete outfit"));
             Reset();
@@ -413,20 +790,172 @@ public:
             Eye->SetFirstPersonScale(.46f);
             Eye->SetEnableFirstPersonScale(true);
         }
+        // Local bounce on the first-person knit. Keep it off the environment
+        // beyond arm's reach and out of the shadow atlas.
+        auto* Soft=NewObject<UPointLightComponent>(Pawn,NAME_None,RF_Transient);
+        Soft->SetupAttachment(Pawn->GetRootComponent());
+        Soft->SetMobility(EComponentMobility::Movable);
+        Soft->SetIntensityUnits(ELightUnits::Candelas);
+        Soft->SetIntensity(.043f);
+        Soft->SetAttenuationRadius(68.f);
+        Soft->SetLightColor(FLinearColor(1.f,.83f,.64f));
+        Soft->SetCastShadows(false);
+        Soft->SetVisibility(false);
+        Soft->RegisterComponent();
+        HandLight=Soft;
+        BodyRig.Build(Pawn);
         Ready = true;
         return true;
     }
 
-    void Tick(APlayerController* PC, APawn* Pawn, float Dt, bool Visible, bool Warm, bool HasRadio, bool HasNet,
-              bool HasPegs)
+    void PutOn(FSide& Side, bool Wear = true)
+    {
+        Side.Covered = Wear;
+    }
+
+    void Deliver(FSide& Side, double Sign, const FTransform& View, double D)
+    {
+        // The small companion arrives first, followed by 1001. The cuff
+        // clears the fingertips, then slides down the hand to the wrist.
+        const double T = WelcomeTime - (Sign>0. ? .62 : 0.);
+        const bool Flying = WelcomeTime>=0. && T>=0. && T<3.96;
+        const bool Carry = Flying && T<2.77;
+        auto* Soft = Side.Delivery.Get();
+        UPrimitiveComponent* Item = Soft ? static_cast<UPrimitiveComponent*>(Soft) : Side.StaticCopy.Get();
+        const bool Worn = Side.Covered && !(Sign>0. && Pinching);
+        const bool Show = Carry || Worn;
+        if (Item->IsVisible()!=Show) Item->SetVisibility(Show);
+        if (Side.BareHand->IsVisible()==Worn) Side.BareHand->SetVisibility(!Worn);
+        if (Side.Courier->IsVisible()!=Flying) Side.Courier->SetVisibility(Flying);
+        if (!Flying && !Show) return;
+        const FTransform Hand = Side.Palm->GetComponentTransform().GetRelativeTransform(View);
+        // Keep the courier's actual fabric, thumb and embroidery. Once fitted
+        // the cuff stays seated while the fingers can curl around a tool.
+        if (Worn && !Carry)
+        {
+            if (Soft) Side.Cloth.Tick(Hand,View,D,1.,Side.Curl);
+            else Item->SetWorldTransform(Side.Palm->GetComponentTransform());
+        }
+        if (!Flying) return;
+        const double Travel = FMath::SmoothStep(.04,1.63,T);
+        const double Align = FMath::SmoothStep(1.34,2.18,T);
+        const double Slide = FMath::SmoothStep(2.18,2.77,T);
+        const double Entry = 1.-FMath::SmoothStep(0.,1.16,T);
+        const FVector Hover(62.+(1.-Travel)*179.,Sign*(19.+68.*(1.-Travel)+205.*Entry+5.*FMath::Sin(T*4.)),
+                            12.+(1.-Travel)*25.+2.4*FMath::Sin(T*5.2));
+        const FQuat Down = FRotationMatrix::MakeFromZX(FVector(.16,-Sign*.13,-1.),FVector(-1.,0.,0.)).ToQuat();
+        const FQuat Rot = FQuat::Slerp(Down,Hand.GetRotation(),Align);
+        const FVector Wrist = Hand.TransformPosition(FVector(0.,0.,19.*(1.-Slide)));
+        const FTransform Cuff(Rot,FMath::Lerp(Hover,Wrist,Align));
+        if (Carry)
+        {
+            if (Soft) Side.Cloth.Tick(Cuff,View,D,Slide);
+            else Item->SetWorldTransform(Cuff*View);
+        }
+        const double Leave = FMath::SmoothStep(2.78,3.96,T);
+        const FVector Peg = Cuff.TransformPosition(FVector(3.8,0.,2.4));
+        const FVector P = Peg + FVector(104.*Leave,Sign*56.*Leave,62.*Leave);
+        Side.Courier->SetWorldTransform(FTransform(FRotator(4.*FMath::Sin(12.*T),180.-Sign*23.,Sign*8.),
+                                                  P,FVector(1.-.999*Leave))*View);
+    }
+
+    FTransform NetPose() const
+    {
+        return Right.Tool.IsValid() ? Right.Tool->GetComponentTransform() : FTransform::Identity;
+    }
+
+    void DisplayCatch(const FWLGFieldKit& Kit, const FTransform& View)
+    {
+        const bool Show = Pinching && ShowCatch>.015;
+        if (HandJar->IsVisible()!=Show) HandJar->SetVisibility(Show);
+        if (Lid->IsVisible()!=Show) Lid->SetVisibility(Show);
+        if (JarHinge->IsVisible()!=Show) JarHinge->SetVisibility(Show);
+        const bool ShowBot=Show && Kit.Reds>0;
+        if (Prisoner->IsVisible()!=ShowBot) Prisoner->SetVisibility(ShowBot);
+        const bool Draw=Show && Write>.01;
+        if (Pen->IsVisible()!=Draw) Pen->SetVisibility(Draw);
+        if (BeltNamed!=(Kit.Stored>0))
+        {
+            BeltNamed=Kit.Stored>0;
+            const int32 Paper=Jar->GetMaterialIndex(TEXT("M_Jar_Kraft"));
+            const int32 Glass=Jar->GetMaterialIndex(TEXT("M_Jar_SodaLime"));
+            Jar->SetMaterial(Paper,Jar->GetStaticMesh()->GetMaterial(BeltNamed ? Paper : Glass));
+        }
+        for (int32 I=0; I<2; ++I)
+            if (Captives[I]->IsVisible()!=(Show && int32(Kit.Red)==I))
+                Captives[I]->SetVisibility(Show && int32(Kit.Red)==I);
+        if (!Show)
+        {
+            Label.Tick(false,FTransform::Identity,0.,0.);
+            return;
+        }
+        // The belt hinge starts below frame. The jar rises with the left
+        // mitten. The opposite hand holds only the tips of the wings.
+        const FVector L = View.InverseTransformPosition(Left.Palm->GetComponentLocation());
+        const FVector JarBase = L+FVector(-.8,8.5,-5.7);
+        const FTransform Bottle=FTransform(FQuat::Identity,JarBase)*View;
+        HandJar->SetWorldTransform(Bottle);
+        Label.Tick(true,Bottle,Kit.Sticker(),Kit.Ink());
+        const double Open=FMath::SmoothStep(.44,.8,Kit.Age)*(1.-FMath::SmoothStep(.67,.95,Kit.Resolve));
+        const FQuat Tilt=FRotator(-116.*Open,0.,0.).Quaternion();
+        JarHinge->SetWorldTransform(FTransform(FRotator(0.,0.,90.),FVector(4.78,0.,15.64))*Bottle);
+        if (ShowBot)
+        {
+            const double T=Kit.Age;
+            Prisoner->SetWorldTransform(FTransform(FRotator(5.,175.+26.*FMath::Sin(T*6.),12.*FMath::Cos(T*7.)),
+                FVector(-2.2,1.5*FMath::Cos(T*3.),9.45+.35*FMath::Sin(T*8.)),FVector(1.67))*Bottle);
+        }
+        Lid->SetWorldTransform(FTransform(Tilt,FVector(4.78,0.,15.98)-Tilt.RotateVector(FVector(4.78,0.,0.)))*Bottle);
+        const FVector Pin = View.InverseTransformPosition(
+            Right.Palm->GetComponentTransform().TransformPosition(FVector(-5.96,3.26,9.66)));
+        if (Draw)
+        {
+            const FVector Tip=FMath::Lerp(Pin+FVector(2.,-3.,-4.),JarBase+FWLGJarLabel::Tip(Letter),Write);
+            const FVector Axis=(Pin-Tip).GetSafeNormal();
+            Pen->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat(),Tip)*View);
+        }
+        const bool Store = Kit.Choice==FWLGFieldKit::EChoice::Jar;
+        const double Go = FMath::SmoothStep(Store ? .33 : .04,.72,Kit.Resolve);
+        const double T = Kit.Age;
+        const FQuat Twist = FRotator(14.*FMath::Sin(T*22.),177.+26.*FMath::Sin(T*14.),
+                                      21.*FMath::Cos(T*19.)).Quaternion();
+        const double Size = (Kit.Red ? 2.45 : 2.85)*(Store ? 1.-Go*.31 : 1.);
+        const FVector Root = Pin-Twist.RotateVector(FVector(0.,-.97,1.23)*Size);
+        const FVector End = Store ? JarBase+FVector(-2.2,ShowBot ? -1.9 : 0.,9.45) : Pin+FVector(128.,154.,74.);
+        FVector Pos = FMath::Lerp(Root,End,Go);
+        if (Store)
+        {
+            // Pass the open mouth before lowering the captive. Never slide
+            // through the side wall or the label.
+            const double Over=FMath::SmoothStep(0.,.59,Go);
+            Pos=FMath::Lerp(Root,JarBase+FVector(0.,0.,19.),Over);
+            Pos=FMath::Lerp(Pos,End,FMath::SmoothStep(.59,1.,Go));
+            Pos.Z+=Go*.45*FMath::Sin(T*11.);
+        }
+        else Pos.Z+=17.*FMath::Sin(UE_PI*Go);
+        Captives[int32(Kit.Red)]->SetWorldTransform(FTransform(Twist,Pos,FVector(Size))*View);
+    }
+
+    void Tick(APlayerController* PC, APawn* Pawn, float Dt, bool Visible, bool Warm, FWLGFieldKit& Kit, const FWLGSledRun* Ride = nullptr)
     {
         if (!Ready || !PC || !Pawn || Dt<=0.f) return;
-        if (Walker.Get()!=Pawn && !Build(Pawn->GetWorld(),Pawn)) return;
+        const bool HideExternal = IntroCamera; // Rebuilding for a replacement pawn resets state.
+        if (Walker.Get()!=Pawn)
+        {
+            const bool Equipped = Welcomed || (Welcoming() && !Rehearsal);
+            if (!Build(Pawn->GetWorld(),Pawn)) return;
+            if (Equipped) { PutOn(Left); PutOn(Right); Welcomed = true; }
+        }
+        BodyRig.SetGloves(Welcomed || Ride!=nullptr);
+        BodyRig.Tick(PC, HideExternal, Ride);
         if (Visible!=Shown)
         {
             for (const auto& Ref : Parts) if (auto* C = Ref.Get()) C->SetVisibility(Visible);
             Shown = Visible;
         }
+        const bool Lit=Shown && !HideExternal && (DoorRaise>0. || Welcoming() || Kit.Busy() || Kit.ShowNet() ||
+            Kit.ShowRadio() || Right.Lift>0. || Left.Lift>0.);
+        if (HandLight.IsValid() && HandLight->IsVisible()!=Lit) HandLight->SetVisibility(Lit);
         if (!Shown) return;
         const double D = FMath::Min(.1,double(Dt));
         const double Speed = Pawn->GetVelocity().Size2D();
@@ -435,20 +964,44 @@ public:
         Step = FMath::Fmod(Step + Speed*D/Stride, 2.);
         Pace = FMath::FInterpTo(Pace,FMath::Clamp(Speed/150.,0.,1.),D,10.);
         Heat = FMath::FInterpConstantTo(Heat,Warm ? 1. : 0.,D,2.5);
-        CheckCuff = FMath::FInterpConstantTo(CheckCuff,HasPegs && !HasNet ? 1. : 0.,D,2.65);
-        Left.Lift = HasRadio ? FMath::Min(1.,Left.Lift+D/.62) : 0.;
-        Right.Lift = HasNet ? FMath::Min(1.,Right.Lift+D/.58) : 0.;
-        Inspect = FMath::FInterpTo(Inspect,HasRadio && PC->IsInputKeyDown(EKeys::RightMouseButton) ?
-                                   1. : 0.,D,9.);
-        SweepTime += D;
+        const bool HasNet = Kit.HasNet;
+        const double End=Kit.EndTime()-.03;
+        Pinching = Kit.Busy() && Kit.Age>=.29 && Kit.Resolve<End;
+        ShowCatch = FMath::SmoothStep(.29,.76,Kit.Age)*(1.-FMath::SmoothStep(End-.22,End,Kit.Resolve));
+        // Push the two-hand rig beyond the near clip while the right
+        // forearm crosses the body. Eye-space scale preserves its framing.
+        if (auto* Cam=Camera.Get())
+        {
+            const float Depth=.46f+.34f*float(ShowCatch);
+            if (!FMath::IsNearlyEqual(Cam->FirstPersonScale,Depth))
+            {
+                Cam->SetFirstPersonScale(Depth);
+                if (auto* Soft=HandLight.Get())
+                    Soft->SetIntensity(.043f*FMath::Square(Depth/.46f));
+            }
+        }
+        const double Naming=Kit.Labelling() ? Kit.Resolve : 0.;
+        PresentJar=FMath::SmoothStep(.72,1.1,Naming);
+        Press=FMath::SmoothStep(.88,1.4,Naming)*(1.-FMath::SmoothStep(1.51,1.82,Naming));
+        Write=FMath::SmoothStep(1.51,1.88,Naming)*(1.-FMath::SmoothStep(3.50,3.94,Naming));
+        Letter=Kit.Ink();
+        TowardJar = Kit.Choice==FWLGFieldKit::EChoice::Jar ? FMath::SmoothStep(0.,.36,Kit.Resolve) : 0.;
+        auto LiftTool = [D](FSide& Side,bool Show,double Pickup)
+        {
+            Side.Lift=FMath::Clamp(Side.Lift+(Show ? D/(Side.FromWorld ? Pickup : .36) : -D/.28),0.,1.);
+            if (Side.Lift>=1. || !Show) Side.FromWorld=false;
+        };
+        LiftTool(Left,Kit.ShowRadio(),.84);
+        LiftTool(Right,Kit.ShowNet(),.88);
+        Inspect = FMath::FInterpTo(Inspect,Kit.Inspect && !Kit.Busy() ? 1. : 0.,D,9.);
+        Kit.StartStroke(Right.Lift>=1.);
+        SweepTime = Kit.Swing+Kit.Age;
         NetTime = HasNet ? FMath::Min(NetTime+D,4.) : 0.;
-        if (HasNet && NetTime>2.25 && SweepTime>=.75 && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
-            SweepTime = 0.;
-        if (!HasNet) SweepTime = 1.;
         const FRotator Look = PC->GetControlRotation();
         const FQuat Yaw = FRotator(0.,Look.Yaw,0.).Quaternion();
         const FVector Eye = Camera.IsValid() ? Camera->GetComponentLocation() : Pawn->GetPawnViewLocation();
         const FTransform View(Look,Eye), Body(Yaw,Eye);
+        if (Lit && HandLight.IsValid()) HandLight->SetWorldLocation(View.TransformPosition(FVector(5.,0.,9.)));
         double Drop = 90.;
         FVector Slope = FVector::UpVector;
         if (const ACharacter* Player = Cast<ACharacter>(Pawn))
@@ -463,14 +1016,43 @@ public:
         }
         if (Speed>5.) Direction = Yaw.UnrotateVector(Pawn->GetVelocity()).GetSafeNormal2D();
         const FTransform Feet(Yaw,Pawn->GetActorLocation()-FVector(0.,0.,Drop));
+        if (WelcomeTime>=0.)
+        {
+            WelcomeTime += D;
+            WelcomePose = FMath::SmoothStep(.08,1.32,WelcomeTime)*
+                          (1.-FMath::SmoothStep(3.94,5.16,WelcomeTime));
+            // Replaying shot 3 restores the prior inventory while both
+            // wrists are below frame, without consuming the real meeting.
+            if (Rehearsal && WelcomeTime>=.64 && WelcomeTime<1.)
+            {
+                PutOn(Left,false);
+                PutOn(Right,false);
+            }
+            if (WelcomeTime>=2.77 && WelcomeTime<4.55) PutOn(Left);
+            if (WelcomeTime>=3.39 && WelcomeTime<4.55) PutOn(Right);
+            if (Rehearsal && WelcomeTime>=4.55)
+            {
+                PutOn(Left,Welcomed);
+                PutOn(Right,Welcomed);
+            }
+            if (WelcomeTime>=5.16)
+            {
+                if (!Rehearsal) Welcomed = true;
+                WelcomeTime = -1.;
+            }
+        }
         // The eye sits ahead of the chest so the toes remain visible in a
         // downward glance. The garment ends below the neck, clear of the lens.
         Coat->SetWorldTransform(FTransform(FVector(-18.,0.,80.)) * Feet);
         Belt(Feet,HasNet);
         Legs(Left,-1.,Feet,Stride,Slope);
         Legs(Right,1.,Feet,Stride,Slope);
-        Arm(Left,-1.,View,Body,HasRadio,false);
-        Arm(Right,1.,View,Body,HasNet,HasPegs);
+        if (Pinching) Jar->SetVisibility(false);
+        Arm(Left,-1.,View,Body,Left.Lift>0.,false);
+        Arm(Right,1.,View,Body,Right.Lift>0.,false);
+        DisplayCatch(Kit,View);
+        Deliver(Left,-1.,View,D);
+        Deliver(Right,1.,View,D);
     }
 
     void Reset()
@@ -483,6 +1065,9 @@ public:
         for (const auto& Ref : Parts)
             if (auto* C = Ref.Get(); C && C->GetWorld() && !C->GetWorld()->bIsTearingDown)
                 C->DestroyComponent();
+        if (auto* Light=HandLight.Get(); Light && Light->GetWorld() && !Light->GetWorld()->bIsTearingDown)
+            Light->DestroyComponent();
+        BodyRig.Reset();
         *this = FWLGHands{};
     }
 };

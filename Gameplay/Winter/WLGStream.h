@@ -14,6 +14,14 @@
 
 namespace WLGStream
 {
+    // Keep the original three-screen rig's framing and its authored sockets
+    // together as we rotate the whole workstation onto the fireplace wall.
+    inline const FVector DeskBase(512.,239.,0.);
+    inline FVector DeskPoint(FVector P)
+    {
+        return DeskBase+FVector(P.Y-397.,160.-P.X,P.Z);
+    }
+
     inline const FLinearColor Ink(.009f,.012f,.026f), Snow(.92f,.95f,1.f),
         Violet(.59f,.39f,1.f), Coral(1.f,.095f,.087f), Mint(.19f,.86f,.68f),
         Grey(.44f,.52f,.68f);
@@ -62,6 +70,8 @@ namespace WLGStream
         bool Attach(AActor* Owner,UStaticMesh* Plane,UMaterialInterface* Material,
                     FVector Centre,double Yaw,double Offset,double Height,int32 WidthPx,int32 HeightPx)
         {
+            Centre = DeskPoint(Centre);
+            Yaw -= 90.;
             const FVector Normal = FRotator(0.,Yaw,0.).Vector();
             const FVector Right(Normal.Y,-Normal.X,0.);
             const FQuat Rotation = FRotationMatrix::MakeFromXZ(Right,Normal).ToQuat();

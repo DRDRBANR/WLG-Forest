@@ -1,0 +1,370 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
+#include "ProceduralMeshComponent.h"
+#include "StaticMeshAttributes.h"
+
+// Local +Z runs from FX_Wrist to the tips, +X is the back of the hand.
+// The 4.6 cm ribbed cuff and its FX_Peg point stay rigid in the carrier's grip.
+class FWLGFlyingMitten
+{
+    struct FChain
+    {
+        static constexpr int32 Count = 7;
+        static constexpr double Cuff = 4.6, Length = 2.25;
+        // One overdamped bending mode for the whole piece of heavy knit.
+        // The seven spans sample its shape, they are not independent springs.
+        FVector P[Count+1];
+        FVector Down = FVector(0.,0.,-1.);
+        FVector Bend = FVector::ZeroVector, LastAxis = FVector::UpVector;
+        bool Fresh = true;
+
+        void Reset(FVector Root, FVector Axis, double Scale)
+        {
+            LastAxis = Axis;
+            Fresh = true;
+            for (int32 I=0; I<=Count; ++I) P[I] = Root + Axis*(Scale*Length*I);
+        }
+
+        void Step(FVector Root, FVector Axis, FVector Back, double Scale, double Dt, double OnHand)
+        {
+            if (Dt<=0. || Scale<.001) return;
+            const double Span = Length*Scale;
+            const auto Lateral = [Axis](FVector V)
+            {
+                return V-Axis*FVector::DotProduct(V,Axis);
+            };
+            // The broad face folds more easily than the reinforced side seams.
+            const FVector Rest = Lateral(Down*.63+Back*(.26*FVector::DotProduct(Down,Back)));
+            // Integrate the decay analytically, including cuff displacement over
+            // this interval. At rest the error only decreases, with no rebound.
+            const double RateDt = 20.*Dt;
+            const double Decay = FMath::Exp(-RateDt);
+            const FVector Drag = Lateral((Root-P[0])*(1.1/(Count*Span))+(Axis-LastAxis)*.68);
+            Bend = Fresh ? Rest : (Rest+(Lateral(Bend)-Rest)*Decay-
+                Drag*((1.-Decay)/RateDt)).GetClampedToMaxSize(.91);
+            LastAxis = Axis;
+            Fresh = false;
+            P[0] = Root;
+            for (int32 I=1; I<=Count; ++I)
+            {
+                const double U = (I-.5)/Count;
+                // Most curvature sits at the cuff. The embroidered panel and
+                // rounded end turn together. Preserve arc length during fitting.
+                const double Pin = FMath::SmoothStep(.70*(I-1)/Count,.25+.75*I/Count,OnHand);
+                const FVector Tangent = (Axis+Bend*(U*(2.-U)*(1.-Pin))).GetSafeNormal();
+                P[I] = P[I-1]+Tangent*Span;
+            }
+        }
+    };
+
+    struct FSample
+    {
+        FVector P, X, Y;
+        FVector At(double A, double B) const { return P+X*A+Y*B; }
+    };
+    struct FVertex
+    {
+        FVector P, N, T;
+        FVector2D UV;
+        bool Flip;
+    };
+    struct FSection
+    {
+        TArray<FVertex> Rest;
+        TArray<FVector> P, N;
+        TArray<FProcMeshTangent> T;
+
+        // On the BlueHour source the upper knots and top snowflake stitch
+        // start under the knit. Seat them on the curved face once, so they
+        // cannot blink in and out as the panel turns. Offsets are in cm.
+        void SeatTrim(bool Gold)
+        {
+            for (auto& V : Rest)
+            {
+                if (V.P.Z<6. || V.P.Z>11.8) continue;
+                const double Y=FMath::Abs(V.P.Y);
+                if (Gold)
+                    V.P.X += Y<.7 ? .21 : Y<2.1 ? .29 : .035;
+                else
+                    V.P.X += .24*(1.-FMath::SmoothStep(8.5,11.8,V.P.Z))*
+                             (1.-FMath::SmoothStep(.25,1.8,Y));
+            }
+        }
+
+        // Some knit rings in the original LOD0 are 3 cm apart. Split long
+        // edges once at setup so the raised embroidery follows the fabric.
+        void Triangle(TArray<int32>& Out, int32 A, int32 B, int32 C)
+        {
+            const double AB=FMath::Abs(Rest[A].P.Z-Rest[B].P.Z);
+            const double BC=FMath::Abs(Rest[B].P.Z-Rest[C].P.Z);
+            const double CA=FMath::Abs(Rest[C].P.Z-Rest[A].P.Z);
+            if (FMath::Max3(AB,BC,CA)<=1.05)
+            {
+                Out.Append({A,B,C});
+                return;
+            }
+            if (BC>=AB && BC>=CA) { Swap(A,B); Swap(B,C); }
+            else if (CA>=AB) { Swap(A,C); Swap(B,C); }
+            const auto& L = Rest[A];
+            const auto& R = Rest[B];
+            const int32 M = Rest.Add({(L.P+R.P)*.5, (L.N+R.N).GetSafeNormal(),
+                                     (L.T+R.T).GetSafeNormal(), (L.UV+R.UV)*.5, L.Flip});
+            Triangle(Out,A,M,C);
+            Triangle(Out,M,B,C);
+        }
+    };
+
+    FChain Chain;
+    FTransform Previous = FTransform::Identity;
+    bool Started = false, Fitted = false;
+    TWeakObjectPtr<UProceduralMeshComponent> Mesh;
+    TArray<FSection> Sections;
+    static constexpr int32 Rows = 6*FChain::Count;
+    static constexpr double Spacing = FChain::Length/6.;
+
+    void Frames(const FTransform& World, double Worn, FSample (&Frame)[Rows+1]) const
+    {
+        FVector P[FChain::Count+1], Z[FChain::Count+1];
+        for (int32 I=0; I<=FChain::Count; ++I) P[I] = World.InverseTransformPosition(Chain.P[I]);
+        Z[0] = FVector::UpVector;
+        for (int32 I=1; I<=FChain::Count; ++I)
+            Z[I] = (P[FMath::Min(I+1,FChain::Count)]-P[I-1]).GetSafeNormal();
+        FVector X = FVector::ForwardVector;
+        for (int32 Row=0; Row<=Rows; ++Row)
+        {
+            const int32 I = FMath::Min(Row/6,FChain::Count-1);
+            const double T = Row/6.-I, U = 1.-T;
+            const FVector D = P[I+1]-P[I];
+            const FVector A = Z[I]*D.Size(), B = Z[I+1]*D.Size();
+            const FVector Center = P[I]+D*(T*T*(3.-2.*T))+(A*U-B*T)*(T*U);
+            const FVector Axis = (D*(6.*T*U)+A*(U*(1.-3.*T))+B*(T*(3.*T-2.))).GetSafeNormal();
+            // Parallel-transport the back of the glove without an up-vector
+            // singularity. Small compression folds relax as the hand enters.
+            X = (X-Axis*FVector::DotProduct(X,Axis)).GetSafeNormal();
+            const FVector Y = FVector::CrossProduct(Axis,X);
+            const double V = double(Row)/Rows;
+            const double Free = FMath::SmoothStep(0.,.23,V)*(1.-FMath::SmoothStep(.65*V,.35+.65*V,Worn));
+            const double Fold = Free*(1.-FMath::SmoothStep(.21,.57,V))*.022*FMath::Sin(33.*V);
+            Frame[Row] = {Center, X*(1.-Free*.095+Fold), Y};
+        }
+    }
+
+    static void Skin(FSection& Section, const FSample (&Frame)[Rows+1], bool Tight)
+    {
+        for (int32 I=0; I<Section.Rest.Num(); ++I)
+        {
+            const FVertex& V = Section.Rest[I];
+            if (Tight || V.P.Z<=FChain::Cuff)
+            {
+                Section.P[I] = V.P;
+                Section.N[I] = V.N;
+                Section.T[I] = FProcMeshTangent(V.T,V.Flip);
+                continue;
+            }
+            const double Row = FMath::Clamp((V.P.Z-FChain::Cuff)/Spacing,0.,double(Rows));
+            const int32 K = FMath::Min(int32(Row),Rows-1);
+            const double T = Row-K;
+            const auto& A = Frame[K];
+            const auto& B = Frame[K+1];
+            const FVector X = FMath::Lerp(A.X,B.X,T), Y = FMath::Lerp(A.Y,B.Y,T);
+            const FVector L = A.At(V.P.X,V.P.Y), R = B.At(V.P.X,V.P.Y);
+            const FVector Z = (R-L)/Spacing;
+            Section.P[I] = FMath::Lerp(L,R,T);
+            // Transport original split normals with the inverse transpose of
+            // the deformation gradient. Preserve seams, tangent signs and UVs.
+            const FVector N = (FVector::CrossProduct(Y,Z)*V.N.X+FVector::CrossProduct(Z,X)*V.N.Y+
+                               FVector::CrossProduct(X,Y)*V.N.Z).GetSafeNormal();
+            const FVector Along = X*V.T.X+Y*V.T.Y+Z*V.T.Z;
+            Section.N[I] = N;
+            Section.T[I] = FProcMeshTangent((Along-N*FVector::DotProduct(Along,N)).GetSafeNormal(),V.Flip);
+        }
+    }
+
+public:
+    bool Build(UProceduralMeshComponent* C, UStaticMesh* Source, UStaticMesh* Knit,
+               const FMeshDescription& Pattern, const FProcMeshSection* Pocket)
+    {
+        *this = FWLGFlyingMitten{};
+        if (!C || !Source) return false;
+        // Cooked meshes may have neither editor data nor CPU-accessible
+        // LODs. In that case reuse the actual first-person mitten pattern
+        // and the pocket for this hand, retaining the same cloth solver.
+        FMeshDescription Imported;
+        bool FromAsset = false;
+#if WITH_EDITOR && WITH_EDITORONLY_DATA
+        FromAsset = Source->CloneMeshDescription(0,Imported) && Imported.Triangles().Num()>0;
+#endif
+        if (!FromAsset && (!Knit || !Pocket || Pocket->ProcVertexBuffer.IsEmpty())) return false;
+        const FMeshDescription& M = FromAsset ? Imported : Pattern;
+        const FStaticMeshConstAttributes Attr(M);
+        const auto Slots=Attr.GetPolygonGroupMaterialSlotNames();
+        const auto Points=Attr.GetVertexPositions();
+        const auto Normals=Attr.GetVertexInstanceNormals();
+        const auto Tangents=Attr.GetVertexInstanceTangents();
+        const auto Signs=Attr.GetVertexInstanceBinormalSigns();
+        const auto UV=Attr.GetVertexInstanceUVs();
+        if (!Slots.IsValid() || !Normals.IsValid() || !UV.IsValid() || !UV.GetNumChannels()) return false;
+        for (FPolygonGroupID Group : M.PolygonGroups().GetElementIDs())
+        {
+            if (!M.GetPolygonGroupTriangles(Group).Num()) continue;
+            auto* Materials = FromAsset ? Source : Knit;
+            int32 Slot = Materials->GetMaterialIndex(Slots[Group]);
+#if WITH_EDITOR && WITH_EDITORONLY_DATA
+            if (Slot < 0 && FromAsset) Slot = Materials->GetMaterialIndexFromImportedMaterialSlotName(Slots[Group]);
+#endif
+            if (Slot < 0 || !Materials->GetMaterial(Slot)) { C->ClearAllMeshSections(); return false; }
+            const int32 Index = Sections.AddDefaulted();
+            FSection& S = Sections[Index];
+            TArray<int32> Triangles;
+            TMap<FVertexInstanceID,int32> Map;
+            auto Corner = [&](FVertexInstanceID Id)
+            {
+                if (const int32* Found = Map.Find(Id)) return *Found;
+                const FVector P(Points[M.GetVertexInstanceVertex(Id)]);
+                const FVector N = FVector(Normals[Id]).GetSafeNormal();
+                FVector T = Tangents.IsValid() ? FVector(Tangents[Id]).GetSafeNormal() : FVector::ZeroVector;
+                if (T.IsNearlyZero())
+                {
+                    FVector Other;
+                    N.FindBestAxisVectors(T,Other);
+                }
+                const int32 K = S.Rest.Add({P,N,T,FVector2D(UV.Get(Id,0)), Signs.IsValid() && Signs[Id]<0.f});
+                Map.Add(Id,K);
+                return K;
+            };
+            for (FTriangleID Id : M.GetPolygonGroupTriangles(Group))
+            {
+                const auto V = M.GetTriangleVertexInstances(Id);
+                S.Triangle(Triangles,Corner(V[0]),Corner(V[1]),Corner(V[2]));
+            }
+            if (FromAsset)
+            {
+                const FName SlotName = Slots[Group];
+                if (SlotName==TEXT("M_Marigold") || SlotName==TEXT("M_Linen"))
+                    S.SeatTrim(SlotName==TEXT("M_Marigold"));
+            }
+            TArray<FVector2D> Tex;
+            for (const auto& V : S.Rest)
+            {
+                S.P.Add(V.P); S.N.Add(V.N); S.T.Emplace(V.T,V.Flip); Tex.Add(V.UV);
+            }
+            C->SetMaterial(Index,Materials->GetMaterial(Slot));
+            C->CreateMeshSection(Index,S.P,Triangles,S.N,Tex,{},S.T,false);
+        }
+        if (Sections.IsEmpty()) return false;
+        if (!FromAsset)
+        {
+            const int32 Index=Sections.AddDefaulted();
+            auto& S=Sections[Index];
+            TArray<int32> Triangles;
+            TArray<FVector2D> Tex;
+            for (const auto& V : Pocket->ProcVertexBuffer)
+            {
+                S.Rest.Add({V.Position,V.Normal,V.Tangent.TangentX,V.UV0,V.Tangent.bFlipTangentY});
+                S.P.Add(V.Position); S.N.Add(V.Normal); S.T.Add(V.Tangent); Tex.Add(V.UV0);
+            }
+            for (uint32 V : Pocket->ProcIndexBuffer) Triangles.Add(int32(V));
+            C->SetMaterial(Index,Knit->GetMaterial(0));
+            C->CreateMeshSection(Index,S.P,Triangles,S.N,Tex,{},S.T,false);
+        }
+        Mesh = C;
+        return true;
+    }
+
+    // Wrist-space axis of the 47 mm grip. Use the very same point in the
+    // IK target and the fabric pose, including the peak of a sweep.
+    static FVector NetSocket() { return FVector(-6.22,0.,9.85); }
+
+private:
+    double HeldCurl=0.;
+    static void WrapHandle(FSection& S,double Amount)
+    {
+        // Roll the knit over the far edge. The near thumb opposes the
+        // fingertips. All layers start from Rest, never the previous frame.
+        const FVector Pivot=NetSocket();
+        for (int32 I=0;I<S.Rest.Num();++I)
+        {
+            const FVertex& V=S.Rest[I];
+            if (V.P.Z<=FChain::Cuff) continue;
+            // Outside the 5.5 cm palm only the thumb pocket remains.
+            const double Thumb=FMath::Max(FMath::SmoothStep(5.5,7.,V.P.Y),
+                FMath::SmoothStep(3.6,5.75,V.P.Y)*FMath::SmoothStep(.3,3.,-V.P.X));
+            const double Arc=FMath::Max(0.,V.P.Z-Pivot.Z)*(1.-Thumb);
+            // Curvature of the inside fold is set by the leather grip plus
+            // a thin layer of wool. The tip must pass the near edge as well.
+            const double Angle=Arc/2.5;
+            const double Fold=Thumb*FMath::SmoothStep(5.,14.3,V.P.Z);
+            const FQuat Roll(FVector::RightVector,-Amount*Angle);
+            FVector P=V.P-Pivot;
+            // The straight distance above the knuckle becomes arc length.
+            // Rotating the unshortened tip would swing it past the handle.
+            P.Z-=Amount*Arc;
+            P.X-=Amount*FMath::SmoothStep(4.,10.,Arc)*1.38;
+            P=Roll.RotateVector(P);
+            P+=FVector(-5.35,-1.65,-6.75)*(Fold*Amount);
+            // Project the inner thumb seam out of the leather handle.
+            const double R=FMath::Sqrt(P.X*P.X+P.Z*P.Z);
+            if (R<2.29 && R>.0001)
+            {
+                const double Push=FMath::Lerp(1.,2.29/R,Amount);
+                P.X*=Push;
+                P.Z*=Push;
+            }
+            S.P[I]=Pivot+P;
+            S.N[I]=Roll.RotateVector(V.N);
+            S.T[I]=FProcMeshTangent(Roll.RotateVector(V.T),V.Flip);
+        }
+    }
+
+public:
+    void Tick(const FTransform& Cuff, const FTransform& View, double Dt, double OnHand, double Curl=0.)
+    {
+        auto* C = Mesh.Get();
+        if (!C) return;
+        C->SetWorldTransform(Cuff*View);
+        // Solve in the same frame as the courier and first-person hands.
+        // Camera translation and yaw must not whip the hanging fabric around.
+        Chain.Down = View.InverseTransformVectorNoScale(FVector(0.,0.,-1.));
+        const double Worn = FMath::Clamp(OnHand,0.,1.);
+        const bool Tight = Worn >= 1.;
+        if (Tight && Fitted && Curl==HeldCurl) return;
+        HeldCurl=Curl;
+        const double Scale = FMath::Abs(Cuff.GetScale3D().Z);
+        if (Scale < .001) { Started=false; return; }
+        const FVector Root = Cuff.TransformPosition(FVector(0.,0.,FChain::Cuff));
+        if (!Started || Fitted || Dt<=0. || Dt>.125 ||
+            FVector::DistSquared(Root,Chain.P[0])>100.*100.)
+        {
+            Chain.Reset(Root,Cuff.GetRotation().GetUpVector(),Scale);
+            Previous = Cuff;
+            Started = true;
+        }
+        if (!Tight && Dt>0.)
+        {
+            const double Time = FMath::Min(Dt,.1);
+            const int32 Steps = FMath::Clamp(FMath::CeilToInt(Time*120.),1,12);
+            const FVector Start = Chain.P[0];
+            for (int32 I=1; I<=Steps; ++I)
+            {
+                const double T = double(I)/Steps;
+                const FQuat Q = FQuat::Slerp(Previous.GetRotation(),Cuff.GetRotation(),T);
+                const double S = FMath::Lerp(FMath::Abs(Previous.GetScale3D().Z),Scale,T);
+                Chain.Step(FMath::Lerp(Start,Root,T),Q.GetUpVector(),Q.GetForwardVector(),S,Time/Steps,Worn);
+            }
+        }
+        Previous = Cuff;
+        Fitted = Tight;
+        FSample Frame[Rows+1];
+        if (!Tight) Frames(Cuff,Worn,Frame);
+        for (int32 I=0; I<Sections.Num(); ++I)
+        {
+            auto& S = Sections[I];
+            Skin(S,Frame,Tight);
+            if (Tight && Curl>0.) WrapHandle(S,Curl);
+            C->UpdateMeshSection(I,S.P,S.N,{},{},S.T);
+        }
+    }
+};

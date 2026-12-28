@@ -164,9 +164,58 @@ public:
         if (T>=1.55f && Barrier.IsValid()) Barrier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
 
-    void Transfer(const FTransform& Exit)
+    // Keep the closed collision box in place while the light draws the
+    // outline. The solid door is revealed at its actual size on the flash.
+    void Veil(bool Hidden)
     {
-        RootPose = Exit;
+        if (Frame.IsValid()) Frame->SetActorHiddenInGame(Hidden);
+        if (Leaf.IsValid()) Leaf->SetActorHiddenInGame(Hidden);
+    }
+
+    void Arrive(const FTransform& Entrance, float Seconds)
+    {
+        RootPose = Entrance;
+        const double Swing = FMath::SmoothStep(.1,1.22,double(Seconds));
+        // The last door opens away from the player, into warm light.
+        Pose(-99.*Swing,1.);
+        if (Light.IsValid())
+        {
+            Light->SetRelativeLocation({43.,0.,114.});
+            Light->SetIntensity(float(1.3+6.*Swing));
+        }
+        if (Barrier.IsValid() && Seconds>=1.17f)
+            Barrier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+
+    // The part of the swinging leaf beyond the snow-side aperture belongs
+    // in the loft capture. The aperture's near plane cuts both halves at
+    // the same depth. Do not put an emissive slab over the room.
+    void ThroughGlass(const FTransform& Entrance,float Seconds)
+    {
+        RootPose=Entrance;
+        Pose(-99.*FMath::SmoothStep(.1,1.22,double(Seconds)),1.);
+        if (Frame.IsValid()) Frame->SetActorHiddenInGame(true);
+    }
+
+    // The camera is now inside. Keep the player barrier and the open
+    // frame while the six pullers clear the sill with the rear runners.
+    void Receive(const FVector& Sill,double Time)
+    {
+        if (!Frame.IsValid()) return;
+        RootPose=FTransform(Sill);
+        Frame->SetActorHiddenInGame(false);
+        const double Open=1.-FMath::SmoothStep(4.5,6.,Time);
+        Pose(-99.*Open,1.);
+        if (Light.IsValid())
+        {
+            Light->SetRelativeLocation({-46.,0.,139.});
+            Light->SetLightColor(FLinearColor(.53f,.7f,1.f));
+            Light->SetIntensity(float(24.*Open));
+        }
+    }
+
+    void Transfer()
+    {
         Pose(99.,1.);
         if (Light.IsValid()) Light->SetIntensity(6.f);
         if (Seam.IsValid()) Seam->SetVisibility(true);

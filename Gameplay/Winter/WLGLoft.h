@@ -5,6 +5,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
@@ -165,6 +169,8 @@ class FWLGLoft
         AActor* Owner;
         UStaticMesh *Cube, *Ball, *Tube;
         TArray<FBatch> Groups;
+        // Only visual components use Frame. All collisions are defined in Room.
+        FTransform Frame = FTransform::Identity;
 
         template<class T> T* Component()
         {
@@ -192,10 +198,10 @@ class FWLGLoft
             for (FBatch& Batch : Groups)
                 if (Batch.Shape == Shape && Batch.Paint == Paint)
                 {
-                    Batch.Instances.Add(Pose);
+                    Batch.Instances.Add(Pose*Frame);
                     return;
                 }
-            Groups.Add(FBatch{Shape, Paint, {Pose}});
+            Groups.Add(FBatch{Shape, Paint, {Pose*Frame}});
         }
 
         void Box(FPaint* M, FVector P, FVector Size, double Yaw=0.)
@@ -219,7 +225,7 @@ class FWLGLoft
         {
             if (!Shape) return nullptr;
             auto* C = Component<FPart>();
-            C->SetRelativeTransform(FTransform(FRotator(0.,Yaw,0.),P,Scale));
+            C->SetRelativeTransform(FTransform(FRotator(0.,Yaw,0.),P,Scale)*Frame);
             C->SetStaticMesh(Shape);
             if (M) C->SetMaterial(0,M);
             C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -248,7 +254,7 @@ class FWLGLoft
         UPointLightComponent* Lamp(FVector P, float Cd, float Radius, FLinearColor Color, float Soft=16.f, bool Shadow=false)
         {
             auto* L = Component<UPointLightComponent>();
-            L->SetRelativeLocation(P);
+            L->SetRelativeLocation(Frame.TransformPosition(P));
             L->SetIntensityUnits(ELightUnits::Candelas);
             L->SetLightColor(Color);
             L->SetIntensity(Cd);
@@ -268,78 +274,81 @@ class FWLGLoft
                *Light, *Gold, *Bottle, *Glass, *Steel;
     };
 
-    static void Room(FDecor& D, const FPalette& P)
+    static void Room(FDecor& D, UStaticMesh* Loft)
     {
-        // The seam between the door and the wall is buried in the wooden jamb.
-        auto Solid = [&](FPaint* M, FVector Center, FVector Size)
+        D.Model(Loft,FVector::ZeroVector);
+        // Same h,v centimetres as Blender/Loft. The exit remains at (-500,0,0).
+        auto Solid = [&](FVector P, FVector Size, bool Interactive=false)
         {
-            D.Box(M,Center,Size);
-            D.Block(Center,Size);
+            D.Block({565.-P.X,450.-P.Y,P.Z},Size,Interactive);
         };
-        D.Box(P.DarkWood,{32.5,0.,-7.},{1089.,924.,13.});
-        D.Block({32.5,0.,-2.},{1065.,900.,4.});
-        for (int32 Row=0; Row<42; ++Row)
-        {
-            double X=-500.;
-            while (X<564.)
-            {
-                const double Width = FMath::Min(565.-X, X < -499. ? 86.+(Row*73)%162 : 283.);
-                D.Box(P.Wood,{X+.5*Width,(Row-20.5)*900./42.,-.28},{Width-.19,900./42.-.15,.56},Row%2?180.:0.);
-                X+=Width;
-            }
-        }
-        Solid(P.Coal,{32.5,0.,493.},{1089.,924.,14.});
-        Solid(P.Brick,{571.,0.,243.},{12.,900.,486.});
+        Solid({532.5,450.,-2.},{1065.,900.,4.});
+        Solid({-6.,450.,117.},{12.,900.,234.});
+        Solid({532.5,-6.,250.},{1089.,12.,500.});
+        Solid({532.5,906.,250.},{1089.,12.,500.});
+        Solid({1071.,197.5,117.},{12.,395.,234.});
+        Solid({1071.,702.5,117.},{12.,395.,234.});
+        Solid({1071.,450.,226.},{12.,110.,16.});
+        // Block only the two actual roof slopes. The ridge stays high and open.
         for (double S : {-1.,1.})
         {
-            Solid(P.Ivory,{32.5,S*456.,243.},{1089.,12.,486.});
-            Solid(P.Ink,{-506.,S*252.5,243.},{12.,395.,486.});
-            D.Box(P.DarkWood,{32.5,S*448.,12.},{1065.,4.,24.});
-            D.Box(P.DarkWood,{-498.,S*252.5,12.},{4.,395.,24.});
-            D.Box(P.DarkWood,{32.5,S*442.,391.},{1065.,16.,32.});
+            auto* C = D.Component<UBoxComponent>();
+            C->SetBoxExtent(FVector(300.,450.,6.));
+            C->SetRelativeLocationAndRotation(FVector(32.5+S*266.25,0.,372.),FRotator(-S*26.565,0.,0.));
+            C->SetGenerateOverlapEvents(false);
+            C->SetCollisionProfileName(TEXT("BlockAll"));
+            C->RegisterComponent();
         }
-        Solid(P.Ink,{-506.,0.,352.},{12.,110.,268.});
-        for (double X : {-414.,-190.,34.,258.,482.})
-        {
-            D.Box(P.DarkWood,{X,0.,461.},{29.,900.,50.});
-            D.Box(P.Iron,{X,0.,437.},{36.,900.,4.});
-            for (double S : {-1.,1.})
-            {
-                D.Box(P.DarkWood,{X,S*441.,224.},{21.,18.,448.});
-                D.Bar(P.DarkWood,{X,S*430.,332.},{X,S*328.,441.},9.);
-                D.Box(P.Iron,{X,S*425.,342.},{26.,40.,11.});
-                D.Bead(P.Brass,{X,S*404.,342.},FVector(3.));
-            }
-        }
-        for (double Y : {-361.,-302.})
-            D.Bar(P.Iron,{-500.,Y,402.},{565.,Y,402.},10.5);
-        // Uneven courses of fired brick behind the range.
-        for (int32 J=0; J<40; ++J)
-            for (int32 K=0; K<27; ++K)
-            {
-                const double Y = (K-13)*32.+(J%2?8.:-8.);
-                D.Box((7*J+K*3)%11 < 3 ? P.Clay : P.Brick,{564.,Y,6.+12.*J},{2.5,31.25,11.25});
-            }
-        UStaticMesh* Frost = Asset(TEXT("Window"));
-        for (double X : {-307.,-82.,143.,370.})
-            D.Model(Frost,{X,-437.,75.},90.,{1.,1.08,1.58});
-        for (double Y : {-300.,275.})
-            D.Model(Frost,{-485.,Y,87.},0.,{1.,1.26,1.42});
-        // Wall shelf at the exit. Top is exactly z=98 for the radio.
-        D.Box(P.Wood,{-477.,-118.,95.},{46.,108.,6.});
-        D.Block({-477.,-118.,49.},{46.,108.,98.},true);
-        for (double Y : {-157.,-79.})
-            D.Bar(P.Iron,{-496.,Y,51.},{-459.,Y,92.},2.4);
+        // Divider, closed bathroom and recessed bathroom door.
+        Solid({639.,424.,147.},{22.,382.,294.});
+        Solid({895.,757.5,114.},{340.,285.,228.});
+        Solid({665.,822.,114.},{120.,156.,228.});
+        // TV, two bookshelves and Chesterfield.
+        Solid({392.,27.,100.},{364.,54.,200.});
+        Solid({803.5,31.,106.5},{387.,58.,213.});
+        Solid({1034.,170.,106.5},{58.,320.,213.});
+        Solid({390.,318.,47.},{254.,102.,94.});
+        // Kitchen, island, bar counter and stools.
+        Solid({403.,867.5,46.},{378.,65.,92.});
+        Solid({409.,642.5,46.},{218.,115.,92.});
+        Solid({116.5,796.,51.},{193.,48.,102.});
+        Solid({69.,849.,38.},{42.,42.,76.});
+        Solid({158.,849.,38.},{42.,42.,76.});
+        // Two workstations. Leave the space at the streaming rig walkable.
+        Solid({53.,211.,41.},{80.,194.,82.},true);
+        Solid({53.,440.,41.},{80.,194.,82.});
+        Solid({120.,452.,70.},{65.,68.,140.});
+        Solid({85.,685.,73.},{126.,166.,146.},true);
+        Solid({134.,583.,16.},{39.,61.,32.},true);
+        Solid({1042.,560.,49.},{46.,90.,98.},true);
         D.Model(Asset(TEXT("Mat")),{-435.,0.,.2});
-        D.Lamp({-389.,-57.,195.},9.f,290.f,{1.f,.50f,.24f});
+        // Winter fill, practicals and warm pools under the pendants.
+        auto Glow = [&](double H, double V, double Z, float Cd, float Radius)
+        {
+            D.Lamp({565.-H,450.-V,Z},Cd,Radius,{1.f,.57f,.29f},16.f);
+        };
+        for (double Y : {239.,10.})
+            D.Lamp({538.,Y,166.},14.f,382.f,{.31f,.57f,1.f},47.f);
+        Glow(350.,642.,189.,10.f,304.f);
+        Glow(466.,642.,189.,10.f,304.f);
+        Glow(311.,852.,141.,2.8f,160.f);
+        Glow(458.,850.,147.,2.8f,160.f);
+        Glow(546.,852.,140.,2.8f,160.f);
+        Glow(816.,116.,204.,16.f,334.f);
+        Glow(857.,428.,216.,12.f,381.f);
+        Glow(951.,507.,195.,9.f,290.f);
+        Glow(369.,158.,317.,22.f,518.f);
+        Glow(369.,459.,317.,24.f,488.f);
+        Glow(369.,778.,317.,18.f,437.f);
+        D.Lamp({173.,392.,131.},4.f,224.f,{.25f,.53f,1.f},42.f);
+        D.Lamp({165.,-428.,292.},6.f,203.f,{1.f,.086f,.021f},29.f);
     }
 
     void Stove(FDecor& D, const FPalette& P)
     {
         D.Model(Hood(P.Iron,P.Glass),FVector::ZeroVector);
-        D.Block({480.,0.,73.},{126.,166.,146.},true);
-        D.Bar(P.Iron,{480.,0.,142.},{480.,0.,487.},12.);
-        for (double Z : {145.,152.,304.,431.})
+        D.Bar(P.Iron,{480.,0.,142.},{480.,0.,292.},12.);
+        for (double Z : {145.,152.,214.,261.})
             D.Bar(P.Black,{480.,0.,Z-2.},{480.,0.,Z+2.},14.);
         D.Bar(P.Steel,{480.,0.,144.},{480.,0.,145.5},14.8);
         for (double S : {-1.,1.})
@@ -385,96 +394,8 @@ class FWLGLoft
         D.Lamp({337.,-134.,286.},21.f,470.f,{1.f,.54f,.25f},29.f,true);
         const FVector Basket(431.,102.,0.);
         D.Model(EmptyBasket(Asset(TEXT("Basket"))),Basket,180.);
-        D.Block(Basket+FVector(0.,0.,16.),{39.,61.,32.},true);
         for (auto& Weak : Chips)
             Weak = D.Model(D.Cube,Basket,0.,FVector(.026,.017,.041),P.Wood);
-    }
-
-    static void Kitchen(FDecor& D, const FPalette& P)
-    {
-        // Fitted kitchen, dark kickboards, inset panels and brass handles.
-        for (double S : {-1.,1.})
-        {
-            const FVector Center(530.,S*260.,44.);
-            D.Box(P.DarkWood,Center,{64.,302.,88.});
-            D.Block(Center,{66.,304.,92.});
-            D.Box(P.Wood,{526.,S*260.,90.},{74.,306.,4.});
-            for (int32 K=0; K<5; ++K)
-            {
-                const double Y=S*(140.+60.*K);
-                D.Box(P.Ivory,{497.,Y,49.},{4.,58.,76.});
-                D.Box(P.Ink,{494.,Y,49.},{2.,48.,66.});
-                D.Bar(P.Brass,{490.,Y-10.,70.},{490.,Y+10.,70.},1.1);
-                if (K==2 || (K==1 && S>0)) continue;
-                D.Box(P.DarkWood,{544.,Y,211.},{36.,60.,112.});
-                D.Box(P.Ivory,{525.,Y,211.},{4.,58.,110.});
-                D.Box(P.Ink,{522.,Y,211.},{2.,48.,99.});
-                D.Bar(P.Brass,{519.,Y+19.,165.},{519.,Y+19.,185.},.92);
-                D.Box(P.Gold,{535.,Y,154.},{10.,55.,1.});
-            }
-            D.Lamp({481.,S*248.,142.},5.f,245.f,{1.f,.53f,.21f},14.f);
-            for (double Y : {348.,364.,380.})
-            {
-                D.Bar(P.Ivory,{537.,Y*S,92.},{537.,Y*S,112.},6.6);
-                D.Bar(P.Wood,{537.,Y*S,112.},{537.,Y*S,115.},6.9);
-            }
-        }
-        D.Box(P.Iron,{522.,-229.,92.5},{47.,78.,1.});
-        for (double X : {510.,535.})
-            for (double Y : {-209.,-248.})
-                D.Bar(P.Black,{X,Y,93.},{X,Y,94.},10.6);
-        D.Box(P.Iron,{503.,-229.,191.},{93.,89.,11.});
-        D.Box(P.Steel,{523.,-229.,236.},{58.,42.,79.});
-        D.Box(P.Gold,{475.,-229.,185.},{6.,55.,1.});
-        // The kitchen neon is bent tube, visible from both the table and desk.
-        const FVector Sign(479.,236.,308.);
-        FVector Previous=FVector::ZeroVector;
-        for (int32 I=0; I<=76; ++I)
-        {
-            const double T = 2.*UE_DOUBLE_PI*I/76., S=FMath::Sin(T);
-            const FVector Q = Sign + FVector(0.,52.*S*S*S,3.*(13.*FMath::Cos(T) -
-                5.*FMath::Cos(2.*T)-2.*FMath::Cos(3.*T)-FMath::Cos(4.*T)));
-            if (I) D.Bar(P.Light,Previous,Q,1.68);
-            Previous=Q;
-        }
-        D.Bar(P.Gold,Sign+FVector(-1.,-27.,0.),Sign+FVector(-1.,-7.,0.),1.8);
-        D.Bar(P.Gold,Sign+FVector(-1.,-17.,-10.),Sign+FVector(-1.,-17.,10.),1.8);
-        for (double S : {-1.,1.}) D.Bead(P.Gold,Sign+FVector(-1.,18.+S*6.,S*4.),FVector(3.8));
-        D.Lamp(Sign-FVector(37.,0.,0.),78.f,505.f,{1.f,.027f,.009f},35.f);
-        // Polar-night table set for two, with mandarins and a half-finished drink.
-        const FVector Table(72.,-220.,0.);
-        D.Model(Asset(TEXT("Table")),Table,90.,{1.14,1.38,1.});
-        D.Block(Table+FVector(0.,0.,38.),{232.,104.,76.});
-        auto* Chair=Asset(TEXT("Chair"));
-        auto* Plate=Asset(TEXT("Plate"));
-        auto* Cup=Asset(TEXT("Cup"));
-        for (double S : {-1.,1.})
-        {
-            for (double X : {-63.,63.})
-            {
-                const FVector Base=Table+FVector(X,S*79.,0.);
-                D.Model(Chair,Base,-S*90.);
-                D.Block(Base+FVector(0.,0.,46.),{50.,53.,92.});
-            }
-            D.Model(Plate,Table+FVector(S*60.,S*33.,77.),-S*90.);
-            D.Model(Cup,Table+FVector(S*87.,S*25.,76.6),-S*57.);
-        }
-        D.Model(Plate,Table+FVector(0.,0.,77.));
-        auto* Fruit=Asset(TEXT("Orange"));
-        for (int32 I=0; I<4; ++I)
-        {
-            const double A=2.*UE_DOUBLE_PI*I/3.;
-            const FVector Q=I==3 ? FVector(0.,0.,88.4) : FVector(5.*FMath::Cos(A),5.*FMath::Sin(A),81.5);
-            D.Model(Fruit,Table+Q,I*42.,FVector(.041));
-        }
-        for (double X : {19.,125.})
-        {
-            D.Bar(P.Black,{X,-220.,238.},{X,-220.,481.},.7);
-            D.Bar(P.Iron,{X,-220.,222.},{X,-220.,241.},8.);
-            D.Bead(P.Iron,{X,-220.,220.},{20.,20.,10.});
-            D.Bead(P.Gold,{X,-220.,212.},{16.,16.,5.});
-        }
-        D.Lamp({69.,-220.,196.},12.f,330.f,{1.f,.52f,.29f},27.f);
     }
 
     void Broadcast(FDecor& D, const FPalette& P, UStaticMesh* Desk)
@@ -484,22 +405,9 @@ class FWLGLoft
         for (int32 I=0; I<Desk->GetStaticMaterials().Num(); ++I)
             if (Desk->GetStaticMaterials()[I].MaterialSlotName.ToString().StartsWith(TEXT("M_Sign_")))
                 Rig->SetMaterial(I,Slot(Desk,TEXT("M_HmChat")));
-        D.Block({160.,397.,41.},{194.,80.,82.},true);
         D.Model(Asset(TEXT("Cup")),{92.9,369.9,76.6},-90.);
         D.Lamp({157.,340.,138.},2.4f,196.f,{.21f,.54f,1.f},28.f);
         D.Lamp({201.,404.,224.},3.7f,212.f,{1.f,.42f,.17f});
-        D.Box(P.Wood,{160.,428.,171.},{242.,41.,6.});
-        for (double X : {65.,255.})
-            D.Bar(P.Iron,{X,447.,143.},{X,410.,168.},1.6);
-        for (double X : {107.,243.})
-        {
-            D.Box(P.DarkWood,{X,444.,198.},{54.,5.,44.});
-            D.Box(P.Ivory,{X,441.,198.},{49.,1.,39.});
-            D.Model(Asset(TEXT("Postcard")),{X,439.,198.},-90.,FVector(2.78));
-        }
-        D.Bar(P.Brass,{190.,448.,190.},{190.,435.,190.},1.);
-        D.Bar(P.Brass,{190.,435.,190.},{190.,435.,195.},1.);
-        D.Bead(P.Brass,{190.,447.,190.},{3.,1.,3.});
         D.Bar(P.Wood,{160.,425.,174.},{160.,425.,180.},13.);
         D.Bar(P.Brass,{160.,425.,176.},{160.,425.,177.},13.2);
         D.Bead(P.Ivory,{160.,425.,180.},{10.,10.,2.});
@@ -520,7 +428,7 @@ class FWLGLoft
     }
 
 public:
-    bool Build(UWorld* World, FVector Origin)
+    bool Build(UWorld* World, FVector Origin, bool bVisibleImmediately=true)
     {
         Reset();
         if (!World || !World->IsGameWorld() || World->bIsTearingDown) return false;
@@ -529,7 +437,21 @@ public:
         UStaticMesh* Tube = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
         UStaticMesh* Hearth=Asset(TEXT("Hearth"));
         UStaticMesh* Desk=Asset(TEXT("Desk"));
-        if (!Cube || !Ball || !Tube || !Hearth || !Desk) return false;
+        UStaticMesh* Loft=Asset(TEXT("Loft"));
+        if (!Cube || !Ball || !Tube || !Hearth || !Desk || !Loft) return false;
+        // On first PIE these images can still be building when the camera starts.
+        // Finish only this set, leaving unrelated landscape streaming alone.
+        TArray<UTexture*> Images;
+        for (const TCHAR* Name : {TEXT("Brick"),TEXT("Grain"),TEXT("Dusk")})
+        {
+            const FString Path=FString::Printf(
+                TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_%s.T_Loft_%s"),Name,Name);
+            if (auto* Image=LoadObject<UTexture2D>(nullptr,*Path)) Images.Add(Image);
+        }
+#if WITH_EDITOR
+        if (bVisibleImmediately) FTextureCompilingManager::Get().FinishCompilation(Images);
+#endif
+        for (UTexture* Image : Images) Image->SetForceMipLevelsToBeResident(6.f);
         FActorSpawnParameters Params;
         Params.ObjectFlags |= RF_Transient;
         AActor* Owner = World->SpawnActor<AActor>(Params);
@@ -553,12 +475,25 @@ public:
             Slot(Desk,TEXT("M_Nickel"))
         };
         if (!P.Wood || !P.Iron || !P.Light) { Reset(); return false; }
-        Room(D,P);
+        // The glass and the city use different shaders. The texture being
+        // resident alone doesn't guarantee a lit skyline in the first shot.
+        // The prologue opens on the room. When preparing it under the storm,
+        // let the compiler work during the rover shot and the walk to the door.
+        if (bVisibleImmediately)
+        {
+            if (P.Glass) P.Glass->EnsureIsComplete();
+            if (auto* Skyline=Slot(Loft,TEXT("M_Loft_Dusk"))) Skyline->EnsureIsComplete();
+        }
+        Room(D,Loft);
+        D.Model(Desk,{512.,10.,0.},-180.);
+        D.Frame=FTransform(FVector(0.,-235.,0.));
         Stove(D,P);
-        Kitchen(D,P);
+        // Rotate the rig and all its detailed sockets about the same pivot as FPanel.
+        D.Frame=FTransform(FRotator(0.,-90.,0.),WLGStream::DeskPoint(FVector::ZeroVector));
         Broadcast(D,P,Desk);
+        D.Frame=FTransform::Identity;
         if (!Monitors.Build(Owner)) UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT monitor setup failed"));
-        D.Lamp({-116.,88.,328.},31.f,715.f,{1.f,.41f,.245f},45.f);
+        D.Lamp({124.,19.,356.},34.f,751.f,{1.f,.68f,.45f},61.f);
         D.Flush();
         Tick(0.f,1.f,0.f);
         UE_LOG(LogTemp,Display,TEXT("WLG_LOFT ready groups=%d"),D.Groups.Num());
@@ -575,7 +510,7 @@ public:
         if (auto* C = Window.Get()) C->SetVisibility(Lit);
     }
 
-    void Tick(float Dt, float Coal, float Splinter, FVector Palm = FVector(405.,102.,79.))
+    void Tick(float Dt, float Coal, float Splinter, FVector Palm = FVector(405.,-133.,79.))
     {
         if (!Set.IsValid()) return;
         Clock+=Dt;
@@ -597,7 +532,7 @@ public:
             // Match the projected size as the chip reaches the near-depth hand.
             const double Scale=1.-.64*Lift;
             const FVector Burst(K*1.95*T,(-17.+6.*I)*T,10.*K*T-88.*T*T);
-            const FVector Pos=FMath::Lerp(FVector(431.,102.,21.),Palm,Lift)+
+            const FVector Pos=FMath::Lerp(FVector(431.,-133.,21.),Palm,Lift)+
                 (FVector(-K*1.9,0.,K*3.)+Burst)*Scale;
             C->SetVisibility(T<.94);
             C->SetRelativeLocationAndRotation(Pos,FRotator(32.+K*89.*T,9.*K*T,277.*T));
