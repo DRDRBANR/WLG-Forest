@@ -300,7 +300,7 @@ def display_keys(initial_scale):
 
 
 def command(exe, project, level, scene, log, size, window=None, render_height=720, *,
-            low_latency=False, tsr=False, temporal=False, editor=False, story_meta=None):
+            low_latency=False, tsr=False, temporal=False, editor=False, story_meta=None, editor_python=False):
     w, h = window or size
     scale = scale_for(w, h, render_height)
     native_args = []
@@ -348,6 +348,11 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
               "r.Editor.Viewport.MaxRenderingResolution=1080",
               "r.ScreenPercentage=100", "r.DynamicRes.OperationMode=0",
               "r.ScreenPercentage.MinResolution=0", f"r.ScreenPercentage.MaxResolution={render_height}"]
+        # UE's editor Python plugin runs a full Python collection in the
+        # pre-GC callback. Keep it on demand during Play. Content authoring
+        # can explicitly request the usual interpreter startup.
+        if not editor_python:
+            aa.append("Engine.Python.IsPythonLifeCycleDynamic=1")
         if scene is not None:
             aa += bridge_settings
         args = [str(exe), str(project / "WLGForest.uproject"), level, "-editor", "-dx12",
@@ -387,7 +392,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
 
 
 def run(n, mode, size, window=None, render_height=720, *, low_latency=False, editor=False,
-        needles=False, legacy_needles=False, ue_only=False, story=False):
+        needles=False, legacy_needles=False, ue_only=False, story=False, editor_python=False):
     check(not story or mode == "9", "Карта Story доступна в режиме 9.")
     check(not ue_only or (editor and mode == "9" and not needles and not legacy_needles),
           "Для сравнения в редакторе используйте --editor --ue-only без параметров хвои.")
@@ -395,6 +400,9 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import wlg_capture
+        if story:
+            import player_install
+            import story_install
         if not ue_only and (needles or mode == "9"):
             import wlg_light
     finally:
@@ -422,8 +430,8 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         project, scene = temporal_build.verify(n, exe, level, scene)
     story_meta = None
     if story:
-        import story_install
         level, scene, story_meta = story_install.activate(n, project, scene, raster=ue_only)
+        player_install.install(n, project, exe.parents[3])
     if not ue_only and (temporal or needles):
         print("Проверяю новые иголки. При первой подготовке дождитесь экспорта моделей.")
         scene = wlg_light.cached(n, scene, legacy=legacy_needles or not temporal)
@@ -439,7 +447,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
     with tree_variant(n, scene, mode == "4") as model, lighting(model, lighting_mode) as selected:
         cmd = command(exe, project, level, None if raster else selected, log, size, window,
                       render_height, low_latency=low_latency, tsr=(mode in ("8", "9")),
-                      temporal=temporal, editor=editor, story_meta=story_meta)
+                      temporal=temporal, editor=editor, story_meta=story_meta, editor_python=editor_python)
         print("Редактор UE без рендерера NVIDIA" if ue_only else MODES[mode], "\nЖурнал:", log)
         if low_latency:
             print("Тест отклика включён. VSync и сглаживание мыши отключены, возможны разрывы кадра.")
@@ -495,9 +503,11 @@ def main():
     parser.add_argument("--needles", action="store_true", help="Use wider sparse needles in modes 5/6 (always on in 9).")
     parser.add_argument("--legacy-needles", action="store_true", help="Compare the previous tree meshes in mode 9.")
     parser.add_argument("--editor", action="store_true", help="Build if missing and open the full Unreal editor with the TSR bridge.")
+    parser.add_argument("--editor-python", action="store_true", help="With --editor, initialize Python at startup for authoring tools.")
     parser.add_argument("--ue-only", action="store_true", help="With --editor, compare the same project in Nanite without loading WLGRenderer.")
     parser.add_argument("--original-map", action="store_true", help="Open the previous Native level instead of Story.")
     args = parser.parse_args()
+    check(not args.editor_python or args.editor, "Используйте --editor-python вместе с --editor.")
     check(not args.ue_only or args.editor, "Используйте --ue-only вместе с --editor.")
     if args.editor:
         check(args.mode in (None, "9") and not (args.check or args.status or args.window or args.low_latency),
@@ -524,7 +534,7 @@ def main():
     if args.mode:
         run(n, args.mode, desktop, window, args.render_height, low_latency=args.low_latency,
             needles=args.needles, editor=args.editor, legacy_needles=args.legacy_needles, ue_only=args.ue_only,
-            story=args.mode == "9" and not args.original_map)
+            story=args.mode == "9" and not args.original_map, editor_python=args.editor_python)
         return
     while True:
         w, h = window or desktop

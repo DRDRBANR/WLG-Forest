@@ -16,7 +16,11 @@ class SequenceTest(unittest.TestCase):
         cls.scenes = S['plan'](cls.doc)
 
     def test_cues_and_cuts(self):
-        self.assertEqual(list(self.scenes), [event for event, _, _ in STORY['CUES']])
+        self.assertEqual(list(self.scenes), [event for _, event, _, _ in STORY['CUES']])
+        numbers = {name: index for index, name, _, _ in STORY['CUES']}
+        self.assertEqual(list(numbers.values()), [*range(1,9), *range(11,20)])
+        self.assertEqual((numbers['StreamHouse'],numbers['Raid'],numbers['Finale']), (8,11,19))
+        self.assertTrue({'Cards','Flipendo'}.isdisjoint(self.scenes))
         self.assertEqual(S['CUT']*2, 6*S['FPS'])
         for event, shots in self.scenes.items():
             self.assertEqual(len(shots), 2)
@@ -32,7 +36,7 @@ class SequenceTest(unittest.TestCase):
                     self.assertLess(abs(a[5]-b[5]), 30, event)
 
     def test_angles_and_rooms(self):
-        rooms = {'Apartment': 0, 'Finale': 0, 'Cards': 40, 'Flipendo': 40}
+        rooms = {'Apartment': 0, 'Finale': 0}
         for event, shots in self.scenes.items():
             for shot in shots:
                 for (_, values), (eye, aim) in zip(S['keys'](shot, 0), shot[1]):
@@ -53,16 +57,16 @@ class SequenceTest(unittest.TestCase):
         plan = runpy.run_path(str(HERE/'build_props.py'))['plan']
         props = {(item.stage, item.name): item.origin.p for item in plan(self.doc)[0]}
         for event, mesh, z in [('Chatters', 'Ember1001', .012), ('SouthRidge', 'Ember1001', 0),
-                               ('Jar', 'Jar', .09), ('Cards', 'CardDryer', .04),
+                               ('Jar', 'Jar', .09),
                                ('Raid', 'Orange', .11), ('Radio', 'Radio', .12)]:
             # The first camera of Raid pans up from the orange to the sawmill.
             shot = self.scenes[event][0 if event == 'Raid' else 1]
             aim = shot[1][0][1]
             center = S['above'](props[event, mesh], z)
             self.assertLess(math.dist(aim, center), .04, event)
-        wall = self.doc['waypoints']['raid']['p'][0]+.44
+        wall = self.doc['waypoints']['raid']['p'][1]+.44
         for _, poses in self.scenes['Raid']:
-            self.assertTrue(all(eye[0] < wall-.15 for eye, _ in poses))
+            self.assertTrue(all(eye[1] < wall-.15 for eye, _ in poses))
 
     def test_whiteout_and_first_violet(self):
         for event in ('Lost', 'Radio'):

@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+import runpy
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -11,7 +11,7 @@ HEADER = (HERE / "WLGWeather.h").read_text(encoding="utf-8")
 
 
 class WeatherTest(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("clang++"), "requires clang++")
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires clang++ or MSVC")
     def test_whiteout_and_wrap(self):
         # Compile the actual interpolation and reset paths against a small
         # stand-in. Read the one-metre contrast from the resulting fog state.
@@ -109,6 +109,13 @@ int main() {
     assert(T(50) > .13 && T(50) < .16);
     assert(T(98) > .02 && T(100) < .02 && T(150) < .003 && T(200) < .0004);
     std::cout << "T(0.5/1/1.5/2m) " << T(50) << " " << T(100) << " " << T(150) << " " << T(200) << std::endl;
+    // The full range of gusts on the way to the door keeps the same
+    // dense curtain behind the foreground hands and radio.
+    for (float s : {.650f, .672f, .694f}) {
+        weather.UpdateFog(&world, .1f, s);
+        assert(f.StartDistance > 160.f && f.StartDistance < 200.f);
+        assert(f.FogDensity > 9.f && f.FogMaxOpacity > .99f);
+    }
     weather.UpdateFog(&world, .1f, .35f);
     weather.UpdateFog(&world, .1f, 0.f);
     assert(f == original);
@@ -125,11 +132,8 @@ int main() {
     }
 }
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "weather"
-            subprocess.run(["clang++", "-std=c++20", "-x", "c++", "-", "-o", target],
-                           input=code.replace("// STATE", state).replace("// WRAP", wrap), text=True, check=True)
-            subprocess.run([target], check=True)
+        run_cpp = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
+        run_cpp(code.replace("// STATE", state).replace("// WRAP", wrap))
 
     @unittest.skipUnless(shutil.which("clang++") and os.environ.get("WLG_UE_SOURCE") and
                          os.environ.get("WLG_UE_SYNTAX_RSP"), "requires Unreal headers and compiler arguments")

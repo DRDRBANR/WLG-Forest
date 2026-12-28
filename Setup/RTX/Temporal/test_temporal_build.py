@@ -102,6 +102,52 @@ class TemporalTest(unittest.TestCase):
                 write(folder / "Binaries/Win64" / f"UnrealEditor-{name}.dll")
                 write(folder / "Binaries/Win64/UnrealEditor.modules")
 
+    def test_story_room_guard_preserves_custom_controller(self):
+        rel = "Source/WLGForest/WLGForest.cpp"
+        old = b"    if (bReset || At.Z < -300.0 || bOutside) {}\r\n"
+        source = write(self.native/rel, old)
+        dest = write(self.project/rel, old)
+        builder.install_story_floor(n,self.project)
+        patched = dest.read_bytes()
+        self.assertIn(b'ActorHasTag(TEXT("WLG_FinaleRoom"))',patched)
+        self.assertIn(b'At.Z < -300.0 && !bStoryRoom',patched)
+        self.assertIn(b'At.X >= -500.0 && At.X <= 565.0 && FMath::Abs(At.Y) <= 450.0',patched)
+        self.assertIn(b'At.Z >= -6000.0 && At.Z <= -5500.0',patched)
+        self.assertEqual(source.read_bytes(),old)
+        self.assertEqual(next((self.project/"Saved/Backups").glob("*.cpp.bak")).read_bytes(),old)
+        builder.install_story_floor(n,self.project)
+        self.assertEqual(dest.read_bytes(),patched)
+        dest.write_bytes(b"// local edit\n"+old)
+        with self.assertRaisesRegex(ValueError,"локальная правка"):
+            builder.install_story_floor(n,self.project)
+        self.assertEqual(dest.read_bytes(),b"// local edit\n"+old)
+
+    def test_decision_key_migrates_only_known_story_controller(self):
+        rel = "Source/WLGForest/WLGForest.cpp"
+        old = (b"const bool bReset = WasInputKeyJustPressed(EKeys::R);\r\n"
+               b"    if (bReset || At.Z < -300.0 || bOutside) {}\r\n")
+        source = write(self.native/rel, old)
+        for legacy, old_room in ((True, False), (False, True), (True, True)):
+            with self.subTest(legacy=legacy, old_room=old_room):
+                prior = builder.story_floor(old, legacy=legacy, old_room=old_room)
+                if old_room:
+                    self.assertIn(b'FMath::Abs(At.X) < 400.0 && FMath::Abs(At.Y) < 400.0', prior)
+                    self.assertIn(b'At.Z >= -6000.0 && At.Z <= -5680.0', prior)
+                self.assertEqual(b'WLG_Decision' in prior, not legacy)
+                dest = write(self.project/rel, prior)
+                builder.install_story_floor(n, self.project)
+                patched = dest.read_bytes()
+                self.assertEqual(patched, builder.story_floor(old))
+                self.assertIn(b'!Walker->ActorHasTag(TEXT("WLG_Decision")) && WasInputKeyJustPressed(EKeys::R)', patched)
+                self.assertIn(b'ActorHasTag(TEXT("WLG_FinaleRoom"))', patched)
+                self.assertEqual(source.read_bytes(), old)
+                backup = self.project / "Saved/Backups" / f"WLGForest-{n.engine_patch.digest(prior)[:16]}.cpp.bak"
+                self.assertEqual(backup.read_bytes(), prior)
+                dest.write_bytes(prior+b"// custom")
+                with self.assertRaisesRegex(ValueError, "локальная правка"):
+                    builder.install_story_floor(n, self.project)
+                self.assertEqual(dest.read_bytes(), prior+b"// custom")
+
     def test_isolated_build_and_verification(self):
         builder.build(n)
         self.assertIn("-NoDebugInfo", self.commands[-1])

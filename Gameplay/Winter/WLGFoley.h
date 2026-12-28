@@ -15,7 +15,7 @@ namespace WLGFoleyDSP
 {
     constexpr int Rate = 24000;
     constexpr float Pi = 3.14159265f;
-    enum class ECue { Murmur, Glass, Crack, Portal, Radio };
+    enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot, Count };
 
     inline float Ease(float T)
     {
@@ -111,10 +111,50 @@ namespace WLGFoleyDSP
         }
     }
 
+    // Soft, wordless reply. Keep the oscillator and air resonances continuous
+    // through four changes of emphasis, including a small breath before the rise.
+    inline void Question(std::int16_t* Out, int Count)
+    {
+        FBand Air, Lip, Head;
+        Air.Tune(1790.f, 1060.f);
+        FNoise Wind{0x3d81a9u};
+        float Phase = 0.f, Drift = 0.f;
+        for (int I=0; I<Count; ++I)
+        {
+            const float T = float(I)/float(Count);
+            auto Pulse = [T](float A, float B, float C)
+            {
+                return Ease((T-A)/(B-A))*Ease((C-T)/(C-B));
+            };
+            const float First = Pulse(.035f,.158f,.299f);
+            const float Middle = Pulse(.22f,.33f,.459f);
+            const float Soft = Pulse(.376f,.489f,.596f);
+            const float Last = Pulse(.629f,.781f,.985f);
+            const float Open = .61f*First+.85f*Middle+.4f*Soft+.73f*Last;
+            const float Amp = .83f*First+Middle+.57f*Soft+.95f*Last;
+            const float Pitch = 181.f+18.f*First+27.f*Middle-13.f*Soft+
+                75.f*Ease((T-.65f)*4.5f)-18.f*Ease((T-.884f)*9.f)+1.4f*std::sin(38.f*T);
+            if (I%48==0)
+            {
+                Lip.Tune(357.f+450.f*Open-88.f*Middle, 135.f);
+                Head.Tune(1240.f+530.f*Middle+408.f*First-264.f*Soft+320.f*Last, 195.f);
+            }
+            Phase += (Pitch+Drift)/Rate;
+            if (Phase>=1.f) { Phase-=1.f; Drift=Wind.Next()*3.f; }
+            const float X = std::min(1.f,Phase*1.65f);
+            const float Breath = Air.Filter(Wind.Next());
+            const float Source = 10.4f*X*(1.f-X)*(1.f-2.f*X)+.158f*Breath;
+            const float Tone = .57f*Source + (1.06f+1.6f*Open)*Lip.Filter(Source)
+                              + (1.83f+3.82f*Open)*Head.Filter(Source);
+            Out[I] = Sample(.47f*Amp*Tone+.22f*Breath*(.47f*Amp+Pulse(.54f,.6f,.68f)+Pulse(.18f,.249f,.3f)));
+        }
+    }
+
     inline void Render(std::int16_t* Out, int Count, ECue Kind, int Variant)
     {
+        if (Kind == ECue::Question) { Question(Out,Count); return; }
         if (Kind == ECue::Murmur) { Murmur(Out,Count,Variant); return; }
-        FNoise Noise{0xa329b3u + std::uint32_t(Kind)};
+        FNoise Noise{0xa329b3u + std::uint32_t(Kind) + 1153u*std::uint32_t(Variant)};
         FBand Low, Mid, High;
         Low.Tune(205.f, 96.f);
         Mid.Tune(Kind == ECue::Crack ? 1490.f : 710.f, 475.f);
@@ -126,7 +166,47 @@ namespace WLGFoleyDSP
             const float T = float(I)/Rate;
             const float N = Noise.Next();
             float V = 0.f;
-            if (Kind == ECue::Glass)
+            if (Kind == ECue::Wind)
+            {
+                const float U=float(I)/Count;
+                const float Gust=.58f+.23f*std::sin(T*1.6f+Variant)+.17f*std::sin(T*3.1f+.5f*Variant);
+                if (!(I%128))
+                {
+                    Low.Tune(102.f+57.f*Gust,142.f);
+                    Mid.Tune(370.f+275.f*Gust,120.f+180.f*Gust);
+                }
+                V=Ease(U*6.f)*Ease((1.f-U)*5.f)*(.66f*Low.Filter(N)+
+                    Gust*(.34f*Mid.Filter(N)+.095f*High.Filter(N)));
+            }
+            else if (Kind == ECue::Boot)
+            {
+                // Weight on the heel, then a short granular scrape.
+                if (I>=NextSnap)
+                {
+                    Shard=.52f+.45f*Noise.Next();
+                    NextSnap+=int((.015f+.011f*Noise.Next())*Rate);
+                }
+                Shard*=.994f;
+                V=Ease(T*90.f)*(.93f*Low.Filter(N)*std::exp(-15.f*T)
+                  + Shard*(.59f*Mid.Filter(N)+.38f*High.Filter(N))*std::exp(-6.f*T));
+            }
+            else if (Kind == ECue::Chime)
+            {
+                // Three little clusters of glassy replies, each with its
+                // own attack and independently decaying inharmonic modes.
+                constexpr float At[] = {.015f,.088f,.389f,.524f,.604f,.966f,1.012f};
+                constexpr float Hz[] = {1447.f,1903.f,1321.f,1738.f,2187.f,1583.f,1618.f};
+                for (int J=0; J<7; ++J)
+                {
+                    const float D = T - At[J];
+                    if (D<=0.f || D>.75f) continue;
+                    const float A = (2.f*Pi)*Hz[J]*D;
+                    V += Ease(D*300.f)*(.21f*std::sin(A)*std::exp(-7.f*D)
+                        + .095f*std::sin(2.37f*A)*std::exp(-15.f*D)
+                        + .043f*(std::sin(3.83f*A)+N)*std::exp(-59.f*D));
+                }
+            }
+            else if (Kind == ECue::Glass)
             {
                 // Inharmonic glass modes and a soft knuckle impact.
                 const bool Second = I >= Rate/4;
@@ -187,9 +267,9 @@ class FWLGFoley
             Left = 0.f;
         }
     };
-    FClip Clips[5]; // A repeated cue replaces only its own stream.
+    FClip Clips[int32(ECue::Count)]; // A repeated cue replaces only its own stream.
 
-    void Play(UWorld* World, ECue Kind, float Seconds, int32 Variant=0)
+    void Play(UWorld* World, ECue Kind, float Seconds, int32 Variant=0, float Gain=1.f)
     {
         if (!World || World->bIsTearingDown || !World->bAllowAudioPlayback ||
             !FMath::IsFinite(Seconds) || Seconds <= 0.f) return;
@@ -205,7 +285,7 @@ class FWLGFoley
         Wave->bLooping = false;
         Wave->Duration = float(Count)/WLGFoleyDSP::Rate;
         Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()), Count*int32(sizeof(int16)));
-        if (auto* C = UGameplayStatics::SpawnSound2D(World, Wave, 1.f, 1.f, 0.f, nullptr, false, true))
+        if (auto* C = UGameplayStatics::SpawnSound2D(World, Wave, Gain, 1.f, 0.f, nullptr, false, true))
         {
             // Empty procedural buffers keep emitting silence. Stop on the
             // audio clock even if gameplay pauses, with a game tick backstop.
@@ -217,10 +297,18 @@ class FWLGFoley
 
 public:
     void Murmur(UWorld* W, float Seconds, int32 Variant) { Play(W, ECue::Murmur, Seconds, Variant); }
-    void Glass(UWorld* W) { Play(W, ECue::Glass, .53f); }
+    void Glass(UWorld* W, float Gain=1.f) { Play(W, ECue::Glass, .53f, 0, Gain); }
     void Crack(UWorld* W) { Play(W, ECue::Crack, .49f); }
     void Portal(UWorld* W) { Play(W, ECue::Portal, 1.1f); }
+    void Chime(UWorld* W, float Gain=1.f) { Play(W, ECue::Chime, 1.77f, 0, Gain); }
     void Radio(UWorld* W) { Play(W, ECue::Radio, .43f); }
+    void Question(UWorld* W) { Play(W, ECue::Question, 1.49f); }
+    void Wind(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Wind, 7.3f, Variant, Gain); }
+    void FadeWind()
+    {
+        if (auto* C=Clips[int32(ECue::Wind)].Source.Get()) C->FadeOut(.94f,0.f);
+    }
+    void Boot(UWorld* W, int32 Variant) { Play(W, ECue::Boot, .39f, Variant); }
 
     void Tick(float Dt)
     {

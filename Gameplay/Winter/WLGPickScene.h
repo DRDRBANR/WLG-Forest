@@ -1,0 +1,174 @@
+#pragma once
+
+#include "WLGMillLock.h"
+#include "WLGPickAudio.h"
+#include "WLGPickShot.h"
+#include "WLGPickView.h"
+#include "GameFramework/PawnMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+
+// Keep the game's relative mouse capture. The pointer belongs to the canvas,
+// including in a scaled PIE viewport, and never changes the OS cursor mode.
+class FWLGPickScene
+{
+    FWLGMillLock Lock;
+    FWLGPickAudio Sound;
+    FWLGPickShot Shot;
+    TWeakObjectPtr<APlayerController> Controller;
+    TWeakObjectPtr<APawn> Walker;
+    bool Gave=false, Clicked=false, Back=false;
+    int BrokenAtStart=0;
+    double LastCycle=0.;
+    mutable bool Hover=false;
+    mutable FVector2D Pointer=FVector2D(-1.,-1.);
+
+    void Release()
+    {
+        Shot.Reset();
+        if (auto* PC=Controller.Get())
+        {
+            PC->SetIgnoreLookInput(false);
+            PC->SetIgnoreMoveInput(false);
+        }
+        Controller.Reset();
+        Walker.Reset();
+        Pointer=FVector2D(-1.,-1.);
+        Hover=false;
+    }
+
+public:
+    bool Active() const { return Lock.Active(); }
+    void Reset()
+    {
+        Release();
+        Sound.Reset();
+        *this=FWLGPickScene{};
+    }
+
+    void Draw(UCanvas* Canvas) const
+    {
+        const bool Switching=Lock.Phase==FWLGMillLock::EPhase::Chat && Lock.Time==0.;
+        if ((!Switching && Lock.Phase!=FWLGMillLock::EPhase::Denis) || !Canvas || !Canvas->SizeX || !Canvas->SizeY) return;
+        const bool Offer=Switching || Lock.Offer();
+        const FVector2D Size(Canvas->SizeX,Canvas->SizeY);
+        if (Offer && Pointer.X<0.)
+            Pointer=(FWLGPickView::ButtonCenter(Canvas)+FVector2D(159.,7.)*FMath::Min(Size.X/1020.,Size.Y/760.))/Size;
+        const FVector2D P=Pointer*Size;
+        Hover=Offer && FWLGPickView::OverButton(Canvas,P.X,P.Y);
+        FWLGPickView::Draw(Canvas,Lock.Axis,Lock.Turn,Switching ? LastCycle : Lock.Cycle,Lock.Broken-BrokenAtStart,Offer,Hover);
+        if (const int I=Lock.Caption(); I>=0)
+        {
+            static const TCHAR* Lines[]={
+                TEXT("Чатерсы   •   Денис, нет!"), TEXT("Чатерсы   •   Не так!"),
+                TEXT("Чатерсы   •   Неправильно!"), TEXT("Чатерсы   •   Нет, неправильно!")};
+            WLGStream::Text(Canvas,Lines[I],{Size.X*.5,Size.Y*.89},Size.Y*.039,Size.X*.86,WLGStream::Snow,true,true);
+        }
+        if (Offer)
+        {
+            const double K=FMath::Max(.72,Size.Y/880.);
+            for (int I=0;I<2;++I)
+            {
+                const FLinearColor Ink=I ? WLGStream::Snow : WLGStream::Ink;
+                const float Width=float(K*(I ? 2. : 4.5));
+                for (FVector2D End : {FVector2D(3.,16.),FVector2D(13.,10.),FVector2D(12.,17.)})
+                    Canvas->K2_DrawLine(P,P+End*K,Width,Ink);
+            }
+        }
+    }
+
+    // True exactly once, at the successful twist. Camera and input stay
+    // owned for a short reaction while the physical padlock drops.
+    bool Tick(APlayerController* PC, APawn* Pawn, float Dt, bool Start, bool Tap, bool Twist,
+              AActor* Padlock)
+    {
+        Sound.Tick(Dt);
+        auto Edge=[&](const FKey& Key,bool& Held)
+        {
+            const bool Down=PC->IsInputKeyDown(Key);
+            const bool Fire=!Held && (Down || PC->WasInputKeyJustPressed(Key));
+            Held=Down;
+            return Fire;
+        };
+        const bool Key=Edge(EKeys::F,Gave);
+        const bool Click=Edge(EKeys::LeftMouseButton,Clicked);
+        const bool Exit=Edge(EKeys::X,Back);
+        if (Active() && (Walker.Get()!=Pawn || Controller.Get()!=PC || !IsValid(Padlock)))
+        {
+            Release();
+            Sound.Reset();
+            Lock.Leave();
+            return false;
+        }
+        if (!Start && !Active()) return false;
+        float DX=0.f,DY=0.f;
+        PC->GetInputMouseDelta(DX,DY);
+        if (Lock.Offer() && Pointer.X>=0.)
+        {
+            Pointer.X=FMath::Clamp(Pointer.X+DX/750.,0.,1.);
+            Pointer.Y=FMath::Clamp(Pointer.Y-DY/480.,0.,1.);
+        }
+        const int Move=int(PC->IsInputKeyDown(EKeys::D))-int(PC->IsInputKeyDown(EKeys::A));
+        const double Shift=Move*2.35*FMath::Min(Dt,.1f)+DX*.009;
+        const int OldPin=FMath::RoundToInt(2.*Lock.Axis);
+        LastCycle=Lock.Cycle;
+        const auto Event=Lock.Tick(Dt,Start,Exit,Key || (Click && Hover),Shift,Twist || Tap);
+        UWorld* W=Pawn->GetWorld();
+        if (Event.Start)
+        {
+            BrokenAtStart=Lock.Broken;
+            Controller=PC;
+            Walker=Pawn;
+            PC->SetIgnoreLookInput(true);
+            PC->SetIgnoreMoveInput(true);
+            Pawn->ConsumeMovementInputVector();
+            if (auto* M=Pawn->GetMovementComponent()) M->StopMovementImmediately();
+            Sound.Click(W);
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK start"));
+        }
+        if (Event.Cancel)
+        {
+            Release();
+            Sound.Reset();
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK cancel"));
+            return false;
+        }
+        if (Event.Voice>=0)
+        {
+            Sound.Protest(W,Event.Voice);
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK protest=%d"),Event.Voice);
+        }
+        if (Event.Snap)
+        {
+            Sound.Snap(W);
+            const bool Player=Lock.Phase==FWLGMillLock::EPhase::Denis;
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK break owner=%s count=%d"),
+                   Player ? TEXT("Denis") : TEXT("Chat"),Player ? Lock.Broken : Lock.ChatBroken);
+        }
+        else if (Lock.Phase==FWLGMillLock::EPhase::Denis && (Tap || OldPin!=FMath::RoundToInt(2.*Lock.Axis)))
+            Sound.Click(W);
+        if (Event.Offered) UE_LOG(LogTemp,Display,TEXT("WLG_PICK offer"));
+        if (Event.HandOff)
+        {
+            Shot.Begin(PC,Padlock);
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK handoff"));
+        }
+        if (Lock.Phase==FWLGMillLock::EPhase::Chat) Shot.Tick(Lock.Time);
+        if (Event.Slap)
+        {
+            Sound.Bonk(W);
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK bonk"));
+        }
+        if (Event.Release)
+        {
+            Sound.Unlock(W);
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK unlock"));
+        }
+        if (Event.End)
+        {
+            Release();
+            UE_LOG(LogTemp,Display,TEXT("WLG_PICK finish"));
+        }
+        return Event.Release;
+    }
+};

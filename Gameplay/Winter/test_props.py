@@ -41,7 +41,7 @@ class PropTest(unittest.TestCase):
                     cls.sockets[key,node["name"]] = xyz[0],xyz[2],xyz[1]
 
     def test_inventory_and_weather(self):
-        self.assertEqual({q.name for q in self.parts}, set(self.models) |
+        self.assertEqual({q.name for q in self.parts}, (set(self.models)-PROPS["RETIRED"]) |
                          {"WalkableCabin", "Cube"})
         self.assertEqual([q.name for q in self.parts if q.solid and q.name != "Cube"], ["WalkableCabin"])
         self.assertGreater(sum(q.name == "EmberViolet" for q in self.parts), 1)
@@ -51,7 +51,7 @@ class PropTest(unittest.TestCase):
                 self.assertEqual(obj.stage, "Radio")
         for lamp in self.lights:
             x,y,z = lamp.origin.p
-            self.assertFalse(-79 < x < 82 and y < -26)
+            self.assertFalse(x > self.doc["whiteout"]["start"])
             if z < 0:
                 self.assertLess(z+lamp.radius, -45)
 
@@ -64,14 +64,10 @@ class PropTest(unittest.TestCase):
             ("Dryer","Dryer.FX_Net","Net.FX_Hang"),
             ("Dryer","Dryer.FX_Radio","Radio.FX_Belt"),
             ("Dryer","Shirt.FX_Pin_L","Peg.FX_Jaw"),
-            ("Jar","MillSign.FX_Ad","Ad"),
             ("Jaeger","Pier.FX_Keeper","Ranger"),
             ("Jaeger","Ranger.FX_Call","Call"),
             ("Sleds","Duck.FX_Net","DuckNet.FX_Grip"),
             ("SouthRidge","Drift.FX_Mitten","MittenR"),
-            ("Cards","Table.FX_Plate","Plate"),
-            ("Cards","Table.FX_Fork","ForkTool"),
-            ("Cards","Plate.FX_Pasta","Pasta"),
             ("Escape","FT95_Edit.FX_Duck_Loaded","Duck"),
             ("Escape","LightSled.FX_Pilot","Ember1001"),
             ("Radio","Radio.FX_Antenna","EmberViolet")]:
@@ -82,14 +78,18 @@ class PropTest(unittest.TestCase):
             with self.subTest(stage=stage, source=source, target=target):
                 self.assertLess(math.dist(world(source),world(target)), .0001)
 
-    def test_cup_clears_runner(self):
-        # Table.FX_Cup is on wood. The far edge of the cup also touches
-        # the 4 mm cloth, whose top matches Table.FX_Plate.
-        table,cup = (next(q.origin for q in self.parts if q.stage == "Cards" and q.name == k)
-                     for k in ("Table", "Cup"))
-        x,y,_ = self.sockets["Table","FX_Cup"]
-        z = self.sockets["Table","FX_Plate"][2]
-        self.assertLess(math.dist(table.at(x,y,z).p, cup.p), .0001)
+    def test_walkable_cabin_anchor(self):
+        self.assertFalse(any(q.stage == 'Cards' for q in self.parts+self.lights))
+        self.assertFalse(any(q.name.startswith(('Card','Mini')) for q in self.parts))
+        cabin, = [q for q in self.parts if q.stage == 'StreamHouse']
+        self.assertEqual(cabin.name, 'WalkableCabin')
+        anchor = self.doc['props']['stream_house']
+        self.assertEqual(cabin.origin, PROPS['Frame'](tuple(anchor['p']),anchor['yaw']))
+        # Local +X looks at the road, clear of the porch.
+        path = self.doc['waypoints']['stream_house']['p']
+        distance = math.dist(path,cabin.origin.p)
+        self.assertGreater(distance,6.3)
+        self.assertLess(math.dist(path,cabin.origin.at(distance).p),.02)
 
     def test_trail_and_room_clearance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,19 +99,20 @@ class PropTest(unittest.TestCase):
         # Include the porch as well as the walls in the clearance check.
         bounds["WalkableCabin"] = [(-5.5,-4.6,-.6),(6.3,4.6,6.6)]
         surface = [q for q in self.parts if q.origin.p[2] > 0]
-        for trail in self.doc["paths"] + [self.doc["old_road"]]:
+        for trail in self.doc["paths"]:
             for a,b in zip(trail,trail[1:]):
                 nearby = [q for q in surface if math.dist(q.origin.p,a) < 14.]
                 count = math.ceil(math.dist(a,b)*10)
                 for i in range(count):
                     x,y,z = [u+(v-u)*i/count for u,v in zip(a,b)]
                     for item in nearby:
+                        if item.stage == "Home" and item.name == "Portal":
+                            continue  # The working door spans the very last step.
                         self.assertFalse(point_in_box((x,y,z+.77), item, bounds[item.name], .47), item)
-        for stage,x in (("Apartment",0),("Cards",40)):
-            shell = [q for q in self.parts if q.solid and q.stage == stage]
-            self.assertEqual(len(shell),6)
-            for dx,dy,h in ((0,0,-.1),(0,0,3.3),(4.1,0,1.6),(-4.1,0,1.6),(0,4.1,1.6),(0,-4.1,1.6)):
-                self.assertTrue(any(point_in_box((x+dx,dy,-60+h), q, bounds["Cube"], 0) for q in shell))
+        shell = [q for q in self.parts if q.solid and q.stage == "Apartment"]
+        self.assertEqual(len(shell),6)
+        for dx,dy,h in ((0,0,-.1),(0,0,3.3),(4.1,0,1.6),(-4.1,0,1.6),(0,4.1,1.6),(0,-4.1,1.6)):
+            self.assertTrue(any(point_in_box((dx,dy,-60+h), q, bounds["Cube"], 0) for q in shell))
 
     def test_entry_sources_and_rack_sightline(self):
         self.assertNotIn("Threshold", {q.stage for q in self.parts + self.lights})

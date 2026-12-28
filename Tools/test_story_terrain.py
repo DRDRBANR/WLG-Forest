@@ -41,9 +41,12 @@ class StoryTerrainTest(unittest.TestCase):
             sequence.append((path, index))
             self.assertEqual(self.doc["paths"][path][index], node["p"])
         self.assertEqual(sequence, sorted(set(sequence)))
-        self.assertEqual(self.points["portal"]["p"], self.points["home"]["p"])
-        self.assertEqual(self.points["fork"]["p"], self.doc["old_road"][0])
-        self.assertEqual(self.points["radio"]["p"], self.doc["old_road"][-1])
+        self.assertNotIn("old_road", self.doc)
+        route = np.array(self.doc["paths"][1])
+        self.assertTrue(np.all(np.diff(route[:,0])>0))
+        self.assertEqual(np.ptp(route[:,1]),0.)
+        self.assertGreater(route[-1,0]-self.points["portal"]["p"][0], 290.)
+        self.assertEqual(self.points["home"]["p"], self.doc["props"]["home"]["p"])
         np.testing.assert_allclose(self.doc["start"], np.array(self.points["portal"]["p"])+[0,0,1.4])
         first, last = (self.points[k]["index"] for k in ("sleds", "south_ridge"))
         chute = np.array(self.doc["paths"][0][first:last+1])
@@ -58,7 +61,7 @@ class StoryTerrainTest(unittest.TestCase):
         gx,gy = np.diff(z, axis=1), np.diff(z, axis=0)
         poles = np.array([o["p"][:2] for o in self.doc["objects"]
                           if o["mesh"].startswith(("Marker", "Fir", "Pine", "YoungFir"))])
-        for route in [*self.doc["paths"], self.doc["old_road"]]:
+        for route in self.doc["paths"]:
             p = np.asarray(route)
             # Check both triangles under the trail, not just its control points.
             pts = np.linspace(p[:-1,:2], p[1:,:2], 13).reshape(-1,2)
@@ -76,7 +79,8 @@ class StoryTerrainTest(unittest.TestCase):
             for batch in np.array_split(poles, 12):
                 offset = batch[:,None]-u
                 t = np.sum(offset*v,axis=-1) / np.sum(v*v,axis=-1)
-                self.assertGreater(np.linalg.norm(offset - np.clip(t[:,:,None],0,1)*v, axis=-1).min(), 2.2)
+                gap = np.linalg.norm(offset - np.clip(t[:,:,None],0,1)*v, axis=-1)
+                self.assertTrue((gap > np.where(u[:,0] >= 106, 1., 2.2)).all())
 
     def test_flat_and_empty_pads(self):
         y,x = np.ogrid[-boreal.H:boreal.H+1, -boreal.W:boreal.W+1]
@@ -92,7 +96,11 @@ class StoryTerrainTest(unittest.TestCase):
         for obj in objects:
             if obj["mesh"] == "Marker":
                 a,b,_ = obj["p"]
-                self.assertFalse(-79 < a < 82 and b < -26)
+                self.assertLessEqual(a, self.doc["whiteout"]["start"])
+            if obj["mesh"] == "D_Fence":
+                self.assertLess(np.linalg.norm(np.array(obj["p"][:2])-self.doc["mill"]["xy"]), 15.)
+        self.assertNotIn("D_Waypost", self.doc["counts"])
+        self.assertEqual(self.doc["counts"]["StoryMillSign"], 1)
 
     def test_native_tree_alignment(self):
         views = []

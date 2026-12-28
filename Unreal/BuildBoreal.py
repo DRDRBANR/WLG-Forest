@@ -181,7 +181,7 @@ def surfaces():
             'Lake':ice()}
 
 
-def build():
+def build(story_models=None):
     if Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())).resolve()!=ROOT:
         raise RuntimeError('Execute from the project that contains this script.')
     if LIB.does_asset_exist(LEVEL) or (ROOT/('Content/'+LEVEL[6:]+'.umap')).is_file():
@@ -204,6 +204,9 @@ def build():
         if species not in crowns:crowns[species]=conifer(species,palette)
         groups[species+'Tips'].extend(groups[k])
     models={'Ground':mesh('Land_'+name,True),'Lake':mesh('IceSurface',True),'SkyDome':mesh('BorealSky')}
+    if story_models:
+        models.update(story_models)
+        models['Ground']=models.pop('Land_Story')
     for k in groups:
         if k in models:continue
         if k in ('Cabin','Mill'):
@@ -234,7 +237,13 @@ def build():
     for key,group in groups.items():
         comp=populate(key,models[key],group)
         if key in mats:comp.set_material(0,mats[key])
-        if key in props or key=='SkyDome' or family(key) or key.startswith(('D_','F_','Taiga')):
+        if story_models and key in story_models:
+            solid=key.startswith(('StoryBoulder','StoryFallen','StoryStump','StoryMillSign'))
+            comp.set_collision_profile_name('BlockAll' if solid else 'NoCollision')
+            comp.get_owner().set_actor_enable_collision(solid)
+            if isinstance(comp,ue.InstancedStaticMeshComponent):
+                comp.set_cull_distances(7300,9400)
+        elif key in props or key=='SkyDome' or family(key) or key.startswith(('D_','F_','Taiga')):
             comp.set_collision_profile_name('NoCollision')
             comp.get_owner().set_actor_enable_collision(False)
         elif key in ('Ground','Lake'):

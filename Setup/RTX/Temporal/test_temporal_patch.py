@@ -59,6 +59,10 @@ class TemporalPatchTest(unittest.TestCase):
         rules = (self.ue.parent / "WLGNativeForest.Build.cs").read_text()
         self.assertIn('"MeshDescription"', rules)
         self.assertIn('"StaticMeshDescription"', rules)
+        self.assertIn('"ProceduralMeshComponent"', rules)
+        import json
+        dependencies = json.loads((self.plugin / "WLGNativeForest.uplugin").read_text())["Plugins"]
+        self.assertIn({"Name": "ProceduralMeshComponent", "Enabled": True}, dependencies)
         self.assertIn("TestLocale.Start();", plugin)
         self.assertIn("TestLocale.Stop();", plugin)
         self.assertEqual((self.ue / "WLGTestLocale.h").read_text(encoding="utf-8"),

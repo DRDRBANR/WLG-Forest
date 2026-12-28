@@ -1,23 +1,32 @@
 #pragma once
 
 // Presentation-independent, one beat per tick. No objective can be accepted
-// twice by holding E. Distances and line of sight come from the live world.
+// twice by holding E. The clearing is timed from the vanishing doorway.
 struct FWLGPrologue
 {
     enum class EBeat { Loft, Warm, Basket, Splinter, Desk, Broadcast, Radio, Door, Opening,
-                       Crossing, ReturnLook, Notice, Shirt, Net, Equipped, Free };
-    enum class ELine { None, Cold, Empty, Warn, Here, Logs, Found, Bought };
+                       Crossing, ReturnLook, Notice, Meeting, Free };
+    enum class ELine { None, Cold, Empty, Warn, Here, Logs, Where, Chorus, Recognized, Mill, Gift, Mittens, Together };
     struct FInput
     {
-        bool Use = false, Near = false, Outside = false, Looking = false;
+        bool Use = false, Near = false, Outside = false;
     };
     EBeat Beat = EBeat::Loft;
-    float T = 0.f, Focus = 0.f, Live = 0.f;
+    float T = 0.f, Live = 0.f;
     bool Held = false, Answer = false, HasRadio = false, HasNet = false;
 
+    // Seconds since the clearing came into view. One clock drives subtitles,
+    // the mitten hand-off, the team taking up the slack and the runners moving.
+    static constexpr float MittensAt = 11.65f, CallAt = 17.05f, HitchAt = 19.25f,
+                           PullAt = 21.25f, OnRoadAt = 24.45f;
+    float ClearingTime() const
+    {
+        return Beat < EBeat::Meeting ? 0.f : Beat == EBeat::Meeting ? T : OnRoadAt;
+    }
     bool Inside() const { return Beat <= EBeat::Crossing; }
+    void RangerGift() { if (Beat==EBeat::Free) HasNet=true; }
     bool Active() const { return Beat != EBeat::Free; }
-    bool VisibleRack() const { return Beat >= EBeat::Notice || (Beat == EBeat::ReturnLook && T >= 3.65f); }
+    bool VisibleRack() const { return !Inside(); }
     bool PlayingShot() const { return Beat == EBeat::Broadcast; }
     bool Hold() const
     {
@@ -37,15 +46,19 @@ struct FWLGPrologue
             if (T >= 1.f && T < 3.05f) return ELine::Here;
             if (T >= 5.85f && T < 10.1f) return ELine::Logs;
             break;
-        case EBeat::Shirt:
-            if (T < 2.45f) return ELine::Found;
-            if (T >= 2.85f && T < 5.25f) return ELine::Bought;
+        case EBeat::Meeting:
+            if (T < 2.95f) return ELine::Where;
+            if (T >= 3.25f && T < 6.15f) return ELine::Chorus;
+            if (T >= 6.45f && T < 8.45f) return ELine::Recognized;
+            if (T >= 8.75f && T < 11.30f) return ELine::Mill;
+            if (T >= MittensAt && T < 16.2f) return T < MittensAt+1.85f ? ELine::Gift : ELine::Mittens;
+            if (T >= CallAt && T < 18.95f) return ELine::Together;
             break;
         default: break;
         }
         return ELine::None;
     }
-    void To(EBeat Next) { Beat = Next; T = Focus = 0.f; }
+    void To(EBeat Next) { Beat = Next; T = 0.f; }
     void Tick(float Dt, FInput Input)
     {
         if (Dt <= 0.f) return;
@@ -72,16 +85,9 @@ struct FWLGPrologue
         case EBeat::Door: if (Use && T > .7f) To(EBeat::Opening); break;
         case EBeat::Opening: if (T >= 1.65f) To(EBeat::Crossing); break;
         case EBeat::Crossing: if (Input.Outside) To(EBeat::ReturnLook); break;
-        case EBeat::ReturnLook: if (T >= 4.95f) To(EBeat::Notice); break;
-        case EBeat::Notice:
-            Focus = Input.Looking ? Focus + D : 0.f;
-            if (Focus >= .32f) To(EBeat::Shirt);
-            break;
-        case EBeat::Shirt: if (Use && T >= 5.25f) To(EBeat::Net); break;
-        case EBeat::Net:
-            if (Use && T >= .52f) { HasNet = true; To(EBeat::Equipped); }
-            break;
-        case EBeat::Equipped: if (T > 3.4f) To(EBeat::Free); break;
+        case EBeat::ReturnLook: if (T >= 5.95f) To(EBeat::Notice); break;
+        case EBeat::Notice: if (T >= .25f) To(EBeat::Meeting); break;
+        case EBeat::Meeting: if (T >= OnRoadAt) To(EBeat::Free); break;
         case EBeat::Free: break;
         }
     }

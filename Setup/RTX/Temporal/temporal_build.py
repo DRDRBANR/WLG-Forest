@@ -14,7 +14,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "Display"), str(HERE.parent / "Integrated")]
 import display
-from temporal_patch import WINTER, WINTER_HEADERS
+from temporal_patch import WINTER, WINTER_HEADERS, story_floor
 
 PLUGIN = Path("Plugins/WLGNativeForest")
 VENDOR = Path("External/NVIDIA")
@@ -89,6 +89,34 @@ def ensure_project_utf8(n, project):
               f"{path} изменился при проверке. Повторите запуск.")
     n.engine_patch.write(path, text.encode("utf-8"))
     print(f"WLG | {path.name}: {encoding.upper()} -> UTF-8. Резервная копия: {backup}", flush=True)
+
+
+def install_story_floor(n, project):
+    """Adapt only the stock controller in the editable Temporal copy."""
+    name = Path("Source/WLGForest/WLGForest.cpp")
+    target = _file(n, project, name)
+    baseline = _file(n, n.PROJECT, name)
+    if not baseline.is_file() or not target.is_file():
+        return
+    original = baseline.read_bytes()
+    updated = story_floor(original)
+    current = target.read_bytes()
+    if current == updated:
+        return
+    n.require(project == n.PROJECT.with_name("TemporalForest") and
+              current in (original, story_floor(original, legacy=True),
+                          story_floor(original, old_room=True),
+                          story_floor(original, legacy=True, old_room=True)) and
+              target.stat().st_nlink == 1,
+              f"Есть локальная правка контроллера, файл сохранён без изменений: {target}")
+    backup = _file(n, project, Path("Saved/Backups") / f"WLGForest-{n.engine_patch.digest(current)[:16]}.cpp.bak")
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        with backup.open("xb") as out:
+            out.write(current)
+    n.require(backup.read_bytes() == current and target.read_bytes() == current,
+              "Контроллер изменился во время проверки.")
+    n.engine_patch.write(target, updated)
 
 
 def update_fog_maps(n, project):
@@ -448,6 +476,7 @@ def build(n, compact=True):
     print("Temporal build log:", path)
     display.ensure_idle()
     ensure_project_utf8(n, project)
+    install_story_floor(n, project)
     stamp = _file(n, project, STAMP)
     stamp.unlink(missing_ok=True)
     try:

@@ -17,7 +17,7 @@ class FWLGWeather
 {
     using FHaze = UExponentialHeightFogComponent;
     using FCloud = UInstancedStaticMeshComponent;
-    static constexpr int32 FarCount = 768, MidCount = 320, SquallCount = 576;
+    static constexpr int32 FarCount = 768, MidCount = 320, SquallCount = 1280;
     static constexpr int32 Capacity = FarCount + MidCount + SquallCount;
     TWeakObjectPtr<APawn> Owner;
     TWeakObjectPtr<FCloud> Cloud;
@@ -52,11 +52,15 @@ class FWLGWeather
             // Bring haze towards the camera well before the final whiteout.
             // Color is linear, before the existing dusk exposure and TSR.
             const float Weight = FMath::SmoothStep(0.f, 1.f, S);
-            const FLinearColor Whiteout(.38f, .465f, .59f, 1.f);
+            const FLinearColor Whiteout(.65f, .739f, .86f, 1.f);
+            // Snow crosses the lens at all ranges. Let the dense layer
+            // begin just beyond arm's reach so the radio and the nearest
+            // pair of pullers read against it. Mode 2 still starts at zero.
+            const float Near=172.f*FMath::SmoothStep(.18f,.61f,S)*(1.f-FMath::SmoothStep(.72f,1.f,S));
             return {
                 Density + (82.f - Density) * (D * D * S),
                 HeightFalloff * Fade,
-                Start * (Fade * Fade * Fade * Fade), 0.f, 0.f,
+                Near + Start * (Fade * Fade * Fade * Fade), 0.f, 0.f,
                 FMath::Lerp(MaxOpacity, 1.f, FMath::SmoothStep(0.f, .65f, S)),
                 Color + (Whiteout - Color) * Weight, Directional * Fade
             };
@@ -227,18 +231,23 @@ public:
         LastEye = Eye;
         const FVector Forward = Rotation.Vector();
         const double Gust = .83 + .2 * FMath::Sin(Clock * 1.12) + .11 * FMath::Sin(Clock * 2.43);
-        const FVector Wind((19. + 338. * Storm) * Gust, 12. + Storm * (115. + 79. * FMath::Cos(Clock * .8)), 0.);
+        // The last clearing faces east. The squall drives snow into the
+        // raised forearm and obliquely across the camera.
+        const FVector Wind((19. - 375. * Storm) * Gust, 12. + Storm * (228. + 54. * FMath::Cos(Clock * .8)), 0.);
         const FVector Fall = Wind + FVector(0., 0., -73. - 38. * Storm);
         // Align the streak with the projected wind. Avoid lines of constant
         // length when the camera looks along the direction of the snowfall.
         const FQuat Facing = FRotationMatrix::MakeFromZX(-Forward, Fall).ToQuat();
         const double Across = FVector::CrossProduct(Forward, Fall).Size() / Fall.Size();
+        // Keep the small flakes readable against snow after temporal filtering.
+        // Intensify the near curtain only in gusts, not in the prologue.
+        const double Curtain=FMath::SmoothStep(.20,.57,double(Storm));
         const FTransform Parked(FQuat::Identity, Eye - Forward * 20., FVector(.0001));
         for (int32 I = 0; I < Capacity; ++I)
         {
             FGrain& Grain = Grains[I];
             const bool Close = I >= FarCount + MidCount;
-            const float Weight = Close ? Storm * Storm : FMath::Max(Snow, Storm);
+            const float Weight = Close ? float(Curtain) : FMath::Max(Snow, Storm);
             FVector& P = Grain.Offset;
             const double Flutter = FMath::Sin(Grain.Phase + Clock * Grain.Response * 1.9);
             P += Wind * (Dt * Grain.Response) - Delta;
@@ -256,8 +265,8 @@ public:
             const double Edge = FMath::SmoothStep(.0, .20, 1. - R / Grain.Radius);
             const double Near = FMath::SmoothStep(18., Close ? 37. : 95., Depth);
             const double Amount = FMath::SmoothStep(Grain.Threshold, Grain.Threshold + .10f, Weight);
-            const double Scale = FMath::Max(.0001, .01 * Grain.Diameter * Edge * Near * Amount);
-            const double Stretch = 1.12 + Across * Storm * Grain.Response * (Close ? 6. : 3.8);
+            const double Scale = FMath::Max(.0001, .01 * Grain.Diameter * Edge * Near * Amount * (1.+Curtain*(Close ? 2.08 : 2.28)));
+            const double Stretch = 1.12 + Across * Storm * Grain.Response * (Close ? 9. : 6.2);
             Transforms[I] = FTransform(Facing, Eye + P, FVector(Scale * Stretch, Scale, Scale));
         }
         // A pawn may temporarily unregister its components during a seamless

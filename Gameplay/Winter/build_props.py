@@ -6,6 +6,10 @@ coverage of Models.tsv and route clearance can be checked before opening a map.
 import math
 from typing import NamedTuple
 
+RETIRED = {"Gate", "MittenL", "MillSign", "Ad", "Arrow", "Fork", "Loop", "BentFir", "Log",
+           "CardBlank", "CardDryer", "CardNet", "MiniDryer", "MiniJar", "MiniNet",
+           "Table", "ForkTool", "Pasta", "Plate", "Robe", "WC", "Wand"}
+
 
 class Frame(NamedTuple):
     p: tuple
@@ -116,18 +120,14 @@ def plan(doc):
     lamp(dryer.at(.83,.23,1.51), 1.15, 3.4)
 
     stage = "Chatters"
-    gate = put("Gate", anchors["chatters"].at(y=.72))
-    post = plinth(gate.at(.56,-.63), .92)
-    put("MittenL", post.at(0,-.093))
-    put("MittenR", post.at(0,.093))
-    put("Ember1001", post.at(.035,.093,.198))
+    gate = anchors["chatters"].at(y=.72)
+    put("Ember1001", gate.at(.595,-.537,1.118))
     for i in range(8):
         put("EmberGold", gate.at(.64+.25*math.cos(i*1.41), -.34+.22*i, 1.36+.24*math.sin(1.77*i)))
     lamp(gate.at(.83,.11,1.44), .58, 2.7, (1.,.61,.14))
 
     stage = "Jar"
-    sign = put("MillSign", anchors["jar"].at(-.18,.06))
-    put("Ad", sign.at(.219,-.123,1.618))
+    sign = anchors["jar"].at(-.18,.06)
     put("Jar", plinth(anchors["jar"].at(.26,-.32), .99))
     put("BotRed", sign.at(.38,-.16,1.36,14))
     put("BotRed", sign.at(.26,-.59,1.60,-19))
@@ -142,7 +142,8 @@ def plan(doc):
     put("Journal", pier.at(.65,.44,.434,-13))
     for side in (-1,1):
         lamp(pier.at(-1.68,.97*side,1.35), 1.65, 3.4)
-    put("Arrow", anchors["jaeger"].at(1.48,.16,.004,-90))
+    for hide in doc["duck_hides"]:
+        put("Duck", Frame(tuple(hide["p"]), hide["yaw"]))
 
     stage = "Sleds"
     sled = put("FT95_Edit", Frame(anchors["sleds"].p, doc["waypoints"]["sleds"]["yaw"]))
@@ -165,34 +166,9 @@ def plan(doc):
     house = put("WalkableCabin", anchors["stream_house"], solid=True)
     lamp(house.at(5.87,0,2.41), doc["lights"]["porch_cd"], 5.5)
 
-    stage = "Cards"
-    studio = room(40.)
-    table = put("Table", studio.at(.4,0,.019,180))
-    put("Plate", table.at(.34,.18,.77))
-    put("Pasta", table.at(.41,.18,.789))
-    put("ForkTool", table.at(.278,-.09,.77))
-    put("Cup", table.at(-.136,-.48,.77))
-    for i, card in enumerate(("Net","Dryer","Blank")):
-        put("Card"+card, table.at(-.214,.04+.192*i,.81))
-    for i, token in enumerate(("MiniNet","MiniDryer","MiniJar")):
-        put(token, table.at(.041,.04+.192*i,.77))
-    for y in (-.43,.43):
-        put("Chair", table.at(-.75,y))
-    put("Chair", table.at(0,-1.15,0,90))
-    put("Window", studio.at(.30,3.8,.90,-90))
-    put("Window", studio.at(-.9,-3.8,.90,90))
-    wc = put("WC", studio.at(3.80,1.25,0,180))
-    robe = put("Robe", studio.at(3.53,-.19,.47,180))
-    timber(robe.at(-.158,0,1.38), (.57,.084,.085))
-    put("Wand", robe.at(.202,.504,.655))
-    lamp(table.at(.13,.14,2.04), 2.57, 2.84)
-    lamp(wc.at(.26,0,.13), .13, 1.70, (1.,.295,.048))
-
     stage = "Raid"
-    yard = Frame(tuple(doc["waypoints"]["raid"]["p"]), doc["waypoints"]["raid"]["yaw"])
-    put("Orange", yard.at(-.96,2.70,.87,10))
-    for i in range(5):
-        put("Log", yard.at(-.45+(i%3)*.12+(i//3)*.06, -2.61, .101*(i//3), 91+i%2*4))
+    yard = Frame(tuple(doc["waypoints"]["raid"]["p"]), doc["mill"]["yaw"]+180.)
+    put("Orange", yard.at(-2.70,2.70,.87,10))
 
     stage = "Escape"
     # Approach from the mill. Keep both sleds off the traversable trail.
@@ -203,16 +179,11 @@ def plan(doc):
     put("Ember1001", pilot.at(-.021,0,.2525))
     lamp(gate.at(1.17,.03,2.85), 4.1, 5.)
 
-    stage = "Fork"
-    put("Fork", anchors["fork"].at(yaw=-51))
-
-    stage = "Lost"
-    lost = doc["waypoints"]["lost"]["p"]
-    put("BentFir", Frame((lost[0]-2.2,lost[1]+1.8,lost[2]-.07),-32.))
-
     stage = "Radio"
     radio = put("Radio", plinth(anchors["radio"], .71))
-    put("Loop", anchors["radio"].at(z=.003))
+    stage = "Home"
+    put("Portal", anchors["home"])
+    stage = "Radio"
     # No persistent light on the wrong trail. The actor tag lets gameplay
     # reveal the entire reply at once, including the point on the antenna.
     put("EmberViolet", radio.at(.003,-.02,.2401), merge=True)
@@ -255,7 +226,7 @@ def build(doc, meshes):
         tags = ["WLG_Story", "WLG_"+stage]
         if name == "Dryer":
             tags.append("WLG_Prop="+name)
-        if stage in ("Finale", "Dryer"):
+        if stage in ("Finale", "Dryer", "Home"):
             actor.set_actor_hidden_in_game(True)
         if merge:
             tags.append("WLG_Merge")

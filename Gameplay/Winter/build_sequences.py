@@ -51,20 +51,14 @@ def plan(doc):
 
     fire = (3.5, 0, -59.4)
     door = (1.7, 3.7, -58.9)
-    cards = (40.614, -.232, -59.13)
-    wc = (43.8, 1.25, -58.9)
     raid = wp['raid']['p']
-    orange = (raid[0]-1.06, raid[1]+2.66, raid[2]+.98)
-    mill = (raid[0]+.4, raid[1], raid[2]+2.15)
-    home = (*doc['cabin']['xy'], doc['cabin']['floor']+1.65)
+    orange = (raid[0]-2.70, raid[1]-2.70, raid[2]+.98)
+    mill = (raid[0], raid[1]+.4, raid[2]+2.15)
+    home = above(wp['home']['p'],1.34)
     porch = wp['home']['p']
     lost = wp['lost']['p']
-    # Pegs 6 and 1 on the bent fir. Their distinctive repeated silhouette
-    # tells the viewer the path has looped, without pointing to the exit.
-    def bent(x, y, z):
-        angle = math.radians(-32.)
-        c, s = math.cos(angle), math.sin(angle)
-        return (lost[0]-2.2+c*x-s*y, lost[1]+1.8+s*x+c*y, lost[2]-.07+z)
+    def drift(x, y, z):
+        return (lost[0]+x, lost[1]+y, lost[2]+z)
     return {
         'Apartment': (
             slide(24, (-1.6, -1.7, -58.5), (.7, -.75, -58.95), fire),
@@ -90,21 +84,15 @@ def plan(doc):
         'StreamHouse': (
             post('stream_house', 1.7, 13.2, 3, .6, 2.65, 24, 2.8),
             post('stream_house', 1.7, 9.6, -1.6, -.2, 1.6, 31, 1.5)),
-        'Cards': (
-            slide(24, (37.45, -1.5, -58.45), (37.96, -.4, -58.57), cards),
-            slide(44, (39.19, -.04, -58.77), (39.44, -.22, -58.91), cards)),
-        'Flipendo': (
-            slide(32, (40.8, -1.5, -58.6), (41.3, -.65, -58.7), wc),
-            slide(23, (39.3, 1.1, -58.55), (39.65, .65, -58.72), wc, (42, .55, -57.7))),
         'Raid': (
-            slide(23, (raid[0]-4.9, raid[1]-.6, raid[2]+1.85),
-                  (raid[0]-2.8, raid[1]-.7, raid[2]+2.5), orange, mill),
+            slide(23, (raid[0]+.6, raid[1]-4.9, raid[2]+1.85),
+                  (raid[0]+.7, raid[1]-2.8, raid[2]+2.5), orange, mill),
             road('raid', -5, -2, 2, 1.1, 1.4, 26)),
         'Escape': (
             post('escape', .75, 4.8, -2, -.5, 1.28, 25),
             road('escape', 1, 7, 3, 1.32, .94, 22)),
         'Fork': (
-            post('fork', 1.8, 5.3, .8, -.8, 1.36, 27),
+            road('fork', -5, -2, 4, 1.48, 1.1, 27),
             road('fork', 1, 4, 3, 1.65, 1.2)),
         'Blizzard': (
             road('blizzard', -3, 1, 3, 1.6, 1.35),
@@ -112,8 +100,8 @@ def plan(doc):
         # The maximum whiteout transmits just 2% of contrast at a metre.
         # Move the camera to the prop instead of dialing down the weather.
         'Lost': (
-            slide(24, bent(.73,-.235,.98), bent(.66,-.13,1.015), bent(.279,-.152,1.024)),
-            slide(35, bent(.75,-.443,.96), bent(.64,-.57,.984), bent(.33,-.521,1.008))),
+            slide(24, drift(-.48,-.12,.46), drift(-.34,.04,.32), drift(.12,.03,.05)),
+            slide(35, drift(-.45,.18,.57), drift(-.28,.08,.54), drift(.11,-.06,.08))),
         'Radio': (
             post('radio', .8, .70, -.24, -.04, .84, 31, .17),
             post('radio', .83, .59, .12, -.04, .81, 52, .08)),
@@ -122,7 +110,7 @@ def plan(doc):
             post('radio', 1.42, 3.09, -.62, .68, 1.24, 21, -.75, (.18, 1.35))),
         'Home': (
             road('home', -10, -5, 4, 1.68, 1.1),
-            slide(26, above(paths[1][-4], 1.65), above(porch, 1.46), home)),
+            slide(26, above(paths[1][-4], 1.65), (porch[0]-1.2,porch[1],porch[2]+1.46), home)),
         'Finale': (
             slide(33, (.1, 1.2, -58.8), (1.25, .6, -59.05), fire),
             slide(26, (1.7, -.3, -59.04), (-1.9, -1.3, -58.36), fire)),

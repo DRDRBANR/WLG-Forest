@@ -60,6 +60,18 @@ class CaptureTest(unittest.TestCase):
         self.assertIn("p95 10.00 мс, p99 26.00 мс", result)
         self.assertIn("GPU/ShadowDepths (медиана) 0.00 мс", result)
 
+    def test_single_stall_with_late_gc_counter(self):
+        rows = ("EVENTS,FrameTime\n" + ",16.667\n" * 170
+                + ",nan,44\n,16.67,9.5\n,35.296,1.3\n" + ",16.667,0\n" * 100
+                + "EVENTS,FrameTime,Exclusive/GameThread/GarbageCollection\n")
+        (self.folder / "lamp.csv").write_text(rows)
+        result = self.result()
+        self.assertIn("p99 16.67 мс", result)
+        self.assertIn("пик 35.30 мс (кадр 172)", result)
+        self.assertIn("дольше 20 мс — 1", result)
+        self.assertIn("дольше 33,33 мс — 1", result)
+        self.assertIn("до 9.50 мс", result)
+
     def test_partial_and_gzip(self):
         data = (b"EVENTS,FrameTime,GPUTime,InputLatencyTime\r\n"
                 b",nan,2,2\r\n,0,2,2\r\n,-1,2,2\r\n,inf,2,2\r\n,20,0,\r\n,40\r\n,")

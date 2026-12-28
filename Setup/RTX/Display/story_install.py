@@ -61,8 +61,49 @@ def install(n, project):
     print(f"L_Story: пакетов {len(incoming)}, обновлено {len(pending)}.")
 
 
+def swarm_route(layout):
+    """Export the two authored road segments only as far as the blizzard."""
+    points = []
+    end = layout["waypoints"]["blizzard"]
+    for i, path in enumerate(layout["paths"]):
+        if i > end["path"]:
+            break
+        count = end["index"] + 1 if i == end["path"] else len(path)
+        if not 0 < count <= len(path):
+            raise ValueError("Invalid Story road endpoint")
+        for point in path[:count]:
+            if len(point) != 3 or not all(math.isfinite(x) for x in point):
+                raise ValueError("Invalid Story road sample")
+            if not points or point != points[-1]:
+                points.append(point)
+    if len(points) < 2 or points[0] != layout["waypoints"]["portal"]["p"] or points[-1] != end["p"]:
+        raise ValueError("Story road does not connect portal and blizzard")
+    return "".join("X=%.3f Y=%.3f Z=%.3f\n" % tuple(x * 100 for x in p)
+                   for p in points).encode("ascii")
+
+
+def install_swarm_route(n, project):
+    layout = n.preview.read_json(n.ROOT / "Data/Boreal/Layout_Story.json")
+    data = swarm_route(layout)
+    # Match the lamp positions in build_landscape.py. The engine sorts them
+    # by spline distance and rejects markers on other paths.
+    for obj in layout["objects"]:
+        if obj["mesh"] != "Marker":
+            continue
+        x, y, z = obj["p"]
+        if not all(math.isfinite(v) for v in (x, y, z)):
+            raise ValueError("Invalid Story lantern")
+        data += ("Lamp X=%.3f Y=%.3f Z=%.3f\n" % (x*100,y*100,z*100+216)).encode("ascii")
+    path = n.preview.local_file(project, Path("Saved/WLG/SwarmRoute.txt"))
+    if not path.exists() or path.read_bytes() != data:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        n.engine_patch.write(path, data)
+    return layout
+
+
 def activate(n, project, original, *, raster=False):
     install(n, project)
+    layout = install_swarm_route(n, project)
     if raster:
         return MAP, original, None
     scenes = n.preview.checked(project / "Scenes")
@@ -84,7 +125,6 @@ def activate(n, project, original, *, raster=False):
     n.require(selected.parent.parent == scenes and selected.name == "WLG.nvforest"
               and re.fullmatch("Story-[0-9a-f]{20}", selected.parent.name), "Некорректный путь леса Story.")
     meta = n.preview.read_json(n.preview.checked(selected.with_name("WLG-Bridge.json")))
-    layout = n.preview.read_json(n.ROOT / "Data/Boreal/Layout_Story.json")
     count = sum(o["mesh"].startswith(("Fir", "Pine")) or o["mesh"] == "YoungFir" for o in layout["objects"])
     n.require(meta["level"] == layout["level"] == "Story" and meta["trees"] == count > 0
               and math.isfinite(meta["y0"]) and meta["budget"] == baseline["budget"],

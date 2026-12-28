@@ -114,7 +114,11 @@ def build(spec,dest):
             raise ValueError('Move the house inland and inside the play area')
     if m.dist(C['xy'],M['xy'])<55: raise ValueError('Buildings too close')
     start,end=frame(C,8,0),frame(M,8,0)
-    paths=[base.curve([start]+spec['outward']+[end]),base.curve([end]+spec['return']+[start])]
+    paths=[base.curve([start]+spec['outward']+[end])]
+    if "story" in spec:
+        paths.append(base.curve([end]+spec['return']))
+    else:
+        paths.append(base.curve([end]+spec['return']+[start]))
     if any(abs(x)>W-6 or abs(y)>H-6 or shore(x,y)<1.001 for p in paths for x,y in p):
         raise ValueError('Move trail control points inside the map and away from the lake')
     # A 1-m grid for both the visual surface and the walkable triangle mesh.
@@ -149,6 +153,7 @@ def build(spec,dest):
         return float(l[0]*(1-a-b)+l[1]*a+h[0]*b if a+b<=1 else h[1]*(a+b-1)+l[1]*(1-b)+h[0]*(1-a))
     def ground(x,y):return sample(z,x,y)
     def distance(x,y):return sample(D,x,y)
+    def near_sign(x,y):return story and m.dist((x,y),story.sign['xy'])<2.1
     def clearance(x,y):return min(m.dist((x,y),b['xy']) for b in (C,M))
     # Choose XY positions first, then settle the props on the final snow surface.
     objects,anchored,ridges=[],[],[]
@@ -165,12 +170,16 @@ def build(spec,dest):
             k=row['mesh'];a,b,h=row['p'];yaw=row['yaw'];sc=row['s']
             if k.startswith('F_') or k in ('Sled','D_Fence','LogPile'):
                 mill=k=='LogPile' or a>0
+                if story and k=='D_Fence' and not mill:continue
                 anchor=M if mill else C
                 ox,oy=(108,46) if mill else (-114,-38)
                 sign=-1 if mill else 1
                 tx,ty=frame(anchor,sign*(a-ox),sign*(b-oy))
+                if story and k=='LogPile':
+                    tx,ty=frame(anchor,3.8+(a-ox)*.12,sign*(b-oy)*1.45)
                 place(k,tx,ty,yaw+anchor['yaw']-(180 if mill else 0),sc,dz=h-base.ground(a,b))
             elif k in ('D_Fallen','D_Stump','D_Rowan','D_Hare','Boulder','D_Willow'):
+                if story and k!='D_Hare':continue
                 if clearance(a,b)<12 or shore(a,b)<1.03 or distance(a,b)<(1.4 if k=='D_Hare' else 3.55):continue
                 place(k,a,b,yaw,sc)
     markers=[]
@@ -181,12 +190,13 @@ def build(spec,dest):
             if run<24 or length<.01:continue
             X,Y=xx+side*(yy-b)/length*3.32,yy-side*(xx-a)/length*3.32
             if distance(X,Y)<2.78 or clearance(X,Y)<10 or shore(X,Y)<1.04:continue
-            if story and story.dark(X,Y):continue
+            if story and (story.dark(X,Y) or near_sign(X,Y)):continue
             place('Marker',X,Y);markers.append((X,Y));side=-side;run=0
     def lampdist(a,b):return min((m.hypot(a-x,b-y) for x,y in markers),default=100.)
     # Variable-density clusters with a guaranteed corridor and clear house entrances.
     grid=defaultdict(list)
     def crowded(x,y,rad,record=True):
+        if near_sign(x,y):return True
         i,j=m.floor(x/8),m.floor(y/8)
         if any((a-x)**2+(b-y)**2 < (rad+rr)**2 for ii in range(i-1,i+2) for jj in range(j-1,j+2) for a,b,rr in grid[ii,jj]):return True
         if record:grid[i,j].append((x,y,rad))
@@ -234,8 +244,9 @@ def build(spec,dest):
             for sgn in (-1,1):
                 X,Y=xx-sgn*m.sin(rot)*r(2.6,4.1),yy+sgn*m.cos(rot)*r(2.6,4.1)
                 if distance(X,Y)<2.38 or clearance(X,Y)<10 or lampdist(X,Y)<1.2 or shore(X,Y)<1.025:continue
+                if story and story.dark(X,Y):continue
                 ridges.append((X,Y,rot+m.radians(r(-18,18)),r(1.65,3.2),r(.85,1.48),r(.24,.81)))
-                if i%23==7 and sgn==1:place('D_Waypost',X,Y,m.degrees(rot))
+                if not story and i%23==7 and sgn==1:place('D_Waypost',X,Y,m.degrees(rot))
     for i in range(510):
         theta=r(0,m.tau);a,b=m.cos(theta),m.sin(theta)
         lo,hi=.86,1.13
@@ -250,7 +261,7 @@ def build(spec,dest):
         elif i%4==0:
             X,Y=pos(r(.66,2.1))
             ridges.append((X,Y,theta+m.pi/2,r(1.4,3.15),r(.65,1.43),r(.28,.71)))
-        else:
+        elif not story:
             X,Y=pos(r(-.7,1.25))
             if m.sin(6*theta+1.1)+m.sin(11*theta)<-.15: continue
             place('FrostReed',X,Y,r(0,360),r(.45,1.17),dz=-.022)
@@ -261,6 +272,20 @@ def build(spec,dest):
         floor=ground(*obj['p'][:2])
         if obj['mesh']=='FrostReed':floor=max(floor,water)
         obj['p'][2]=round(floor+offset,4)
+    if story:
+        import story_wetland, story_woodland
+        # Clear the mill yard and the camera-height envelope
+        # after sampling. Keep the rest of the seeded forest unchanged.
+        def obscures(obj):
+            if not obj['mesh'].startswith(('Fir','Pine','YoungFir')):return False
+            a,b=obj['p'][:2]
+            mx,my=end
+            return (mx-5.8<a<mx+4.5 and my-6.8<b<my or
+                    story.dark(a,b) and abs(b-my)<1.64 and a<story.xy('home')[0])
+        objects[:]=[obj for obj in objects if not obscures(obj)]
+        place('StoryMillSign',*story.sign['xy'],story.sign['yaw'],height=ground(*story.sign['xy']))
+        ducks=story_wetland.dress(objects,spec,ground,distance,shore)
+        story_woodland.dress(objects,spec,ground,distance,shore,paths)
     for line in paths:
         for a,b in zip(line,line[1:]):
             if abs(ground(*a)-ground(*b))>max(.04,.64*m.dist(a,b)):
@@ -273,12 +298,12 @@ def build(spec,dest):
     # A seamless snow field with fine wind-scouring and two shallow sled grooves.
     U,V=geo.axes(2048,2048)
     d=routes(paths,U*2*W-W,V*2*H-H)
-    if story:d=story.track(U*2*W-W,V*2*H-H,d,routes)
     rough=geo.noise(U,V,512,448)
     wind=geo.noise(U,V,96,80)
     trail=d+.098*wind+.038*rough
     value=.876+.029*geo.noise(U,V,31,24)+.033*wind+.016*rough
     packed=1-ease(1.04,1.89,trail)
+    if story:packed*=1-story.erase(U*2*W-W,V*2*H-H)
     value-=.107*packed+.096*np.exp(-((trail-.41)/.135)**2)*packed
     geo.png('Snow_'+name,np.stack([value-.035*packed,value+.017,value+.037],axis=-1))
     spawn=[*start,C['floor']+1.40]
@@ -286,9 +311,12 @@ def build(spec,dest):
              lights=spec['lighting'],needle_range=trees['needle_range'],cabin=C,mill=M,lake=L,
              paths=[[rounded([a,b,ground(a,b)]) for a,b in line] for line in paths])
     doc['counts']=dict(sorted(Counter(q['mesh'] for q in objects).items()))
-    if story:story.mark(doc,ground)
+    if story:
+        story.mark(doc,ground)
+        doc['duck_hides']=ducks
     write(dest/('Layout_'+name+'.json'),doc)
-    write(dest/'Layout.json',doc)
+    if not story:
+        write(dest/'Layout.json',doc)
     print(name,len(objects),doc['counts'])
     return doc
 
@@ -296,4 +324,9 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('recipe',type=Path,nargs='?',default=DATA/'Maps/BlueHour.json')
     args=parser.parse_args()
-    build(json.loads(args.recipe.read_text(encoding='utf-8-sig')),ASSETS)
+    doc=build(json.loads(args.recipe.read_text(encoding='utf-8-sig')),ASSETS)
+    if doc['level']=='Story':
+        import story_mill, story_sign, story_wetland, story_woodland
+        story_mill.build(ASSETS)
+        for module in (story_sign, story_wetland, story_woodland):
+            module.meshes(ASSETS)

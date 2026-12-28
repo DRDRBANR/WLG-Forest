@@ -3,21 +3,23 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "WLGEntrySet.h"
+#include "WLGPortalView.h"
 #include "WLGFoley.h"
 #include "WLGHands.h"
 #include "WLGLoft.h"
-#include "WLGLaundry.h"
 #include "WLGPrologue.h"
 #include "WLGStream.h"
 
-// The playable apartment lives on the flat patch of snow behind PlayerStart.
-// Only the two moving door parts cross into the clearing with the player.
+// The loft and clearing share a physical doorway. Its frame stays put
+// while the player walks out and the apartment disappears behind him.
 class FWLGEntrance
 {
     using EBeat = FWLGPrologue::EBeat;
@@ -30,19 +32,28 @@ class FWLGEntrance
     };
     TArray<FHidden> House;
     FGroup Rack, Laundry, Tools, Finale;
-    TWeakObjectPtr<AActor> Dryer, Receiver, CatCopy;
+    TWeakObjectPtr<AActor> Receiver, CatCopy, HomeCat;
+    FWLGPortalView Window;
+    bool HomeReady=false;
+    TWeakObjectPtr<APawn> HomePawn;
+    TSharedPtr<FStreamableHandle> HomeAssets;
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<APlayerController> Viewer, Locked;
     FWLGPortal Portal;
     FWLGLoft Loft;
-    FWLGLaundry ExtraShirts;
     FWLGHands Hands;
+    FWLGFieldKit Inventory;
+    uint8 PreviousButtons = 0;
+    TWeakObjectPtr<APlayerController> DecisionLock;
+    TWeakObjectPtr<APawn> CatchOwner;
     FWLGFoley Foley;
     FWLGPrologue Flow;
+    inline static const FVector FireStart{325.,-235.,0.}, Embers{461.,-235.,87.};
+    inline static const FVector BasketBase{431.,-133.,0.}, RadioBase{-468.,-110.,98.};
+    inline static const FVector StreamSeat = WLGStream::DeskPoint({160.,292.,126.});
     FVector Anchor = FVector::ZeroVector, Origin = FVector::ZeroVector, StartAt = FVector::ZeroVector;
     FRotator From = FRotator::ZeroRotator;
-    double Heading = 0.;
-    bool Near = false, SawGlobe = false, LookedAway = false, Lit = false;
+    bool LookLocked = false, Near = false, InHall = false, SawGlobe = false, LookedAway = false, Lit = false;
 
     static void Show(const FGroup& Group, bool Visible)
     {
@@ -88,12 +99,13 @@ class FWLGEntrance
         if (A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
     }
 
-    void Lock(APlayerController* PC)
+    void Lock(APlayerController* PC, bool Look = true)
     {
         if (Locked.IsValid()) return;
         Locked = PC;
         PC->SetIgnoreMoveInput(true);
-        PC->SetIgnoreLookInput(true);
+        LookLocked = Look;
+        if (Look) PC->SetIgnoreLookInput(true);
         if (ACharacter* C = Cast<ACharacter>(PC->GetPawn()))
             C->GetCharacterMovement()->StopMovementImmediately();
     }
@@ -103,8 +115,9 @@ class FWLGEntrance
         if (APlayerController* PC = Locked.Get())
         {
             PC->SetIgnoreMoveInput(false);
-            PC->SetIgnoreLookInput(false);
+            if (LookLocked) PC->SetIgnoreLookInput(false);
         }
+        LookLocked=false;
         Locked.Reset();
     }
 
@@ -148,13 +161,12 @@ class FWLGEntrance
 
     void Transfer(APlayerController* PC)
     {
-        const FRotator Look(-5., Heading, 0.);
-        const FVector Forward = FRotator(0.,Heading,0.).Vector();
+        // Keep the crossing pose, including lateral offset and free look.
+        From = PC->GetControlRotation();
+        StartAt = PC->GetPawn()->GetActorLocation();
         RemoveLoft();
-        Portal.Transfer(FTransform(FRotator(0.,Heading+180.,0.),Anchor + Forward*30.));
-        Place(PC,Anchor+Forward*240.,Look);
-        From = Look;
-        UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY crossed"));
+        Portal.Transfer();
+        UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY crossed pos=%s yaw=%.2f"),*StartAt.ToString(),From.Yaw);
     }
 
     static FRotator Turn(FRotator A, FRotator B, double Alpha)
@@ -167,14 +179,19 @@ class FWLGEntrance
         if (!Camera.IsValid()) return;
         const double K = FMath::SmoothStep(1.55,3.8,double(Flow.T)) *
                          (1.-FMath::SmoothStep(7.5,9.95,double(Flow.T)));
-        const FVector P = FMath::Lerp(FVector(160.,292.,126.),FVector(122.,323.,116.),K);
-        const FVector Aim = FMath::Lerp(FVector(160.,410.,108.),FVector(104.,406.,108.),K);
+        // Establish the sloping roof and the globe at standing eye height
+        // before settling into the chair and pushing in on the chat.
+        const double Wide = 1.-FMath::SmoothStep(.78,1.95,double(Flow.T));
+        const FVector P = FMath::Lerp(StreamSeat,WLGStream::DeskPoint({122.,323.,116.}),K) +
+                          FVector(-55.,0.,37.)*Wide;
+        const FVector Aim = WLGStream::DeskPoint(FMath::Lerp(FVector(160.,410.,108.),FVector(104.,406.,108.),K)) +
+                            FVector(0.,0.,70.)*Wide;
         Camera->SetActorLocationAndRotation(Origin+P,(Aim-P).Rotation());
-        Camera->GetCameraComponent()->SetFieldOfView(float(82.-25.*K));
+        Camera->GetCameraComponent()->SetFieldOfView(float(82.-25.*K+12.*Wide));
         if (Flow.T==0.f) PC->SetViewTargetWithBlend(Camera.Get(),.68f,VTBlend_Cubic);
     }
 
-    void Aim(APlayerController* PC, APawn* Pawn, bool Guide)
+    void Aim(APlayerController* PC, APawn* Pawn)
     {
         const double T = Flow.T;
         const FVector Eye = Pawn->GetPawnViewLocation();
@@ -184,22 +201,23 @@ class FWLGEntrance
         case EBeat::Loft:
         {
             const double K=FMath::SmoothStep(0.,2.85,T);
-            // Start beyond the table, with both kitchen and broadcasting desk in view.
-            const FVector At=FMath::Lerp(FVector(-334.,-98.,176.),FVector(-229.,-87.,159.),K);
-            const FVector Target=FMath::Lerp(FVector(446.,98.,132.),FVector(466.,190.,86.),K);
+            // Glide over the sofa from the TV side, below the rafters.
+            const FVector At=FMath::Lerp(FVector(-30.,318.,216.),FVector(18.,233.,182.),K);
+            const FVector Target=FMath::Lerp(FVector(365.,-92.,167.),FVector(468.,-196.,116.),K);
             Camera->SetActorLocationAndRotation(Origin+At,(Target-At).Rotation());
-            Camera->GetCameraComponent()->SetFieldOfView(float(84.-6.*K));
+            Camera->GetCameraComponent()->SetFieldOfView(float(90.-8.*K));
             break;
         }
         case EBeat::Warm:
-            PC->SetControlRotation(Turn(Toward({461.,0.,87.}),Toward({431.,102.,31.}),
+            PC->SetControlRotation(Turn(Toward(Embers),Toward(BasketBase+FVector(0.,0.,31.)),
                                         FMath::SmoothStep(2.42,3.67,T)));
             break;
         case EBeat::Splinter:
         {
-            const FRotator Basket = Toward({421.,102.,34.+42.*FMath::SmoothStep(.18,.95,T)});
+            const FRotator Basket = Toward(BasketBase+FVector(-10.,0.,34.+42.*FMath::SmoothStep(.18,.95,T)));
             const FRotator Lift = Turn(From,Basket,FMath::SmoothStep(0.,.42,T));
-            PC->SetControlRotation(Turn(Lift,Toward({160.,406.,110.}),FMath::SmoothStep(5.1,6.8,T)));
+            // Lead toward the chair so walking forward clears the nearer PC.
+            PC->SetControlRotation(Turn(Lift,Toward(StreamSeat),FMath::SmoothStep(5.1,6.8,T)));
             break;
         }
         case EBeat::Broadcast:
@@ -218,11 +236,22 @@ class FWLGEntrance
         }
         case EBeat::ReturnLook:
         {
-            Portal.Close(T);
-            const FRotator Door(-13.,Heading-180.,0.);
-            const FRotator Back = Turn(From,Door,FMath::SmoothStep(.31,1.53,T));
-            const FRotator RackView = (Dryer->GetActorLocation()+FVector(0.,0.,84.)-Eye).Rotation();
-            PC->SetControlRotation(Guide ? Turn(Back,RackView,FMath::SmoothStep(3.68,4.94,T)) : Back);
+            // Continue the step through the jamb before looking back.
+            const double Progress = FMath::Clamp(T/.98,0.,1.);
+            if (Progress < 1.)
+            {
+                FVector P = Pawn->GetActorLocation();
+                P.X = StartAt.X - 202.*Progress*(2.-Progress);
+                Pawn->SetActorLocation(P,true);
+            }
+            if (T>=1.) Portal.Close(T-1.);
+            const FVector DoorCentre = Origin + FVector(-500.,0.,104.);
+            const FRotator Door = (DoorCentre-Eye).Rotation();
+            const FRotator Back = Turn(From,Door,FMath::SmoothStep(1.13,2.50,T));
+            // The doorway folds away at 4.55 s. Ease into a two-shot of the
+            // willow bank and the first stretch of road, in the same world.
+            const FRotator Clearing = Toward({-25.,346.,103.});
+            PC->SetControlRotation(Turn(Back,Clearing,FMath::SmoothStep(4.42,5.91,T)));
             break;
         }
         default: break;
@@ -231,25 +260,24 @@ class FWLGEntrance
 
     bool InReach(const FVector& P) const
     {
-        const auto Close = [&](double X, double Y, double R)
+        const FVector Local = P-Origin;
+        const auto Close = [&](FVector Base, double R)
         {
-            return FVector::DistSquared2D(P,Origin+FVector(X,Y,0.)) <= R*R;
+            return FVector::DistSquared2D(Local,Base) <= R*R;
         };
         switch (Flow.Beat)
         {
-        case EBeat::Basket: return Close(431.,102.,190.);
-        case EBeat::Desk: return Close(160.,397.,211.) && P.Y>Origin.Y+180.;
-        case EBeat::Radio: return Close(-468.,-113.,151.);
-        case EBeat::Door: return Close(-500.,0.,177.) && FMath::Abs(P.Y-Origin.Y)<93.;
-        case EBeat::Shirt:
-        case EBeat::Net: return Dryer.IsValid() && FVector::DistSquared2D(P,Dryer->GetActorLocation())<172.*172.;
+        case EBeat::Basket: return Close(BasketBase,160.);
+        case EBeat::Desk: return Close(WLGStream::DeskBase,160.) && FMath::Abs(Local.Y-WLGStream::DeskBase.Y)<58.;
+        case EBeat::Radio: return Close(RadioBase,126.) && Local.Y> -165.; // outside the bathroom
+        case EBeat::Door: return Close({-500.,0.,0.},177.) && FMath::Abs(Local.Y)<93.;
         default: return false;
         }
     }
 
     void ObserveGlobe(FVector Eye, FRotator View)
     {
-        const FVector V = Origin+FVector(160.,425.,191.)-Eye;
+        const FVector V = Origin+WLGStream::DeskPoint({160.,425.,191.})-Eye;
         const double Align = FVector::DotProduct(View.Vector(),V.GetSafeNormal());
         if (SawGlobe && Align<.83) LookedAway = true;
         if (Align>.982 && V.SizeSquared()<325.*325.)
@@ -268,8 +296,13 @@ class FWLGEntrance
         case ELine::Warn: Foley.Murmur(World,1.72f,3); break;
         case ELine::Here: Foley.Murmur(World,1.24f,1); break;
         case ELine::Logs: Foley.Murmur(World,3.53f,4); break;
-        case ELine::Found: Foley.Murmur(World,1.22f,2); break;
-        case ELine::Bought: Foley.Murmur(World,1.53f,3); break;
+        case ELine::Where: Foley.Murmur(World,2.51f,1); break;
+        case ELine::Recognized: Foley.Murmur(World,1.74f,3); break;
+        case ELine::Mill: Foley.Murmur(World,2.30f,2); break;
+        case ELine::Chorus:
+        case ELine::Gift:
+        case ELine::Mittens:
+        case ELine::Together: Foley.Chime(World); break;
         case ELine::None: break;
         }
     }
@@ -283,8 +316,13 @@ class FWLGEntrance
         case ELine::Warn: return TEXT("Надо за дровами. Сейчас чат предупрежу.");
         case ELine::Here: return TEXT("Чат, вы тут?");
         case ELine::Logs: return TEXT("Ну, боты, посидите пока. Я на минутку. За дровами.");
-        case ELine::Found: return TEXT("Ах, вот где она!");
-        case ELine::Bought: return TEXT("А я ещё одну купил.");
+        case ELine::Where: return TEXT("Где я? Лес? А это ещё что такое?");
+        case ELine::Chorus: return TEXT("Мы не что! Мы кто! Мы твои чатерсы!");
+        case ELine::Recognized: return TEXT("Сразу и не признал…");
+        case ELine::Mill: return TEXT("Мне нужно на лесопилку за дровами.");
+        case ELine::Gift: return TEXT("Мы пойдём с тобой!");
+        case ELine::Mittens: return TEXT("Вот, возьми варежки, чтобы согреться.");
+        case ELine::Together: return TEXT("Мы с тобой!");
         default: break;
         }
         if (Flow.PlayingShot() && Flow.Answer && Flow.T<5.8f) return TEXT("В чате   •   1001");
@@ -296,16 +334,12 @@ class FWLGEntrance
         switch (Flow.Beat)
         {
         case EBeat::Basket: return Near ? TEXT("[ E ]   Проверить корзину") : TEXT("Корзина справа от камина");
-        case EBeat::Desk: return Near ? TEXT("[ E ]   Вернуться к стриму") : TEXT("Подойти к компьютеру справа от камина");
-        case EBeat::Radio: return Near ? TEXT("[ E ]   Взять рацию") : TEXT("Рация на полке у выхода");
-        case EBeat::Door: return Near && Flow.T>.7f ? TEXT("[ E ]   Открыть дверь") : TEXT("Подойти к двери напротив камина");
+        case EBeat::Desk: return Near ? TEXT("[ E ]   Вернуться к стриму") : TEXT("Подойти к дальнему компьютеру справа от камина");
+        case EBeat::Radio: return Near ? TEXT("[ E ]   Взять рацию") : InHall ?
+            TEXT("Рация на полке у входной двери") : TEXT("К рации — между диваном и телевизором, затем налево");
+        case EBeat::Door: return Near && Flow.T>.7f ? TEXT("[ E ]   Открыть дверь") : TEXT("Подойти к двери рядом с полкой");
         case EBeat::Crossing: return TEXT("[ W ]   Шагнуть за порог");
-        case EBeat::Notice: return Flow.T>1.5f ? TEXT("Осмотреться у тропы") : TEXT("");
-        case EBeat::Shirt: return Flow.T<5.25f ? TEXT("") : Near ? TEXT("[ E ]   Снять клетчатую рубашку") : TEXT("Подойти к сушилке");
-        case EBeat::Net: return Flow.T<.52f ? TEXT("") : Near ? TEXT("[ E ]   Взять сачок") : TEXT("Забрать сачок с сушилки");
-        case EBeat::Equipped: return Flow.T<1.2f ? TEXT("Автосохранение   •   Не та хата") :
-            Flow.T>2.25f ? TEXT("ЛКМ   Взмах сачком      ПКМ   Поднять рацию") : TEXT("");
-        case EBeat::Free: return Flow.T<6.f ? TEXT("ЛКМ   Взмах сачком      ПКМ   Поднять рацию") : TEXT("");
+        case EBeat::Free: return TEXT("");
         default: return TEXT("");
         }
     }
@@ -313,37 +347,203 @@ class FWLGEntrance
 public:
     bool Inside() const { return Flow.Inside(); }
     bool Active() const { return Flow.Active(); }
+    const FWLGPrologue& Progress() const { return Flow; }
+    FWLGFieldKit& Kit() { return Inventory; }
+    void Knock(double Raise,double Hit) { Hands.Knock(Raise,Hit); }
+    void TakePicks(const FTransform* Grip,double Curl,float Dt) { Hands.TakePicks(Grip,Curl,Dt); }
+    FTransform NetPose() const { return Hands.NetPose(); }
+    void Decision(APlayerController* PC, bool Lock)
+    {
+        if (DecisionLock.IsValid() && (!Lock || DecisionLock.Get()!=PC))
+        {
+            DecisionLock->SetIgnoreLookInput(false);
+            DecisionLock.Reset();
+        }
+        if (Lock && PC && !DecisionLock.IsValid())
+        {
+            PC->SetIgnoreLookInput(true);
+            DecisionLock=PC;
+        }
+    }
+    void MarkCatch(APawn* Pawn)
+    {
+        if (CatchOwner.Get()==Pawn) return;
+        if (CatchOwner.IsValid()) CatchOwner->Tags.Remove(TEXT("WLG_Decision"));
+        CatchOwner=Pawn;
+        if (Pawn) Pawn->Tags.AddUnique(TEXT("WLG_Decision"));
+    }
+    bool SwarmReply() const
+    {
+        const ELine Line=Flow.Line();
+        return Line==ELine::Chorus || Line==ELine::Gift || Line==ELine::Mittens || Line==ELine::Together;
+    }
+    void RangerGift()
+    {
+        if (Flow.HasNet) return;
+        Flow.RangerGift();
+        Inventory.Radio=false;
+        Inventory.AutoRadio=0.;
+        Inventory.Open=false;
+        UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY ranger handed over net"));
+    }
+    void Welcome(bool Preview) { Hands.Welcome(Preview); }
+    bool Welcoming() const { return Hands.Welcoming(); }
     bool UsingCamera() const { return Flow.PlayingShot() || Flow.Beat==EBeat::Loft; }
-    void ShowCat(bool Enabled) { Show(Finale, Enabled); }
+    void ShowCat(bool Enabled) { Show(Finale, Enabled && !HomePawn.IsValid()); }
     void PreviewRack(bool Enabled)
     {
-        const bool Visible = Enabled || Flow.VisibleRack();
-        Show(Rack,Visible);
-        ExtraShirts.Show(Visible);
-        Show(Laundry,Visible && (Enabled || Flow.Beat<EBeat::Net));
-        Show(Tools,!Enabled && Visible && Flow.Beat==EBeat::Net);
+        // The unfolded prop is retained for the isolated legacy shot only.
+        Show(Rack,Enabled);
+        Show(Laundry,false);
+        Show(Tools,false);
     }
 
-    void RestoreHouse()
+    // Retain the prologue shell across garbage collection on the trail. For
+    // Play From Here, start loading the three atlases well before the door.
+    void WarmHome()
     {
-        for (const FHidden& State : House)
+        if (HomeAssets.IsValid()) return;
+        HomeAssets=UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            TArray<FSoftObjectPath>{
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/StaticMeshes/SM_WLG_Loft.SM_WLG_Loft")),
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_Brick.T_Loft_Brick")),
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_Dusk.T_Loft_Dusk")),
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_Grain.T_Loft_Grain"))
+            });
+    }
+
+    void RestoreHouse(int32 First=0)
+    {
+        for (int32 I=House.Num()-1; I>=First; --I)
+        {
+            const FHidden& State=House[I];
             if (AActor* A=State.Actor.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown)
             {
                 A->SetActorHiddenInGame(State.Hidden);
                 A->SetActorEnableCollision(State.Collision);
                 if (auto* L = A->FindComponentByClass<ULightComponent>()) L->SetVisibility(State.Lit);
             }
-        House.Reset();
+        }
+        House.SetNum(First);
+    }
+
+    // The eye on the far side is on the same axis as Denis at landing.
+    // Hide the original apartment only once, then keep the exact set
+    // rendered through the window for the whole return sequence.
+    static FTransform LandingView()
+    {
+        const FVector Floor(0.,0.,-6000.);
+        const FVector Landing=Floor+FVector(-24.,320.,0.);
+        const FVector Aim=Floor+FVector(365.,-92.,105.);
+        return FTransform(FRotator(0.,(Aim-Landing).Rotation().Yaw,0.),Landing);
+    }
+
+    bool ReturnHome(APlayerController* PC, APawn* Pawn)
+    {
+        if (!IsValid(PC) || !IsValid(Pawn) || PC->GetPawn()!=Pawn || Inside()) return false;
+        if (HomePawn.IsValid()) return HomePawn.Get()==Pawn;
+        UWorld* World=Pawn->GetWorld();
+        if (!PrepareHome(World)) return false;
+        const FTransform View=LandingView();
+        const auto* Capsule=Pawn->FindComponentByClass<UCapsuleComponent>();
+        const double H=Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.;
+        // The extra half-leaf and blocker used for the off-axis view must
+        // leave the landing before TeleportTo tests the player's capsule.
+        Portal.Receive({-500.,0.,-6000.},0.);
+        if (!Pawn->TeleportTo(View.GetLocation()+FVector(0.,0.,H+5.),View.Rotator())) return false;
+        HomePawn=Pawn;
+        Window.Outside(World,{-500.,0.,-6000.});
+        Pawn->Tags.AddUnique(TEXT("WLG_FinaleRoom"));
+        Pawn->ConsumeMovementInputVector();
+        if (auto* Walker=Cast<ACharacter>(Pawn))
+        {
+            Walker->GetCharacterMovement()->StopMovementImmediately();
+            Walker->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+        }
+        ShowCat(false);
+        TickHome(0.f,0.f);
+        PC->SetViewTarget(Pawn);
+        PC->SetControlRotation((FVector(365.,-92.,-5895.)-Pawn->GetPawnViewLocation()).Rotation());
+        Cut(PC);
+        UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY returned to loft at %s"),*Pawn->GetActorLocation().ToString());
+        return true;
+    }
+
+    bool PrepareHome(UWorld* World)
+    {
+        if (!World || World->bIsTearingDown || Inside()) return false;
+        if (HomeReady) return true;
+        const FVector Floor(0.,0.,-6000.);
+        const int32 Saved=House.Num();
+        UStaticMesh *Door=nullptr, *Cat=nullptr, *Hearth=nullptr;
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            AActor* A=*It;
+            const bool Stage=A->ActorHasTag(TEXT("WLG_Apartment")) || A->ActorHasTag(TEXT("WLG_Finale"));
+            if (!Stage && !A->ActorHasTag(TEXT("WLG_Dryer")) && !A->ActorHasTag(TEXT("WLG_Home"))) continue;
+            if (const auto* C=A->FindComponentByClass<UStaticMeshComponent>())
+                if (UStaticMesh* M=C->GetStaticMesh())
+                {
+                    if (M->GetFName()==TEXT("SM_WLG_Portal")) Door=M;
+                    if (M->GetFName()==TEXT("SM_WLG_Cat")) Cat=M;
+                    if (M->GetFName()==TEXT("SM_WLG_Hearth")) Hearth=M;
+                }
+            if (!Stage) continue;
+            auto* Light=A->FindComponentByClass<ULightComponent>();
+            House.Add(FHidden{A,A->IsHidden(),A->GetActorEnableCollision(),Light && Light->IsVisible()});
+            A->SetActorHiddenInGame(true);
+            A->SetActorEnableCollision(false);
+            if (Light) Light->SetVisibility(false);
+        }
+        if (!Door || !Loft.Build(World,Floor,/*bVisibleImmediately=*/false) || !Portal.Build(World,Door,Hearth,Floor+FVector(-500.,0.,0.)))
+        {
+            Portal.Reset();
+            Loft.Reset();
+            RestoreHouse(Saved);
+            UE_LOG(LogTemp,Warning,TEXT("WLG_ENTRY return cancelled before the crossing"));
+            return false;
+        }
+        if (Cat) HomeCat=WLGEntrySet::Spawn(World,Cat,FTransform(FRotator(0.,128.,0.),Floor+FVector(377.,-200.,0.)));
+        if (!HomeCat.IsValid()) UE_LOG(LogTemp,Warning,TEXT("WLG_ENTRY missing cat at the stove"));
+        Loft.SetWindowLit(true);
+        Loft.Tick(0.f,1.f,1.f);
+        Loft.UpdateMonitors(Flow);
+        HomeReady=true;
+        return true;
+    }
+
+    void Glimpse(APlayerController* PC,const FVector& Sill,float T,float Dt)
+    {
+        if (!HomeReady || HomePawn.IsValid()) return;
+        const FTransform Landing=LandingView();
+        // Copy the winter hinge into the room until the crossing.
+        Portal.ThroughGlass(FTransform(FRotator(0.,180.,0.))*Landing,T);
+        Loft.Tick(Dt,1.f,1.f);
+        Window.Draw(PC,Sill,Landing);
+    }
+
+    void TickHome(float Dt,float Time)
+    {
+        if (!HomePawn.IsValid()) return;
+        if (Time-Dt<6.f) Portal.Receive({-500.,0.,-6000.},Time);
+        Window.Gust(Time);
+        Flow.Live+=Dt;
+        Loft.Tick(Dt,1.f,1.f);
+        Loft.UpdateMonitors(Flow);
     }
 
     void Reset()
     {
         Unlock();
         Foley.Reset();
+        Decision(nullptr,false);
+        MarkCatch(nullptr);
         Hands.Reset();
-        ExtraShirts.Reset();
         Portal.Reset();
         RemoveLoft();
+        if (HomePawn.IsValid()) HomePawn->Tags.Remove(TEXT("WLG_FinaleRoom"));
+        Window.Reset();
+        Destroy(HomeCat.Get());
         Destroy(CatCopy.Get());
         RestoreHouse();
         *this = FWLGEntrance{};
@@ -356,12 +556,13 @@ public:
         {
             if (UsingCamera()) PC->SetViewTarget(PC->GetPawn());
             Transfer(PC);
+            Place(PC,Origin+FVector(-705.,0.,0.),FRotator(-5.,180.,0.));
         }
         Portal.Reset();
         Foley.Reset();
         Flow.To(EBeat::Free);
         Flow.T=10.f;
-        Flow.HasNet=Flow.HasRadio=true;
+        Flow.HasRadio=true;
         PreviewRack(false);
     }
 
@@ -394,7 +595,6 @@ public:
                 Laundry.Add(A);
             else
             {
-                if (Key==TEXT("SM_WLG_Dryer")) Dryer=A;
                 Rack.Add(A);
             }
         }
@@ -407,18 +607,17 @@ public:
         ShowCat(false);
         if (!Hands.Build(World,PC->GetPawn()))
             UE_LOG(LogTemp,Warning,TEXT("WLG_ENTRY missing first-person assets"));
-        if (!Start || !Dryer.IsValid() || !Radio || Tools.IsEmpty() || Laundry.IsEmpty() || !Hearth)
+        if (!Start || !Radio || !Hearth)
         {
             UE_LOG(LogTemp,Error,TEXT("WLG_ENTRY incomplete story props, check L_Story"));
             Skip();
             return;
         }
         Anchor=Start->GetActorLocation();
-        Origin=Anchor+FVector(-635.,0.,6.);
-        Heading=Start->GetActorRotation().Yaw+63.;
+        // The flat shelf extends west of the road. Keep even the desk
+        // and kitchen off the steep snow banks behind the mill sign.
+        Origin=Anchor+FVector(0.,-180.,6.);
         ClearPorch(World);
-        if (!ExtraShirts.Build(World,Dryer.Get()))
-            UE_LOG(LogTemp,Warning,TEXT("WLG_ENTRY extra laundry unavailable"));
         if (FVector::DistSquared2D(PC->GetPawn()->GetActorLocation(),Anchor)>300.*300.)
         {
             Skip(); // Play From Here elsewhere on the map
@@ -429,7 +628,7 @@ public:
         FActorSpawnParameters Params;
         Params.ObjectFlags |= RF_Transient;
         Camera=World->SpawnActor<ACameraActor>(Params);
-        Receiver=WLGEntrySet::Spawn(World,Radio,FTransform(Origin+FVector(-468.,-113.,98.)));
+        Receiver=WLGEntrySet::Spawn(World,Radio,FTransform(Origin+RadioBase));
         if (!Camera.IsValid() || !Receiver.IsValid() || !Loft.Build(World,Origin) ||
             !Portal.Build(World,Door,Hearth,Origin+FVector(-500.,0.,0.)))
         {
@@ -439,10 +638,10 @@ public:
         }
         Camera->GetCameraComponent()->bConstrainAspectRatio=false;
         Lock(PC);
-        Place(PC,Origin+FVector(325.,0.,0.),FRotator(-26.,0.,0.));
+        Place(PC,Origin+FireStart,FRotator(-26.,0.,0.));
         if (Guide)
         {
-            Aim(PC,PC->GetPawn(),Guide);
+            Aim(PC,PC->GetPawn());
             PC->SetViewTarget(Camera.Get());
             Cut(PC);
         }
@@ -450,14 +649,45 @@ public:
         UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY loft"));
     }
 
-    void Present(APlayerController* PC, APawn* Pawn, float Dt, bool View)
+    void Present(APlayerController* PC, APawn* Pawn, float Dt, bool View, const FWLGSledRun* Ride = nullptr, bool HideBody=false)
     {
         Foley.Tick(Dt);
         const bool Warm=(Flow.Beat==EBeat::Splinter && Flow.T<1.6f) ||
             (Flow.Beat<=EBeat::Basket && FVector::DistSquared2D(
-                Pawn->GetActorLocation(),Origin+FVector(461.,0.,0.))<208.*208.);
-        Hands.Tick(PC,Pawn,Dt,View && !UsingCamera() && PC->GetViewTarget()==Pawn,
-                   Warm,Flow.HasRadio,Flow.HasNet,Flow.Beat>=EBeat::Net);
+                Pawn->GetActorLocation(),Origin+Embers)<208.*208.);
+        Hands.SetIntroCamera(HideBody || Inside() || UsingCamera());
+        const bool Show=View && !UsingCamera() && PC->GetViewTarget()==Pawn;
+        const bool Control=Show && !Hands.Welcoming() && !Flow.Hold() &&
+            (Flow.Beat==EBeat::Door || Flow.Beat==EBeat::Free);
+        FWLGFieldKit::FInput Input;
+        // A held key can produce a stream of pressed events in PIE. Read
+        // rising edges even when dialogue owns the keys to prevent leakage.
+        uint8 Buttons=0;
+        auto Pressed=[&](const FKey& Key,uint8 Bit)
+        {
+            if (PC->IsInputKeyDown(Key) || PC->WasInputKeyJustPressed(Key)) Buttons|=Bit;
+            return (Buttons&Bit)!=0 && (PreviousButtons&Bit)==0;
+        };
+        Input.Net=Pressed(EKeys::One,1);
+        Input.Radio=Pressed(EKeys::Two,2);
+        Input.Stow=Pressed(EKeys::X,4);
+        Input.Bag=Pressed(EKeys::I,8);
+        Input.Swing=Pressed(EKeys::LeftMouseButton,16);
+        PreviousButtons=Buttons;
+        if (Control)
+        {
+            Input.Inspect=PC->IsInputKeyDown(EKeys::RightMouseButton);
+            Input.Decide=PC->IsInputKeyDown(EKeys::R);
+            float DX=0.f,DY=0.f;
+            if (Input.Decide) PC->GetInputMouseDelta(DX,DY);
+            Input.Mouse=DX;
+        }
+        Inventory.Tick(Dt,Flow.HasNet,Flow.HasRadio,Control,Input);
+        Decision(PC,Control && Inventory.Busy() && Input.Decide);
+        Hands.Tick(PC,Pawn,Dt,Show,Warm,Inventory,Ride);
+        if (Control && (Input.Net || Input.Radio || Input.Stow || Input.Bag || Inventory.Stroke))
+            UE_LOG(LogTemp,Display,TEXT("WLG_KIT net=%d radio=%d open=%d stroke=%d"),
+                int32(Inventory.ShowNet()),int32(Inventory.ShowRadio()),int32(Inventory.Open),int32(Inventory.Stroke));
         if (View && Inside())
         {
             const float Heat=Flow.Beat==EBeat::Loft ? 1.f : Flow.Beat==EBeat::Warm ? 1.f-.78f*FMath::SmoothStep(.65f,3.55f,Flow.T) :
@@ -473,10 +703,10 @@ public:
         }
     }
 
-    void Tick(APlayerController* PC, APawn* Pawn, float Dt, bool Guide)
+    void Tick(APlayerController* PC, APawn* Pawn, float Dt)
     {
         if (!Active()) { Flow.T=FMath::Min(10.f,Flow.T+Dt); return; }
-        if (!Dryer.IsValid() || (Inside() && !Camera.IsValid())) { Skip(); return; }
+        if (Inside() && !Camera.IsValid()) { Skip(); return; }
         UWorld* World=Pawn->GetWorld();
         FVector P=Pawn->GetActorLocation();
         FVector Local=P-Origin;
@@ -484,7 +714,7 @@ public:
         {
             // R on the walk controller resets to the old exterior PlayerStart.
             const bool ExitSide=Flow.Beat>=EBeat::Radio;
-            Place(PC,Origin+FVector(ExitSide ? -355. : 325.,0.,0.),FRotator(-15.,ExitSide ? 180. : 0.,0.));
+            Place(PC,Origin+(ExitSide ? FVector(-355.,0.,0.) : FireStart),FRotator(-15.,ExitSide ? 180. : 0.,0.));
             P=Pawn->GetActorLocation();
             Local=P-Origin;
         }
@@ -492,29 +722,30 @@ public:
         FRotator View;
         PC->GetPlayerViewPoint(Eye,View);
         if (Inside() && !UsingCamera()) ObserveGlobe(Eye,View);
-        bool Looking=false;
-        if (Flow.Beat==EBeat::Notice)
-        {
-            const FVector Aim=Dryer->GetActorLocation()+FVector(0.,0.,84.);
-            const FVector Delta=Aim-Eye;
-            Looking=FVector::DotProduct(View.Vector(),Delta.GetSafeNormal())>=.96 &&
-                Delta.SizeSquared()<850.*850. && !World->LineTraceTestByChannel(Eye,Aim,ECC_Visibility,
-                    FCollisionQueryParams(SCENE_QUERY_STAT(WLGRackLook),false,Pawn));
-        }
         const EBeat Previous=Flow.Beat;
         const ELine Before=Flow.Line();
         const float Old=Flow.T;
         const bool Answer=Flow.Answer, RackVisible=Flow.VisibleRack();
         const bool Crossed=Local.X<=-500. && FMath::Abs(Local.Y)<55. && Local.Z<212.;
         const bool Use=PC->IsInputKeyDown(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::E);
-        Flow.Tick(Dt,{Use,InReach(P),Crossed,Looking});
+        // A slow first outdoor frame must not propel Denis through the doorway.
+        const float Step = Flow.Beat==EBeat::ReturnLook && Flow.T<1.f ? FMath::Min(Dt,1.f/30.f) : Dt;
+        Flow.Tick(Step,{Use,InReach(P),Crossed});
         if (Inside()) Loft.UpdateMonitors(Flow);
+        InHall=Local.X< -85.;
         Near=InReach(P);
         if (Previous!=Flow.Beat)
         {
             From=PC->GetControlRotation();
             StartAt=P;
-            if (Flow.Hold()) Lock(PC); else Unlock();
+            if (Flow.Hold()) Lock(PC);
+            else
+            {
+                Unlock();
+                // Keep the player on the clearing while the sled crosses onto
+                // the path. Free look stays available throughout the exchange.
+                if (Flow.Beat==EBeat::Notice || Flow.Beat==EBeat::Meeting) Lock(PC,false);
+            }
             switch (Flow.Beat)
             {
             case EBeat::Warm:
@@ -522,45 +753,55 @@ public:
                 Cut(PC);
                 break;
             case EBeat::Radio:
-                PC->SetControlRotation((Origin+FVector(-468.,-113.,106.)-Pawn->GetPawnViewLocation()).Rotation());
+            {
+                // The divider hides the shelf. Turn into the aisle in front
+                // of the TV instead of facing the back of the sofa.
+                const FVector Aisle = Local.Y<225. ? FVector(240.,313.,128.) : FVector(-186.,304.,128.);
+                PC->SetControlRotation((Origin+Aisle-Pawn->GetPawnViewLocation()).Rotation());
                 PC->SetViewTargetWithBlend(Pawn,.74f,VTBlend_Cubic);
                 break;
+            }
             case EBeat::Door:
+                if (Receiver.IsValid()) Hands.BeginPickup(true,Receiver->GetActorTransform());
                 Destroy(Receiver.Get());
                 Receiver.Reset();
                 Foley.Radio(World);
                 break;
             case EBeat::Crossing: Portal.Open(1.65f); break;
             case EBeat::ReturnLook: Transfer(PC); break;
-            case EBeat::Shirt: UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY noticed")); break;
-            case EBeat::Net:
-            case EBeat::Equipped: PreviewRack(false); break;
+            case EBeat::Meeting: UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY noticed")); break;
             default: break;
             }
             UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY beat=%d"),int32(Flow.Beat));
         }
         if (Flow.VisibleRack()!=RackVisible) PreviewRack(false);
-        Aim(PC,Pawn,Guide);
-        if (Before!=Flow.Line()) Speak(World,Flow.Line());
+        Aim(PC,Pawn);
+        if (Flow.Line()==ELine::Gift && Before!=ELine::Gift) Welcome(false);
+        if (Before!=Flow.Line() && Flow.Line()!=ELine::None)
+        {
+            UE_LOG(LogTemp,Display,TEXT("WLG_ENTRY line=%s"),Caption());
+            Speak(World,Flow.Line());
+        }
         if (!Answer && Flow.Answer) Foley.Glass(World);
         if (Previous==Flow.Beat)
         {
             if (Flow.Beat==EBeat::Splinter && Old<.94f && Flow.T>=.94f) Foley.Crack(World);
-            if (Flow.Beat==EBeat::ReturnLook && Old<2.24f && Flow.T>=2.24f) Foley.Portal(World);
-            if (Flow.Beat==EBeat::Equipped && Old<1.30f && Flow.T>=1.30f) Foley.Glass(World);
+            if (Flow.Beat==EBeat::ReturnLook && Old<3.24f && Flow.T>=3.24f) Foley.Portal(World);
         }
     }
 
     void Draw(UCanvas* Canvas) const
     {
+        if ((Hands.Welcoming() && Flow.Beat!=EBeat::Meeting) || Inventory.Busy() || Inventory.Open) return;
         const double W=Canvas->SizeX, H=Canvas->SizeY;
         const FString Line=Caption();
         if (!Line.IsEmpty())
         {
-            const bool Reply=Flow.PlayingShot() && Flow.Line()==ELine::None;
+            const bool Reply=(Flow.PlayingShot() && Flow.Line()==ELine::None) || SwarmReply();
             WLGStream::Text(Canvas,Line,{W*.5,H*.808},H*.036,W*.88,
                             Reply ? WLGStream::Mint : WLGStream::Snow,true,true);
         }
+        if (Inventory.Toast>0.) return;
         WLGStream::Text(Canvas,Hint(),{W*.5,H*.912},H*.027,W*.84,FLinearColor(1.f,.82f,.55f),true,true);
     }
 };

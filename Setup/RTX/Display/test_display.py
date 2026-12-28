@@ -236,6 +236,11 @@ class DisplayTest(unittest.TestCase):
         game = display.command(*args, tsr=True, temporal=True, render_height=900)
         self.assertIn('-ExecCmds="t.MaxFPS 60,', game)
         self.assertIn("[SystemSettings]:t.MaxFPS=60", editor)
+        dynamic = "Engine.Python.IsPythonLifeCycleDynamic=1"
+        self.assertIn("[SystemSettings]:" + dynamic, editor)
+        self.assertNotIn(dynamic, game)
+        authoring = display.command(*args, tsr=True, temporal=True, editor=True, editor_python=True)
+        self.assertEqual(editor.replace("[SystemSettings]:" + dynamic + ",", ""), authoring)
         for cmd in (editor, game):
             self.assertEqual(cmd.count("[/Script/Engine.RendererSettings]:r.Shadow.Virtual.Enable=1"), 1)
             self.assertIn("[SystemSettings]:r.GPUCsvStatsEnabled=1", cmd)

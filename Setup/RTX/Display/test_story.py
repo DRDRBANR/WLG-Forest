@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import sys
 import tempfile
 import unittest
@@ -25,14 +26,26 @@ class StoryTest(unittest.TestCase):
     def test_delivery_is_complete_and_local_saves_survive(self):
         source = n.ROOT/'Unreal/Content'
         names = {path.relative_to(source).as_posix() for path in story.packages(source)}
-        self.assertEqual(len([s for s in names if '/Sequences/LS_' in s]), 19)
+        # Support both the shipped level and a clean bake without the card room.
+        recipe = runpy.run_path(str(n.ROOT/'Gameplay/Winter/build_story.py'))
+        expected = {'LS_'+name for _, name, _, _ in recipe['CUES']}
+        sequences = {Path(s).stem for s in names if '/Sequences/LS_' in s and s.endswith('.uasset')}
+        self.assertIn(sequences, (expected, expected | {'LS_Cards','LS_Flipendo'}))
         models = [Path(s).stem for s in names if '/StaticMeshes/SM_WLG_' in s]
         # Older packages build the articulated door from the same material
         # slots in PIE. A later rebake must include both pieces together.
         self.assertTrue({'SM_WLG_Portal','SM_WLG_Hearth','SM_WLG_Dryer','SM_WLG_Cat'} <= set(models))
         parts = {'SM_WLG_PortalFrame', 'SM_WLG_PortalLeaf'}
         self.assertIn(len(parts.intersection(models)), (0, 2))
-        self.assertEqual(len(set(models) - parts), 62)
+        # The two walkable sets ship alongside the original BlueHour props.
+        self.assertIn('SM_WLG_Loft', models)
+        self.assertIn('SM_WLG_Cabin', models)
+        self.assertIn('SM_WLG_CabinDoor', models)
+        self.assertIn('WLG_Story/Cast/Juice/SK_WLG_Juice/SkeletalMeshes/SK_WLG_Juice.uasset',names)
+        self.assertIn('WLG_Story/Props/Cabin/SM_WLG_Cabin/Textures/T_Cabin_Timber.uasset',names)
+        self.assertEqual(len(set(models) - parts - {'SM_WLG_Loft','SM_WLG_Cabin','SM_WLG_CabinDoor'}), 62)
+        for texture in ('Brick','Grain','Dusk'):
+            self.assertIn(f'WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_{texture}.uasset',names)
         story.install(n, self.project)
         self.assertEqual(n.sha(self.map), n.sha(source/story.PACKAGE))
         self.map.write_bytes(b'local sequencer edit')
@@ -48,6 +61,29 @@ class StoryTest(unittest.TestCase):
         self.assertEqual(self.map.read_bytes(), b'local project')
         self.assertFalse((self.project/'Content/WLG_Story').exists())
         self.assertFalse((self.project/story.STATE).exists())
+
+    def test_sled_stops_at_blizzard(self):
+        layout = n.preview.read_json(n.ROOT/'Data/Boreal/Layout_Story.json')
+        points = story.swarm_route(layout).decode("ascii").splitlines()
+        def xyz(line):
+            return [float(s.split('=')[1])*.01 for s in line.split()]
+        for line, name in [(points[0],"portal"), (points[-1],"blizzard")]:
+            for got, want in zip(xyz(line),layout["waypoints"][name]["p"]):
+                self.assertAlmostEqual(got,want,places=4)
+        self.assertTrue(all(a!=b for a,b in zip(points,points[1:])))
+        story.install_swarm_route(n,self.project)
+        lines = (self.project/'Saved/WLG/SwarmRoute.txt').read_text().splitlines()
+        markers = [o["p"] for o in layout["objects"] if o["mesh"]=="Marker"]
+        self.assertTrue(markers)
+        self.assertEqual(lines[:len(points)],points)
+        self.assertEqual(len(lines),len(points)+len(markers))
+        for row, (x,y,z) in zip(lines[len(points):],markers):
+            self.assertTrue(row.startswith("Lamp "))
+            for got, want in zip(xyz(row[5:]),(x,y,z+2.16)):
+                self.assertAlmostEqual(got,want,places=4)
+        layout["waypoints"]["blizzard"]["index"] = -1
+        with self.assertRaises(ValueError):
+            story.swarm_route(layout)
 
     def test_story_settings_only_reach_selected_renderer(self):
         args = (self.project/'Editor.exe', self.project, story.MAP,

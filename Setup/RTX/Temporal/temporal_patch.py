@@ -5,15 +5,50 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
 WINTER = HERE.parents[2] / "Gameplay/Winter"
-WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGEntrySet.h", "WLGPrologue.h",
-                  "WLGStream.h", "WLGLoft.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
-                  "WLGEntrance.h", "WLGWinter.h")
+WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDoor.h",
+                  "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
+                  "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
+                  "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
+                  "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
+                  "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
+                  "WLGDuckCall.h", "WLGDuckFriend.h",
+                  "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGSledRun.h", "WLGSledScene.h",
+                  "WLGBlizzard.h", "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
+                  "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
+                  "WLGEntrance.h", "WLGSwarm.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
     if text.count(before) != 1:
         raise ValueError(f"Unexpected UE/NVIDIA sources at {before[:76]}")
     return text.replace(before, after)
+
+
+def story_floor(source, *, legacy=False, old_room=False):
+    """Keep the tagged finale inside the loft. Reproduce earlier guards for migration."""
+    guard = b"if (bReset || At.Z < -300.0 ||"
+    if source.count(guard) != 1:
+        raise ValueError("Unexpected walk controller. Check the outdoor fall guard.")
+    newline = b"\r\n" if b"\r\n" in source else b"\n"
+    bounds = (
+        b'        FMath::Abs(At.X) < 400.0 && FMath::Abs(At.Y) < 400.0 &&',
+        b'        At.Z >= -6000.0 && At.Z <= -5680.0;',
+    ) if old_room else (
+        b'        At.X >= -500.0 && At.X <= 565.0 && FMath::Abs(At.Y) <= 450.0 &&',
+        b'        At.Z >= -6000.0 && At.Z <= -5500.0;',
+    )
+    room = newline.join([
+        b'const bool bStoryRoom = Walker->ActorHasTag(TEXT("WLG_FinaleRoom")) &&',
+        *bounds,
+        b'    if (bReset || (At.Z < -300.0 && !bStoryRoom) ||',
+    ])
+    updated = source.replace(guard, room)
+    reset = b"const bool bReset = WasInputKeyJustPressed(EKeys::R);"
+    if legacy or reset not in updated:
+        return updated
+    return updated.replace(reset, b'const bool bReset = !Walker->ActorHasTag(TEXT("WLG_Decision")) && '
+                                  b'WasInputKeyJustPressed(EKeys::R);')
 
 
 def _plugin(text):
@@ -281,7 +316,13 @@ def apply(plugin, vendor):
         files[ue / header] = read(WINTER, header)
     rules = ue.parent / "WLGNativeForest.Build.cs"
     files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
-                        '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "SlateCore", "MeshDescription", "StaticMeshDescription"')
+                        '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "SlateCore", "MeshDescription", '
+                        '"StaticMeshDescription", "ProceduralMeshComponent"')
+    # This dependency belongs to the staged story plugin, including incremental
+    # upgrades. Do not rewrite an editor-saved .uproject or the Native template.
+    descriptor = "WLGNativeForest.uplugin"
+    files[plugin / descriptor] = edit(read(plugin, descriptor), '  "Modules": [',
+        '  "Plugins": [ { "Name": "ProceduralMeshComponent", "Enabled": true } ],\n  "Modules": [')
     cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
     cpp = edit(cpp, '#include "WLGPlatform.h"', '#include "WLGPlatform.h"\n#include "WLGWinter.h"\n#include "WLGTestLocale.h"')
     cpp = edit(cpp, "    void StartupModule() override\n    {",

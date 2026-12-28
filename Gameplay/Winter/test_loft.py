@@ -17,11 +17,11 @@ ASSETS = HERE.parents[1] / 'Unreal/Content/WLG_Story/Props'
 class LoftTest(unittest.TestCase):
     def test_existing_meshes_and_slots(self):
         names = set(re.findall(r'Asset\(TEXT\("(\w+)"\)\)', HEADER))
-        self.assertTrue({'Hearth', 'Desk', 'Basket', 'Window', 'Table', 'Chair'} <= names)
+        self.assertTrue({'Hearth', 'Desk', 'Basket', 'Loft', 'Mat', 'Cup'} <= names)
         for key in names:
             mesh = ASSETS / key / ('SM_WLG_'+key) / 'StaticMeshes' / ('SM_WLG_'+key+'.uasset')
             self.assertGreater(mesh.stat().st_size, 256, key+' must be checked out with LFS')
-        for key, slot in re.findall(r'Slot\((Hearth|Desk),TEXT\("(M_\w+)"\)\)', HEADER):
+        for key, slot in re.findall(r'Slot\((Hearth|Desk|Loft),TEXT\("(M_\w+)"\)\)', HEADER):
             folder = ASSETS / key / ('SM_WLG_'+key)
             self.assertTrue((folder / 'Materials' / (slot+'.uasset')).is_file(), slot)
             self.assertIn(slot.encode(), (folder / 'StaticMeshes' / ('SM_WLG_'+key+'.uasset')).read_bytes())
@@ -34,6 +34,10 @@ class LoftTest(unittest.TestCase):
         sockets = {n['name']:n['translation'] for n in doc['nodes'] if n['name'].startswith('FX_')}
         self.assertIn('D.Model(Desk,{160.,397.,0.},-90.)', HEADER)
         stream = (HERE / 'WLGStream.h').read_text(encoding="utf-8")
+        self.assertIn('Centre = DeskPoint(Centre);', stream)
+        self.assertIn('Yaw -= 90.;', stream)
+        self.assertIn('WLGStream::DeskPoint(FVector::ZeroVector)', HEADER)
+        self.assertIn('D.Model(Desk,{512.,10.,0.},-180.)', HEADER)
         for name, prefix in [('FX_Screen_L', 'Feed.Attach(Owner,Plane,Material,{'),
                              ('FX_Screen_C', 'const FVector Centre('),
                              ('FX_Chat', 'Chat.Attach(Owner,Plane,Material,{')]:
@@ -43,20 +47,39 @@ class LoftTest(unittest.TestCase):
             x, z, y = sockets[name]
             self.assertLess(math.dist((160.+y*100.,397.-x*100.,z*100.), pos), .01)
 
-    @unittest.skipUnless(shutil.which("clang++"), "requires C++20")
+            # Apply the same quarter turn as the socket to the old feed and chat positions.
+            self.assertLess(math.dist((512.-x*100.,239.-y*100.,z*100.),
+                                      (512.+pos[1]-397.,239.-pos[0]+160.,pos[2])),.01)
+
+    def test_loft_textures_and_units(self):
+        reader = runpy.run_path(str(HERE/'build_meshes.py'))['_read']
+        root = HERE.parents[1] / 'Blender/Loft'
+        doc, data = reader(root/'SM_WLG_Loft.glb')
+        self.assertEqual(len(doc['meshes']),1)
+        slots = {m['name']:m for m in doc['materials']}
+        for key in ('Brick','Honey','Saddle','Walnut','Oak'):
+            mat = slots['M_Loft_'+key]['pbrMetallicRoughness']
+            self.assertIn('baseColorTexture',mat)
+        skyline = slots['M_Loft_Dusk']['emissiveTexture']['index']
+        self.assertEqual(doc['images'][doc['textures'][skyline]['source']]['name'], 'T_Loft_Dusk')
+        for tex in doc['images']:
+            view = doc['bufferViews'][tex['bufferView']]
+            offset = view.get('byteOffset',0)
+            self.assertEqual(data[offset:offset+view['byteLength']],(root/(tex['name']+'.png')).read_bytes())
+        for prim in doc['meshes'][0]['primitives']:
+            self.assertIn('TEXCOORD_0',prim['attributes'])
+        brick = next(p for p in doc['meshes'][0]['primitives']
+                     if doc['materials'][p['material']]['name']=='M_Loft_Brick')
+        bounds = doc['accessors'][brick['attributes']['POSITION']]
+        self.assertAlmostEqual(bounds['min'][0],-5.,delta=.02)
+        self.assertAlmostEqual(bounds['max'][0],5.65,delta=.02)
+        self.assertAlmostEqual(bounds['max'][1],5.,delta=.14)
+        self.assertAlmostEqual(bounds['max'][2]-bounds['min'][2],9.,delta=.03)
+
     def test_hall_and_stove(self):
-        # Compile the actual placement calls against a geometry collector. Only
-        # collision boxes matter here, never the number of decorative instances.
-        calls = []
-        for method in ('Room', 'Stove', 'Kitchen', 'Broadcast'):
-            start = HEADER.index('void '+method+'(')
-            body = HEADER[start:HEADER.index('\n    }',start)]
-            for line in body.splitlines():
-                line = line.strip()
-                if line.startswith(('Solid(P.', 'D.Block({', 'D.Block(Basket', 'D.Block(Center,{',
-                                    'D.Block(Table', 'D.Block(Base')):
-                    calls.append(re.sub(r'Solid\(P\.\w+,', 'D.Block(', line))
-        self.assertGreaterEqual(len(calls), 12)
+        # Exercise the actual Solid calls against a capsule on the new walking route.
+        calls = [ln.strip() for ln in HEADER.splitlines() if ln.strip().startswith('Solid({')]
+        self.assertGreaterEqual(len(calls),23)
         code = r"""
 #include <cassert>
 #include <cmath>
@@ -84,17 +107,24 @@ struct Collector {
 } D;
 // HOOD
 int main(){
-    for(double S:{-1.,1.}) for(double X:{-63.,63.}){
-        FVector Basket(431.,102.,0.), Center(530.,S*260.,44.), Table(72.,-220.,0.);
-        FVector Base=Table+FVector(X,S*79.,0.);
-        // COLLIDERS
-    }
-    for(double x=-555.; x<=330.; x+=2.) assert(D.Clear(x,0.));
-    for(double y=0.; y<=291.; y+=2.) assert(D.Clear(160.,y));
-    assert(D.Clear(340.,77.));
-    assert(D.Clear(-355.,-95.));
-    assert(!D.Clear(480.,0.) && !D.Clear(160.,397.) && !D.Clear(-500.,84.));
-    assert(D.Clear(635.,0.)); // original player start
+    auto Solid = [&](FVector p,FVector s,bool interactive=false){
+        D.Block({565.-p.X,450.-p.Y,p.Z},s,interactive);
+    };
+    // COLLIDERS
+    auto walk=[](double x,double y,double x2,double y2){
+        for(int i=0;i<=1000;++i){
+            const auto t=i*.001;
+            assert(D.Clear(x+(x2-x)*t,y+(y2-y)*t));
+        }
+    };
+    walk(325.,-235.,407.,239.);    // basket to streaming rig
+    walk(407.,239.,-186.,304.);    // aisle in front of the television
+    walk(-186.,304.,-355.,0.);     // around the end of the partition
+    walk(-355.,0.,-370.,-78.);     // shelf with the radio
+    walk(-355.,0.,-555.,0.);       // through the original doorway
+    assert(!D.Clear(480.,-235.) && !D.Clear(512.,239.) && !D.Clear(512.,10.));
+    assert(!D.Clear(175.,132.) && !D.Clear(-74.,26.) && !D.Clear(-500.,84.));
+    assert(D.Clear(635.,0.));
     for(int i=0;i<70;++i){
         double h=.69*i/69.;
         auto p=Shell(h,Mouth(h));
@@ -108,9 +138,12 @@ int main(){
 """
         hood = HEADER[HEADER.index('    static double Mouth'):HEADER.index('    static UStaticMesh* Hood')]
         code = code.replace('// HOOD', hood).replace('// COLLIDERS','\n'.join(calls))
+        compiler = runpy.run_path(str(HERE/'test_hunt.py'))['compile_cpp']
         with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)/'loft'
-            subprocess.run(['clang++','-std=c++20','-x','c++','-','-o',path],text=True,input=code,check=True)
+            path = Path(temp)/('loft.exe' if os.name=='nt' else 'loft')
+            source = Path(temp)/'loft.cpp'
+            source.write_text(code, encoding="utf-8")
+            compiler(source,path)
             subprocess.run([path],check=True,cwd=temp)
 
     @unittest.skipUnless(shutil.which("clang++") and os.environ.get("WLG_UE_SOURCE") and

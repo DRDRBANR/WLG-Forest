@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+import runpy
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -11,7 +11,7 @@ HEADER = (HERE / "WLGFoley.h").read_text(encoding="utf-8")
 
 
 class FoleyTest(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("clang++"), "requires clang++")
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
     def test_waveforms_and_stop(self):
         # Only the UE types are stubbed. Capture what would reach SpawnSound2D.
         code = r"""
@@ -58,7 +58,8 @@ struct USoundWaveProcedural {
 struct UAudioComponent {
     bool Valid=true;
     int Stops=0;
-    float Delay=0;
+    float Delay=0, Fade=0, Gain=0;
+    void FadeOut(float d,float v) { assert(v==0); Fade=d; }
     std::vector<int16> Samples;
     void Stop() { assert(Valid); Stops++; }
     void StopDelayed(float d) { Delay=d; }
@@ -72,11 +73,12 @@ struct UAudioComponent {
 UAudioComponent sounds[16];
 int count=0;
 namespace UGameplayStatics {
-    UAudioComponent* SpawnSound2D(UWorld*, USoundWaveProcedural* w, float,float,float,
+    UAudioComponent* SpawnSound2D(UWorld*, USoundWaveProcedural* w, float gain,float,float,
                                   void*, bool persist, bool destroy) {
         assert(!persist && destroy && !w->bLooping && w->NumChannels==1);
         assert(w->Samples.size()==std::round(w->Duration*24000));
         auto& c=sounds[count++];
+        c.Gain=gain;
         c.Samples=w->Samples;
         assert(c.Samples.front()==0 && c.Samples.back()==0);
         for (int s:c.Samples) assert(std::abs(s)<12500);
@@ -114,14 +116,40 @@ int main() {
     assert(sounds[6].Samples.size()==8*24000);
     f.Tick(9.f);
     assert(sounds[6].Stops==1);
+    f.Question(&w);
+    const auto& q = sounds[7];
+    assert(q.Samples.size()==35760 && q.Rms()>900 && q.Rms()<3200);
+    assert(q.Samples.front()==0 && q.Samples.back()==0);
+    assert(q.Rms(28600,30500)>q.Rms(20800,21900)*2);
+    f.Tick(2.f);
+    assert(q.Stops==1);
+    f.Chime(&w);
+    const auto& bell = sounds[8];
+    assert(bell.Samples.size()==42480 && bell.Rms()>250 && bell.Rms()<2600);
+    assert(bell.Rms(600,1800)>bell.Rms(35000,41000)*3);
+    f.Tick(2.2f);
+    assert(bell.Stops==1);
+    // A catch can interrupt an earlier reply. Never leave two bells playing.
+    f.Chime(&w);
+    f.Tick(.35f);
+    f.Chime(&w);
+    assert(sounds[9].Stops==1 && sounds[10].Stops==0);
+    f.Reset();
+    assert(sounds[10].Stops==1);
+    f.Wind(&w,0);
+    f.Boot(&w,1);
+    f.Wind(&w,1,.30f);
+    f.FadeWind();
+    assert(sounds[11].Gain==1.f && sounds[13].Gain==.30f && sounds[13].Fade==.94f && !sounds[12].Fade);
+    assert(sounds[11].Samples!=sounds[13].Samples);
+    assert(sounds[11].Stops==1 && sounds[12].Stops==0);
+    for (int i=11; i<14; ++i) assert(sounds[i].Rms()>30 && sounds[i].Rms()<3000);
+    f.Tick(8.f);
+    assert(sounds[12].Stops==1 && sounds[13].Stops==1);
 }
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "foley"
-            source = code.replace("// FOLEY", HEADER[HEADER.index("#include <algorithm>"):])
-            subprocess.run(["clang++", "-std=c++20", "-x", "c++", "-", "-o", target],
-                           input=source, text=True, check=True)
-            subprocess.run([target], check=True)
+        source = code.replace("// FOLEY", HEADER[HEADER.index("#include <algorithm>"):])
+        runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"](source)
 
     @unittest.skipUnless(shutil.which("clang++") and os.environ.get("WLG_UE_SOURCE") and
                          os.environ.get("WLG_UE_SYNTAX_RSP"), "requires Unreal headers and compiler arguments")

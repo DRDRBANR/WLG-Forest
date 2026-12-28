@@ -6,15 +6,15 @@ import runpy
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 MAP = '/Game/WLG_Dusk/Maps/L_Story'
-# Sequence name, route node, optional condition. A regular cue is fired once by proximity.
+# Stable wlg.Story.Shot number, sequence, route node and optional condition.
+# The retired studio slots 9 and 10 stay vacant in all future bakes.
 CUES = [
-    ('Apartment', 'portal', 'intro'), ('Dryer', 'dryer', ''), ('Chatters', 'chatters', ''),
-    ('Jar', 'jar', ''), ('Jaeger', 'jaeger', ''), ('Sleds', 'sleds', ''),
-    ('SouthRidge', 'south_ridge', ''), ('StreamHouse', 'stream_house', ''),
-    ('Cards', 'stream_house', 'after:StreamHouse'), ('Flipendo', 'stream_house', 'after:Cards'),
-    ('Raid', 'raid', ''), ('Escape', 'escape', ''), ('Fork', 'fork', ''),
-    ('Blizzard', 'blizzard', 'storm'), ('Lost', 'lost', 'loop'), ('Radio', 'radio', 'call'),
-    ('Lights', 'lights', 'merge'), ('Home', 'home', 'return'), ('Finale', 'home', 'after:Home')
+    (1, 'Apartment', 'portal', 'intro'), (2, 'Dryer', 'dryer', ''), (3, 'Chatters', 'chatters', ''),
+    (4, 'Jar', 'jar', ''), (5, 'Jaeger', 'jaeger', ''), (6, 'Sleds', 'sleds', ''),
+    (7, 'SouthRidge', 'south_ridge', ''), (8, 'StreamHouse', 'stream_house', ''),
+    (11, 'Raid', 'raid', ''), (12, 'Escape', 'escape', ''), (13, 'Fork', 'fork', 'preview'),
+    (14, 'Blizzard', 'blizzard', 'storm'), (15, 'Lost', 'lost', 'preview'), (16, 'Radio', 'radio', 'call'),
+    (17, 'Lights', 'lights', 'merge'), (18, 'Home', 'home', 'door'), (19, 'Finale', 'home', 'enter')
 ]
 
 
@@ -39,16 +39,20 @@ def staging():
 def base():
     rt = staging()
     run('weather')
+    run('swarm')
+    run('chatter07')
     run('prints')
-    runpy.run_path(str(rt/'BuildBoreal.py'), run_name='winter')['build']()
+    forest = runpy.run_path(str(HERE/'build_landscape.py'))
+    models = forest['meshes'](rt.parent/'Data/Boreal', layout())
+    runpy.run_path(str(rt/'BuildBoreal.py'), run_name='winter')['build'](story_models=models)
 
 
 def cues(doc, sequences):
     import unreal as ue
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
-    if set(sequences) != {key for key, _, _ in CUES}:
+    if set(sequences) != {key for _, key, _, _ in CUES}:
         raise ValueError('Mismatched mission and camera lists')
-    for index, (key, node, event) in enumerate(CUES, 1):
+    for index, key, node, event in CUES:
         wp = doc['waypoints'][node]
         loc = ue.Vector(*(100*x for x in wp['p']))
         rot = ue.Rotator(yaw=wp['yaw'])
@@ -83,13 +87,11 @@ def finish():
     world = saver.load_map(MAP)
     if not world or any(a.actor_has_tag('WLG_Cut') for a in actors.get_all_level_actors()):
         raise RuntimeError('A clean base L_Story is required.')
-    # Rebuild only this level's snow. Keep shared Dusk materials untouched.
-    dusk = runpy.run_path(str(rt/'BuildDusk.py'), run_name='wlg_dusk_shared')
-    dusk['snow'](dusk['asset'](rt.parent/'Data/Boreal/Snow_Story.png', ue.Texture2D), 'M_WindSnow_Story')
-    ground = [a for a in actors.get_all_level_actors() if a.get_actor_label() == 'WLG_Ground']
-    if len(ground) != 1:
-        raise RuntimeError('Expected exactly one ground actor.')
-    c = ground[0].get_component_by_class(ue.StaticMeshComponent)
+    materials = runpy.run_path(str(HERE/'story_surfaces.py'))['build'](rt.parent/'Data/Boreal/Snow_Story.png')
+    labels = {a.get_actor_label():a for a in actors.get_all_level_actors()}
+    for key,mat in materials.items():
+        labels['WLG_'+key].get_component_by_class(ue.StaticMeshComponent).set_material(0,mat)
+    c = labels['WLG_Ground'].get_component_by_class(ue.StaticMeshComponent)
     c.set_editor_property('component_tags', [ue.Name('WLG_SnowGround')])
     c.set_editor_property('receives_decals', True)
     meshes = run('meshes')

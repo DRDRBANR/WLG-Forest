@@ -196,6 +196,9 @@ def generate(out, biome=None, *, bench_views=None):
                 shore, route = g.shore(x, y), g.dist(x, y)
                 ice = shore < .962
                 row.append(g.ground(x,y))
+            # The last control line guides the swarm, not a lane in the snow.
+            if land and "whiteout" in world and x >= world["whiteout"]["start"]:
+                route = 25.
             path = route < 1.78 and not ice
             if (shore < shore_limit or route < path_limit or
                     min(math.dist((x, y), p) for p in landmarks) < house_limit):
