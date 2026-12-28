@@ -333,6 +333,11 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
         bridge_settings += ["wlg.Forest.Fill=0.90", "wlg.Forest.Exposure=0.89",
                             "wlg.Forest.Snow=0.82",
                             "wlg.Forest.NeedleSaturation=0.50"]
+    # TemporalForest keeps the Nanite trees as shadow casters even when the
+    # NVIDIA pass draws them. Cache virtual pages instead of rasterizing four
+    # directional cascades every frame. Leave the user's DefaultEngine.ini alone.
+    shadow_settings = (",[/Script/Engine.RendererSettings]:r.Shadow.Virtual.Enable=1"
+                       ",[SystemSettings]:r.GPUCsvStatsEnabled=1" if temporal else "")
     if editor:
         # UE computes the actual budget from the PIE viewport, not the desktop.
         # Use the same budget in both runs. The edit viewport has a separate cap.
@@ -346,7 +351,7 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
         if scene is not None:
             aa += bridge_settings
         args = [str(exe), str(project / "WLGForest.uproject"), level, "-editor", "-dx12",
-                *native_args, "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in aa)]
+                *native_args, "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in aa) + shadow_settings]
         return sp.list2cmdline(args) + ' -abslog="' + str(log) + '"'
     if temporal:
         aa = ["r.AntiAliasingMethod=4", "r.TemporalAA.Upsampling=1",
@@ -367,14 +372,17 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
     args = [str(exe), str(project / "WLGForest.uproject"), level + "?game=/Script/WLGForest.WLGWalkMode",
             "-game", "-dx12", *native_args, "-windowed" if window else "-fullscreen",
             f"-ResX={w}", f"-ResY={h}", "-NoSplash",
-            "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in settings)
+            "-ini:Engine:" + ",".join("[SystemSettings]:" + s for s in settings) + shadow_settings
             + ",[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True"]
     if low_latency:
         args.append("-ini:Input:[/Script/Engine.InputSettings]:bEnableMouseSmoothing=False")
+    # GameUserSettings re-applies FrameRateLimit after reading SystemSettings.
+    # Set the cap in the startup commands once those settings have been applied.
+    game_cap = "t.MaxFPS 60," if temporal else ""
     # UE parses a quoted value after '='. Do not send the command through cmd.exe.
     return (sp.list2cmdline(args) + display_keys(scale)
             + ' -abslog="' + str(log) + '" -LogCmds="LogViewport Verbose"'
-            ' -ExecCmds="r.SetRes,r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,'
+            f' -ExecCmds="{game_cap}r.SetRes,r.AntiAliasingMethod,r.ScreenPercentage,r.FXAA.Quality,'
             'r.VSync,r.GTSyncType,r.OneFrameThreadLag,stat unit,stat fps"')
 
 
@@ -394,7 +402,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
     w, h = window or size
     scale = scale_for(w, h, render_height)
     if not editor:
-        print(f"Вывод {w}x{h}  |  Рендер ≈{round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%)")
+        print(f"Вывод {w}x{h}  |  Рендер около {round(w*scale/100)}x{round(h*scale/100)} ({scale:g}%)")
     ensure_idle()
     print("Проверяю сборку, видеокарту и данные последнего запуска Play-Native...")
     exe, level, scene = check_build(n)
@@ -452,6 +460,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         if temporal:
             temporal_build.ensure_project_utf8(n, project)
             temporal_build.update_fog_maps(n, project)
+            temporal_build.update_nanite_materials(n, project)
         before = wlg_capture.snapshot(project)
         proc = sp.Popen(cmd, executable=str(exe), cwd=exe.parent, env=env, shell=False)
         print(f"UnrealEditor.exe PID {proc.pid}. Журнал в редакторе: Window > Output Log.", flush=True)

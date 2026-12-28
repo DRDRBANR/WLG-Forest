@@ -5,7 +5,9 @@
 #include "WLGEntrance.h"
 #include "Components/CapsuleComponent.h"
 #include "Debug/DebugDrawService.h"
+#include "Engine/AssetManager.h"
 #include "Engine/Canvas.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Engine.h"
 #include "InputCoreTypes.h"
 #include "LevelSequenceActor.h"
@@ -40,6 +42,7 @@ class FWLGWinter
     TWeakObjectPtr<APlayerController> Viewer;
     FDelegateHandle DrawHandle;
     FString Current;
+    TSharedPtr<FStreamableHandle> OutdoorMaterials;
     FWLGWeather Weather;
     FWLGFootprints Prints;
     FWLGEntrance Entrance;
@@ -55,6 +58,7 @@ class FWLGWinter
         Entrance.Reset();
         Weather.Reset();
         Prints.Reset();
+        OutdoorMaterials.Reset();
         Cues.Reset();
         Scene.Reset();
         Playing.Reset();
@@ -70,6 +74,14 @@ class FWLGWinter
         Reset();
         Scene = World;
         Viewer = PC;
+        // The first outdoor frame already has to populate new shadow pages.
+        // Stream the snowfall and footprint materials during the indoor sequence
+        // and retain the handle across garbage collection until this Play ends.
+        OutdoorMaterials = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            TArray<FSoftObjectPath>{
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Materials/M_WLGSnowfall.M_WLGSnowfall")),
+                FSoftObjectPath(TEXT("/Game/WLG_Story/Tracks/M_WLG_Boot.M_WLG_Boot"))
+            });
         Entrance.Bind(World, PC, CWLGStoryCuts.GetValueOnGameThread() != 0);
         DrawHandle = UDebugDrawService::Register(TEXT("Game"),
             FDebugDrawDelegate::CreateRaw(this, &FWLGWinter::Draw));

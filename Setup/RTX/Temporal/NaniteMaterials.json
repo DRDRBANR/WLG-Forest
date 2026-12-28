@@ -1,0 +1,270 @@
+{
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/Brass": [
+    "adb2a17baae0cf9903d05a82b5af7c4e4fe399fdc32df4557fcbf6fde8646f9a",
+    "a0181ac3d39c00da97d8a4c07b5b6c103647517880a52424e6d2c986b5117087"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/Cedar": [
+    "2b2d81448de4f038507b5bb43980d7869fd6b75f91aa368de65bb6b961878ee3",
+    "bae082fc5c98f6c8b2902be04bf1a8053a7e5c0ca82b691d913a506830a9400a"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/CedarFurrow": [
+    "0bcf1ab1e77ae0bb66868823d58b533d813c70f2852fa0d045785bd76334feb3",
+    "2910cb9939538f55a928f9fbdd104d44bfdc335a7cbd3239b3804465fcec06ee"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/Holly": [
+    "aed9d3e387141f973bc13a5a0b60683676493955ef1e6c361df1383a1186eea8",
+    "2562d20a457adb6932eef85113206beed7e5d8a53c8f0e915dc185ba87d4d284"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/Iron": [
+    "4e3c820feaebe91bace1ea2c6bbe52eb5a2d78c4fe54575adbe30b1c1a08ce72",
+    "b54467ba33cd605d1a76b27c061436d8f7bcfa547be2cc55539d1985bfd046b2"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/TwFir": [
+    "99b15671f63bf44e16f653b4056ce61e1457548ed1f44c02dc6e38713cad8a6f",
+    "06b2f7da28b7602c7c06d10c06f262ed7367be945d61c0007df7218daaaba07a"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/TwSilver": [
+    "a50ec34fc91f973c81114b2e89dec5b6c0320dfaba32a000f5a4d190e038d676",
+    "d8ad9166a2d66feb6fbaacea48a23e558776c91c82ef9e23ab3bda7887a47527"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/TwSnow": [
+    "da1b19ecf6e0aa3e9c27cf64972bf4f1d3db5a452daac563b206d64646601dcc",
+    "8244447c7d5320d369fb42226597dc285c4eeda2a951fee73f3a783cbef4b0e7"
+  ],
+  "WLG_Dusk/Imports/Tw_Marker/Tw_Marker/Materials/Velvet": [
+    "395a2ea8aab7a275205fe901a8f8673b8dec430dd28680f1e80ec7f024a55dd7",
+    "ddc232f5f91caca3b11f91f55fddba491144b8fbe4572a181faef97fb4eaa57d"
+  ],
+  "WLG_Prototype/Boulder/Boulder/Materials/FreshSnow": [
+    "4eeaaaf2e8b624ac1e41684458923a94f490a99902e0c515bcb6a322e4edd481",
+    "a35ba7bfb5c718115e5299a55472fd590a416fceae85ace647793a8355c0aa82"
+  ],
+  "WLG_Prototype/Boulder/Boulder/Materials/Stone": [
+    "a4c8c35892f4967df34e51c081028e2df469e6b07318351d21a8bc2a623259be",
+    "59c38285d46a262cb82ba53a333582d19bbd5963238538eb3a78a29861e6ffc2"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/Bark": [
+    "cf5d2b12b06ecc340b60f33c3591d7ed9d296cb9230dc8676b3bd90fabd98211",
+    "09e8b138064b8f8e57c2598ec2cb0dcf91497bdedbfd6bbe8a6412c136594072"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/Frame": [
+    "621f1a137170a369c9664e88ab8d424a988ab89648e5b064ae01f1d0803f2f37",
+    "f14a125709bbdfcbd464103a9e58705f3a557884c38a02fdbdafdec8eca982ab"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/FreshSnow": [
+    "6562bf65f2f3a0bd1587843060dbbdb4549c35e2f11a089b7b2bd49914140b8a",
+    "884d4a6dc034b7c98dbc447c894bb2452967b91b21f50afb2f3dbb8e2b912987"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/RedPaint": [
+    "b665b0aa34abd67201f6bb356b5a89d278a00af3a688f2b9d3d6272eacd85e79",
+    "4f8e4e3f6b9dd95faaac2cd311593afe7dbc7279d4946e5e253a1c6d673b106d"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/RoofWood": [
+    "185d8e131098b4710024b25996f65ad838298f23c63fcf9f4f4d8379089c4f23",
+    "32b8edb1e52d712ce0eb5e41326e8034609ada3cc62cbbc0934be9a0c4fe262b"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/Stone": [
+    "08d88d49ae7bfda87e85d2d8155a03d7c82c46599918889e561c7d67de21b9bd",
+    "983882b2d677b0eb1e7ce1f0a767904da8d0e2a806715c28c05dada486e2c30f"
+  ],
+  "WLG_Prototype/Cabin/Cabin/Materials/Timber": [
+    "4350f803660d8b73f8b32bb402e50f56d9dfcae09f4f26018dce58ad3b87cf6e",
+    "b2578b044a0707dece0090eba3a4feb1035f672a80ec87e20fda0f08a9fa1dbf"
+  ],
+  "WLG_Prototype/D_Fallen/D_Fallen/Materials/Bark": [
+    "a288200cc06168888baf245cf6b3d6f863cf7a92852d718d06f51c8d8ab56b2b",
+    "723af5c29a37dfaef7d81dde2179367f79615eb6947b9d5c5bf74bb92d2393e5"
+  ],
+  "WLG_Prototype/D_Fallen/D_Fallen/Materials/EndGrain": [
+    "b8df134daf4dab57b68f21114d0dcaebc0b720b6e3ac934f2aabf6f63f1643f3",
+    "e3a79a403e8e26022820fbdf164ced4ea572d89df3e9dc045ad28cffcb834f20"
+  ],
+  "WLG_Prototype/D_Fallen/D_Fallen/Materials/FreshSnow": [
+    "56b95cb19102a67087cfd5088cc94b9d8f8d825abb10565fc83f023d4b3dc487",
+    "edc918097b489a53817314a1001061dc2cc3a370b0ea11634ba29a6467100f41"
+  ],
+  "WLG_Prototype/D_Fence/D_Fence/Materials/Bark": [
+    "fe0efd01b285c5306fbc2b40dea6a5e1d77acbd6731e7c40ee2a36032010f988",
+    "728240d5b3c28cddf38a00df654f9fb9ed9b4781e5126264a6dbeb8feb3389c3"
+  ],
+  "WLG_Prototype/D_Fence/D_Fence/Materials/FreshSnow": [
+    "fdad0aa082154063983d92f688935a4a4406e6ffd3a8262f2ecd94cce393956c",
+    "872d78464d3b9a79c6e71ae9593b3b5974e42ebad39d80e6ee32bdeccf3c0e51"
+  ],
+  "WLG_Prototype/D_Fence/D_Fence/Materials/Powder": [
+    "9c657913f6798c3b0ddfc60046c35b96c7a351596651a7fdf54d8feda4bdba37",
+    "8cd0380d02b464d04b2f8a56fcdd031c359ca7884655b8a2d879b440c8e43a75"
+  ],
+  "WLG_Prototype/D_Fence/D_Fence/Materials/RedPaint": [
+    "6518e723f6aa5815caf4b5f022b263a2e9a1fa449733a762127f538194503806",
+    "1bb486b126a8aa35f5e2ddb6daf7fddd1f354450127b359375def37abbaddafb"
+  ],
+  "WLG_Prototype/D_Fence/D_Fence/Materials/Timber": [
+    "f2a719c62939c0831431027e11cc41fca39e70d78fa212c984a9357345fd18b8",
+    "1a02a8dd52478a1c9032ad46c4ff08d83d20ff7147b0f32cf1463b578fb6196f"
+  ],
+  "WLG_Prototype/D_Hare/D_Hare/Materials/FreshSnow": [
+    "7281d074cdb2ccda8ca25b0b0c325dd7710d385612611393b3c8b2023ef75dec",
+    "cbe229c808a7b73053b58e4633e86bbf748ab017f347aefec6ce569bc0211340"
+  ],
+  "WLG_Prototype/D_Hare/D_Hare/Materials/Powder": [
+    "41ce25460ea1bd4fd39e22c8602808f087558a69c02a0ba1a12f65ad39fd5668",
+    "ab82f6e9046a90c46b124067b0ba759c269acfd4495174c7407c143b5eedb216"
+  ],
+  "WLG_Prototype/D_Hare/D_Hare/Materials/Track": [
+    "02e258242175a5323bde5ee6a097605c6e89e202b4290f22c601334e7398fdc8",
+    "bc52d7709f11b8f97ce56ba1ad4364a1936581779279fad49ee8109d14d2f3ec"
+  ],
+  "WLG_Prototype/D_Rowan/D_Rowan/Materials/Bark": [
+    "fc7cacb60b4a6c46b16d4f8a6feefe53fbf757dd7c72b1bbc8a6075c24e7ca68",
+    "6017fd820760af41e1b7ba3dbb68cd8301a7d3115a9d0d164eaf2d0cfcb80108"
+  ],
+  "WLG_Prototype/D_Rowan/D_Rowan/Materials/FreshSnow": [
+    "a07707e3aa0296ab03254745b3694c2f4e69dac22315e8a19dce1a3812f6cf30",
+    "1db813bbbfb1f10b5efb24b1b1b17035fd2d99c3ef99fdd74ff64fc81691ec3f"
+  ],
+  "WLG_Prototype/D_Rowan/D_Rowan/Materials/Haw": [
+    "4da1bbc0eb1546bfde5b0ab3239b5935ef01668630de87f981503b4827edee7c",
+    "d73bef1aeadc8afd6bb92e169c644f088564252e124a2487845d582d00e3c9ec"
+  ],
+  "WLG_Prototype/D_Stump/D_Stump/Materials/Bark": [
+    "3bd6e88784b3fbcf0c734427f4ea518be2cbbac548614f2bbe1dcfa371b1b59c",
+    "5fab06140048098419fa6a8a590595b515a16b5e4212ab1c2b8683fa99da9deb"
+  ],
+  "WLG_Prototype/D_Stump/D_Stump/Materials/EndGrain": [
+    "5583f6f8166a28411b2bbea4d706eea8135b18192d8bdeae835ce6c4c7ff97ff",
+    "201f15699087f81d92a70b9a29ff768a50e1a772477c1326771ef782ecdde3ab"
+  ],
+  "WLG_Prototype/D_Stump/D_Stump/Materials/FreshSnow": [
+    "5936a9863f29be684bbfe0470577b82b8212016bb40628ce8e6b8a5459a4eac7",
+    "424b9208a5e5d898136feaa2aa2e928486d67efb2c921e474ee2aa19023eb85f"
+  ],
+  "WLG_Prototype/D_Stump/D_Stump/Materials/Powder": [
+    "2b98f3b6ab41371f9fba5da88e8c3586135d7ad82676daf057fbe2c7ea87548b",
+    "c79ab8a38fe682a37df863d7ddfea4e5b8ea244d8df63b806b16f97b6c6b914b"
+  ],
+  "WLG_Prototype/D_Waypost/D_Waypost/Materials/Bark": [
+    "87fecebc715872bdb530574da9f4e1b5fff93fb2d0647b96d37edf6c3e4b38f3",
+    "973117ec40e0faf231b341630b9dfad7b975a68409f7632fce463aeb7375de87"
+  ],
+  "WLG_Prototype/D_Waypost/D_Waypost/Materials/FreshSnow": [
+    "47728de01b36e9e026dcaea268bcb956e5f737df09cbb29b1fbc608120dd9583",
+    "dc2fb1ddfdba63e2e03627f806eb920398605cc7750dbf167d940d2001c72ad0"
+  ],
+  "WLG_Prototype/D_Waypost/D_Waypost/Materials/Powder": [
+    "ab69b63c38a89a47a6fd45dd719eef99704c6ca6aa5609a859eaa8ccdb169b6f",
+    "bd7b668e0b1b0e501765a3a1a3333e472b191c2ab2cd846d7f6eab7a9d44a303"
+  ],
+  "WLG_Prototype/D_Waypost/D_Waypost/Materials/RedPaint": [
+    "6ee694738c6418ef8a6bd1fa50991b6108edae9fff9c4bd2fca78a39e979271e",
+    "2938cba525de93bd758588f6000eeb2b39ceff4c924d6255b22e3575d9ed9026"
+  ],
+  "WLG_Prototype/D_Waypost/D_Waypost/Materials/Timber": [
+    "ee3ad55b653ac8f7d7d03d5f4021f6c296d77f1086ad324a67a34b64f2e2c9fd",
+    "72e7b3779ae1c9fe27fd5a2466c89a3b0114e36406419321e8ce11cdf0832d1e"
+  ],
+  "WLG_Prototype/D_Willow/D_Willow/Materials/Osier": [
+    "498343e0e893411547638101468d1ed288e7b2219b2e24343f83ac40e744392d",
+    "48a65b906e3cff71d248198c7c52056f039704c383e32bbe0dc088857ee133b8"
+  ],
+  "WLG_Prototype/D_Willow/D_Willow/Materials/Powder": [
+    "94b86d03610e4d1e43b20bd46a7c40c5fbdbdbdf5bda0054878bf3dd9a2d0b34",
+    "f9fd628928f3283c30482381c22f6b397d6a20e31c041ca4abf4fb2f1d99fd1d"
+  ],
+  "WLG_Prototype/F_Garland/F_Garland/Materials/Cranberry": [
+    "1963fef1c63c246aa14b807223ecb38fd076ad127f8ab81c2e22524f23547fa2",
+    "07a9eb61932f324aa00b03ea36fa65aa8fec07a32f303de65701451fa633e23e"
+  ],
+  "WLG_Prototype/F_Garland/F_Garland/Materials/Gilt": [
+    "314481b90a8c441ada088774b60d53f1609bd2018585884795354a09df7cffd5",
+    "1a9358c6aaa4ff9033539f25bc8f27d1c970b9bc3ba948a4dea72ba526897e14"
+  ],
+  "WLG_Prototype/F_Garland/F_Garland/Materials/PineNeedles": [
+    "c64ca299c6ca7b63b8ebc11d887363d717a0f2266b2ff505d7ca3822e9544f4e",
+    "3bb84c9e06ed678784d55576c2209a49eb791857cbd75ac1b69763d9c714d1ac"
+  ],
+  "WLG_Prototype/F_Garland/F_Garland/Materials/Ribbon": [
+    "6dfa04adbc30b18be2d8b397d032ac53a43883f3a989b36e1347e746a71d56da",
+    "5fe60e4e0c14dc623dfceb8c3eab93b5b5122b3824f309c1eb51d5dc9bd186fa"
+  ],
+  "WLG_Prototype/F_Garland/F_Garland/Materials/SilverFir": [
+    "d4cc146d2ef66c37f72bbe3cadcf85e282ecbf5c229625c3f446a7f5113d00c7",
+    "4ac36c8aee59e98e76150e4cb7b791e32281f18f81f11f7fa2bf64b2553aba4d"
+  ],
+  "WLG_Prototype/F_Wreath/F_Wreath/Materials/Cranberry": [
+    "ae15fe090faab4e03ca96b628dd57b0ae31db5c01870a9677420c5455ae243f7",
+    "87e6ff05258dc5c1f408ff2acd28cfc3ffbbc63130435bd7ae8cad5136974e11"
+  ],
+  "WLG_Prototype/F_Wreath/F_Wreath/Materials/Gilt": [
+    "c8ceb7240ed722a8aeca7e369f9c937d954bab3ca407ef2541d8df7d46da7fec",
+    "8d56c68b1db9dec315be390d20c4deaabd033dc32986b3361c569f6d4b8d4240"
+  ],
+  "WLG_Prototype/F_Wreath/F_Wreath/Materials/PineNeedles": [
+    "386edf188be033159e6e1f541e412827aacf2dbb9d2d6803a11ee0e60572890c",
+    "11210ef00c55648d139a1d5d21829d6ff8eff366fc631fab8d32c725f49a93a6"
+  ],
+  "WLG_Prototype/F_Wreath/F_Wreath/Materials/Ribbon": [
+    "12f00b76ec934c41b8acd28447e9742364f57b3e3a5f6c6792c5011dba14a9d5",
+    "771b4b1397a69b579e838bf96f5fc02dab2a847f5604b2f6eca901d4815149d5"
+  ],
+  "WLG_Prototype/F_Wreath/F_Wreath/Materials/SilverFir": [
+    "58d3a98900054c464fb814b75354fef2497283a292f9cce92dddb99337620976",
+    "5185c751d181f47869c9fa9703b35e34009f6bf1a484bc3478f7b6b1d9d6dcb8"
+  ],
+  "WLG_Prototype/LogPile/LogPile/Materials/Bark": [
+    "0abba2987c2405e4e890792891fc58d0454cd7bd49f7f16d439800b7f2e0e5c7",
+    "acb563ef7c326e58a5d096f65d751af19ca94394058f9e6d51eac5718f2cbab5"
+  ],
+  "WLG_Prototype/LogPile/LogPile/Materials/EndGrain": [
+    "fc0915ad09f204586d352479041954271c45b9bf0b754cf8171c26b8324df7a9",
+    "93d0fa112fea0d215f0e0a059204ef8e37f379ce6df863546991e1b02b9a3b89"
+  ],
+  "WLG_Prototype/LogPile/LogPile/Materials/FreshSnow": [
+    "d982bf5b5a00f7be1d430548b53f4c53c6e8f65621669b8605e9bc78c5ad397c",
+    "988108c090e026e1371e0f703ba7eb2e3b8e6caa11688eeb84bf35530d9075b5"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/Bark": [
+    "f0a2dc0973df0e6781aa14f293d6ecac91e20658f2846aa57db37a9578089f7c",
+    "eb0e25987983a3cf2ea20f17b0f0b3027389c28bfc7ca0e69b118ec0c5e7fc8b"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/Frame": [
+    "84e9f8a05b9e2661f321de7150a3201694ea34e8fa5e64c2297bf4780d5db496",
+    "1f0cd2fb7276439bc6961f857693cddb610113e186dca052f6b1f89d9ae1d767"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/FreshSnow": [
+    "3c1312ebd17fb50b2bdaf3276a869ce593adb79e0cdabf6a5346b8596e0addc2",
+    "41449b5d47e922f99cd85fd233587591052f3cd6c92d5be35085b2d9005bb93b"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/RedPaint": [
+    "f5c16922133ee022d2d16ace871bd499289df645174ff1073be6df3fbbbb158c",
+    "dfac3f28629f3a68fa503755c401af6769f51e23b0a66f9878d09bed324947c8"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/RoofWood": [
+    "96172a4a37999c03040efa7e32f12340c34f458276176c2454c281543be43411",
+    "d0cf1649b443f19cb5f434932e02fc39d7e1d3092b87a3342fcbb31097f1d5c7"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/Stone": [
+    "6a2afe8d0d574a66c657bc10d85f1c3c9cc7eadc6fce5a8193be228ee29e7da8",
+    "28a05dbc6eb6ab098a5eb9148e459a6b3093232d71675a7032669ab7bb1fbafa"
+  ],
+  "WLG_Prototype/Mill/Mill/Materials/Timber": [
+    "10b2f88ce3d8e7f5565e4e15bbfc19ed08bb005e6d0afb3bbe475bf808ea7a9c",
+    "5b19ad4908f67e703a6be1d7ca3506f7a28784c43d9775974fecc7d59f156353"
+  ],
+  "WLG_Prototype/Sled/Sled/Materials/Bark": [
+    "91f8a85e901a5f5aaccd28bbd85c1eeb1b19125328661a9013585d65391dcb5c",
+    "6bee9db4537a08fa4ee6f013ef13b88ed105fed73ce39689691ad2ff624a08d6"
+  ],
+  "WLG_Prototype/Sled/Sled/Materials/EndGrain": [
+    "177ce78624a8b653bcce20ea4d77325f02759038b48c49a877db9cf07ce2b332",
+    "68aba613532d0f9feef0c79e5424417f36552cf3898d55c45d652c1d9099ddbf"
+  ],
+  "WLG_Prototype/Sled/Sled/Materials/Frame": [
+    "3fa8450ab9fda26e191ae756406de5fee0ab86106d16c34f4814d3869f4b5501",
+    "ca5fc499d0889af13960552056d3dfbed9b5c0f74466c3b7339f9fce6e56d629"
+  ],
+  "WLG_Prototype/Sled/Sled/Materials/RedPaint": [
+    "602934e5d1d328c69191b76970b84863554be533fce45adfb1c4de6007929721",
+    "a6f5d9023647fbaa02e754217bf0aa0a7adb8880da960fd1a20f94c69b30ff73"
+  ]
+}

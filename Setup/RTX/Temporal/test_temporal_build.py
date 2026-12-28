@@ -238,6 +238,33 @@ class TemporalTest(unittest.TestCase):
             builder.ensure_project_utf8(n, self.project)
         self.assertEqual(path.read_bytes(), b"saved by the editor")
 
+    def test_nanite_update_checks_all_inputs_and_preserves_user_materials(self):
+        source = self.project.parents[1] / "Unreal"
+        cabin = Path("Content/WLG_Prototype/Cabin/Cabin/Materials")
+        revisions = {}
+        for name in ("Stone", "Timber", "Frame"):
+            rel = cabin / (name + ".uasset")
+            key = rel.relative_to("Content").with_suffix("").as_posix()
+            old = write(self.project / rel, b"old")
+            new = write(source / rel, b"new")
+            revisions[key] = (n.sha(old), n.sha(new))
+        folder = self.project / cabin
+        write(folder / "Frame.uasset", b"user edits")
+        with patch.object(n, "ROOT", source.parent), patch.object(n.preview, "read_json", return_value=revisions):
+            with self.assertRaises(ValueError):
+                builder.update_nanite_materials(n, self.native)
+            bad = write(source / cabin / "Timber.uasset", b"missing LFS object")
+            with self.assertRaisesRegex(ValueError, "Git LFS"):
+                builder.update_nanite_materials(n, self.project)
+            self.assertEqual((folder / "Stone.uasset").read_bytes(), b"old")
+            write(bad, b"new")
+            builder.update_nanite_materials(n, self.project)
+            self.assertEqual((folder / "Stone.uasset").read_bytes(), b"new")
+            self.assertEqual((folder / "Frame.uasset").read_bytes(), b"user edits")
+            with patch.object(n.engine_patch, "write") as writer:
+                builder.update_nanite_materials(n, self.project)
+                writer.assert_not_called()
+
     def test_haze_update_preserves_cached_build_and_user_maps(self):
         maps = Path("Content/WLG_Dusk/Maps")
         source = self.project.parents[1] / "Unreal"

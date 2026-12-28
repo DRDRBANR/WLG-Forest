@@ -52,6 +52,14 @@ class CaptureTest(unittest.TestCase):
         self.assertNotIn("private", result)
         self.assertNotIn("неполный", result)
 
+    def test_frame_tail_and_cached_shadow_pass(self):
+        rows = ("EVENTS,FrameTime,GPU/ShadowDepths\n" + ",10,0\n" * 96
+                + ",26,4\n" * 3 + ",50,32\n")
+        (self.folder / "gpu.csv").write_text(rows)
+        result = self.result()
+        self.assertIn("p95 10.00 мс, p99 26.00 мс", result)
+        self.assertIn("GPU/ShadowDepths (медиана) 0.00 мс", result)
+
     def test_partial_and_gzip(self):
         data = (b"EVENTS,FrameTime,GPUTime,InputLatencyTime\r\n"
                 b",nan,2,2\r\n,0,2,2\r\n,-1,2,2\r\n,inf,2,2\r\n,20,0,\r\n,40\r\n,")

@@ -28,7 +28,7 @@ LEGACY_BUILDER = "b3288ebfd89bb57aa60b1401b6a29e46a9bcf2f807413a7579018ae5f499c1
 AUTHORING = ("Config", "Content", "Source")
 PATCH_FILES = ("temporal_patch.py", "WLGTemporalLens.h", "WLGForestLight.h", "WLGLightingView.h",
                "near_camera.py", "forest_lighting.py", "WLGForestLighting.hlsli", "forest_range.py",
-               "forest_shutdown.py")
+               "forest_shutdown.py", "WLGTestLocale.h")
 VENDOR_CHECKS = (VENDOR / "tests/shaders/headers_shared.comp.hlsl", VENDOR / "tests/dx12_backend_test.cpp")
 
 # SHA-256 before and after the UE 5.9 resave. Temporal levels are editable:
@@ -111,6 +111,35 @@ def update_fog_maps(n, project):
         n.require(n.sha(local) == old, f"{level} changed during update. Local map kept.")
         n.engine_patch.write(local, data)
         print(f"WLG: {level} updated. Fog Cutoff Distance = 100000 cm.")
+
+
+def update_nanite_materials(n, project):
+    """Apply saved Nanite usage flags to known originals in the idle Temporal copy."""
+    n.require(project == n.PROJECT.with_name("TemporalForest"), "Unexpected material destination.")
+    revisions = n.preview.read_json(HERE / "NaniteMaterials.json")
+    pending = []
+    for name, (old, new) in revisions.items():
+        n.require(re.fullmatch(r"WLG_(?:Prototype|Dusk/Imports)/[\w/]+/Materials/\w+", name),
+                  "Unexpected Nanite material path.")
+        relative = Path("Content") / (name + ".uasset")
+        local = _file(n, project, relative)
+        if not local.is_file():
+            continue
+        current = n.sha(local)
+        if current == new:
+            continue
+        if current != old:
+            print(f"WLG: local material kept, check Nanite usage on {name}.")
+            continue
+        data = _file(n, n.ROOT / "Unreal", relative).read_bytes()
+        n.require(n.engine_patch.digest(data) == new,
+                  f"Unexpected material {name}. Check Git LFS. Local material unchanged.")
+        pending.append((local, old, data))
+    for local, old, data in pending:
+        n.require(n.sha(local) == old, f"{local} changed during update. Local material kept.")
+        n.engine_patch.write(local, data)
+    if pending:
+        print(f"WLG: updated Nanite usage on {len(pending)} materials.")
 
 
 def _tree(n, root):

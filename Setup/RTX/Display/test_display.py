@@ -216,6 +216,8 @@ class DisplayTest(unittest.TestCase):
     def test_temporal_aa_is_only_allowed_with_unreal_trees(self):
         args = (self.root / "UE.exe", self.root, self.level)
         cmd = display.command(*args, None, self.logs / "Raster.log", (2560, 1440), tsr=True)
+        self.assertNotIn("r.Shadow.Virtual.Enable", cmd)
+        self.assertNotIn("t.MaxFPS", cmd)
         self.assertNotIn("-WLGNativeForest", cmd)
         for flag in ("r.AntiAliasingMethod=4", "r.TSR.History.ScreenPercentage=100",
                      "r.TSR.ShadingRejection.Flickering=1", "r.TSR.ThinGeometryDetection=1"):
@@ -232,7 +234,11 @@ class DisplayTest(unittest.TestCase):
             display.command(*args, editor=True)
         editor = display.command(*args, tsr=True, temporal=True, editor=True)
         game = display.command(*args, tsr=True, temporal=True, render_height=900)
+        self.assertIn('-ExecCmds="t.MaxFPS 60,', game)
+        self.assertIn("[SystemSettings]:t.MaxFPS=60", editor)
         for cmd in (editor, game):
+            self.assertEqual(cmd.count("[/Script/Engine.RendererSettings]:r.Shadow.Virtual.Enable=1"), 1)
+            self.assertIn("[SystemSettings]:r.GPUCsvStatsEnabled=1", cmd)
             for flag in ("-WLGNativeForest", "-dx12", "r.AntiAliasingMethod=4",
                          "r.Translucency.EarlyVelocityPass=0", "r.TSR.ThinGeometryDetection=-1",
                          "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
@@ -243,7 +249,7 @@ class DisplayTest(unittest.TestCase):
         for flag in ("r.TSR.History.SampleCount=", "r.TSR.RejectionAntiAliasingQuality="):
             self.assertNotIn(flag, editor)
             self.assertIn(flag, game)
-        for flag in ("t.MaxFPS=60", "r.ScreenPercentage.MaxResolution=720",
+        for flag in ("r.ScreenPercentage.MaxResolution=720",
                      "r.Editor.Viewport.MaxRenderingResolution=1080"):
             self.assertIn(flag, editor)
             self.assertNotIn(flag, game)
@@ -270,6 +276,7 @@ class DisplayTest(unittest.TestCase):
             self.assertIn("-editor", cmd)
             self.assertIn("r.ScreenPercentage.MaxResolution=720", cmd)
             self.assertIn("r.AntiAliasingMethod=4", cmd)
+            self.assertIn("[/Script/Engine.RendererSettings]:r.Shadow.Virtual.Enable=1", cmd)
             for flag in ("-WLGNativeForest", "Scene=", "EarlyVelocityPass", "ThinGeometryDetection"):
                 self.assertNotIn(flag, cmd)
             log = Path(cmd.split('-abslog="')[1].split('"')[0])

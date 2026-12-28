@@ -276,17 +276,18 @@ def apply(plugin, vendor):
         files[base / LENS.name] = LENS.read_text(encoding="utf-8")
         files[base / "WLGForestLight.h"] = read(HERE, "WLGForestLight.h")
     files[ue / "WLGLightingView.h"] = read(HERE, "WLGLightingView.h")
+    files[ue / "WLGTestLocale.h"] = read(HERE, "WLGTestLocale.h")
     for header in WINTER_HEADERS:
         files[ue / header] = read(WINTER, header)
     rules = ue.parent / "WLGNativeForest.Build.cs"
     files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
                         '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "SlateCore", "MeshDescription", "StaticMeshDescription"')
     cpp = _play_in_editor(_plugin(read(ue, "WLGNativeForest.cpp")))
-    cpp = edit(cpp, '#include "WLGPlatform.h"', '#include "WLGPlatform.h"\n#include "WLGWinter.h"')
+    cpp = edit(cpp, '#include "WLGPlatform.h"', '#include "WLGPlatform.h"\n#include "WLGWinter.h"\n#include "WLGTestLocale.h"')
     cpp = edit(cpp, "    void StartupModule() override\n    {",
-               "    FWLGWinter Winter;\n    void StartupModule() override\n    {\n        Winter.Start();")
+               "    FWLGWinter Winter;\n    FWLGTestLocale TestLocale;\n    void StartupModule() override\n    {\n        TestLocale.Start();\n        Winter.Start();")
     cpp = edit(cpp, "    void ShutdownModule() override\n    {",
-               "    void ShutdownModule() override\n    {\n        Winter.Stop();")
+               "    void ShutdownModule() override\n    {\n        Winter.Stop();\n        TestLocale.Stop();")
     if cpp.count("bool LoggedJitter = false;") != 1:
         raise ValueError("Missing temporal frame guard")
     files[ue / "WLGNativeForest.cpp"] = _diagnostics(_raster_range(_lighting_view(cpp)))

@@ -9,7 +9,8 @@ import zlib
 
 MAX_BYTES = 16 * 1024 * 1024
 TARGET = 180
-METRICS = ("FrameTime", "GameThreadTime", "RenderThreadTime", "RHIThreadTime", "GPUTime", "InputLatencyTime")
+METRICS = ("FrameTime", "GameThreadTime", "RenderThreadTime", "RHIThreadTime",
+           "GPUTime", "GPU/ShadowDepths", "InputLatencyTime")
 
 
 def snapshot(project):
@@ -56,7 +57,8 @@ def _summary(path):
         for name, index in indices.items():
             try:
                 value = float(row[index])
-                if not math.isfinite(value) or value <= 0:
+                # Cached shadows can have no work in a frame.
+                if not math.isfinite(value) or value < 0 or (value == 0 and name != "GPU/ShadowDepths"):
                     raise ValueError
             except (IndexError, ValueError):
                 if name == "FrameTime":
@@ -69,9 +71,10 @@ def _summary(path):
         raise ValueError
     mean = statistics.fmean(frames)
     p95 = frames[math.ceil(0.95 * count) - 1]
+    p99 = frames[math.ceil(0.99 * count) - 1]
     status = " (неполный замер)" if count < TARGET else ""
     result = [f"{count} кадров{status}", f"FrameTime {mean:.2f} мс",
-              f"{1000 / mean:.1f} FPS", f"p95 {p95:.2f} мс"]
+              f"{1000 / mean:.1f} FPS", f"p95 {p95:.2f} мс", f"p99 {p99:.2f} мс"]
     for name in METRICS[1:]:
         if samples[name]:
             result.append(f"{name} (медиана) {statistics.median(samples[name]):.2f} мс")

@@ -59,6 +59,10 @@ class TemporalPatchTest(unittest.TestCase):
         rules = (self.ue.parent / "WLGNativeForest.Build.cs").read_text()
         self.assertIn('"MeshDescription"', rules)
         self.assertIn('"StaticMeshDescription"', rules)
+        self.assertIn("TestLocale.Start();", plugin)
+        self.assertIn("TestLocale.Stop();", plugin)
+        self.assertEqual((self.ue / "WLGTestLocale.h").read_text(encoding="utf-8"),
+                         (HERE / "WLGTestLocale.h").read_text(encoding="utf-8"))
         self.assertIn("GetTemporalAAJitter()", plugin)
         self.assertIn("WLG_TEMPORAL abi=3 TSR=1", plugin)
         self.assertIn("UWorld::RemovePIEPrefix(Name) == Map", plugin)
