@@ -12,7 +12,7 @@ case "${1:-}" in
   --offline) echo 'OFFLINE — локальная копия origin/main. Свежесть не подтверждена.' ;;
   '')
     export GH_HOST=github.com GIT_ALLOW_PROTOCOL=https
-    sh .githooks/require-private || fail 'Не удалось проверить закрытый репозиторий. Для локальной сводки есть --offline.'
+    sh .githooks/require-private --team || fail 'Не удалось проверить репозиторий. Для локальной сводки есть --offline.'
     git fetch --no-tags --no-prune --no-recurse-submodules --no-write-fetch-head \
       origin refs/heads/main:refs/remotes/origin/main || fail 'Ошибка получения main. Для локальной сводки есть --offline.'
     ;;

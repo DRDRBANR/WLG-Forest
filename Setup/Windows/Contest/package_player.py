@@ -1,0 +1,124 @@
+"""Build the contest player with the installed Win64 engine. Run via WLG-UE.cmd."""
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import wave
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path[:0] = [str(ROOT / "Setup" / p) for p in (".", "RTX/Display", "RTX/Integrated")]
+import ue_queue
+import native
+import player_install
+import story_install
+
+
+def prepare(project, engine):
+    source = project / "Source/WLGForest"
+    shutil.copytree(ROOT / "Setup/Playtest/Source", project / "Source")
+    shutil.copytree(HERE / "Config", project / "Config")
+    shutil.copyfile(ROOT / "Unreal/Config/DefaultInput.ini", project / "Config/DefaultInput.ini")
+    shutil.copyfile(HERE / "WLGForest.uproject", project / "WLGForest.uproject")
+    shutil.copyfile(HERE / "WLGForest.Build.cs", source / "WLGForest.Build.cs")
+    patch = runpy.run_path(str(ROOT / "Setup/RTX/Temporal/temporal_patch.py"))
+    cpp = source / "WLGForest.cpp"
+    code = patch["story_floor"](cpp.read_bytes()).decode().replace("\r\n", "\n")
+    entry = 'IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl,'
+    if code.count(entry) != 1:
+        raise RuntimeError("Review WLGForest.cpp module entry point")
+    cpp.write_text(code.replace(entry, '''#include "Winter/WLGWinter.h"
+class FWLGGameModule final : public FDefaultGameModuleImpl
+{
+    FWLGWinter Winter;
+public:
+    void StartupModule() override { if (!IsRunningCommandlet()) Winter.Start(); }
+    void ShutdownModule() override { if (!IsRunningCommandlet()) Winter.Stop(); }
+};
+IMPLEMENT_PRIMARY_GAME_MODULE(FWLGGameModule,'''), encoding="utf-8")
+    (source / "Winter").mkdir()
+    for name in patch["WINTER_HEADERS"]:
+        shutil.copyfile(ROOT / "Gameplay/Winter" / name, source / "Winter" / name)
+    content = project / "Content"
+    for folder in ("WLG_Story", "WLG_Dusk", "WLG_Prototype"):
+        shutil.copytree(ROOT / "Unreal/Content" / folder, content / folder)
+    assets = json.loads((ROOT / "Gameplay/Winter/StoryAssets.json").read_bytes())
+    for name, digest in assets.items():
+        if hashlib.sha256((content / name).read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"Check Git LFS checkout of {name}")
+    story_install.install_swarm_route(native, project)
+    (content / "WLG").mkdir()
+    shutil.copyfile(project / "Saved/WLG/SwarmRoute.txt", content / "WLG/SwarmRoute.txt")
+    if not player_install.install(native, project, engine):
+        raise RuntimeError("Install the matching UE 5.9 template resources")
+
+
+def put_audio(player):
+    exports = ROOT / "Design/Exports"
+    clips = set()
+    for name in ("Voices", "Foley"):
+        with (exports / name / (name + ".csv")).open(encoding="utf-8-sig") as file:
+            clips.update(ROOT / row["file"] for row in csv.DictReader(file, delimiter=";"))
+    # Forest and Whiteout are cooked SoundWaves. Bells are rendered at runtime.
+    clips.update(p for p in exports.glob("LS_*/Audio/MX_*.wav") if p.stem != "MX_Whiteout")
+    for path in clips:
+        path.resolve().relative_to(exports)
+        with wave.open(str(path), "rb") as wav:
+            if wav.getframerate() != 48000 or wav.getsampwidth() != 2 or wav.getnchannels() not in (1, 2):
+                raise ValueError(path)
+    for path in clips | {exports / "Voices/Voices.csv"}:
+        dest = player / "WLGForest" / path.relative_to(ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+
+
+def package(engine):
+    # A new directory keeps test logs, saved settings and stale archives out.
+    import tempfile
+    (ROOT / "Local").mkdir(exist_ok=True)
+    job = Path(tempfile.mkdtemp(prefix="Player-", dir=ROOT / "Local"))
+    project = job / "WLGForest"
+    print("Working folder", job, flush=True)
+    prepare(project, engine)
+    params = [str(engine / "Engine/Build/BatchFiles/RunUAT.bat"), "-nocompile",
+              "BuildCookRun", "-installed", "-utf8output", f"-project={project / 'WLGForest.uproject'}",
+              "-platform=Win64", "-clientconfig=Development", "-build", "-cook",
+              "-additionalcookeroptions=-corelimit=4", "-map=" + story_install.MAP,
+              "-stage", "-pak", "-compressed", "-archive", f"-archivedirectory={job / 'Ready'}",
+              "-nodebuginfo", "-unattended", "-NoP4", "-NoTurnkeyVariables", "-NoCodeSign",
+              "-ubtargs=-NoUBA -MaxParallelActions=2"]
+    subprocess.run(params, cwd=ROOT, check=True)
+    player = job / "Ready/Windows"
+    put_audio(player)
+    archive = job / "WLG-Forest-Windows.zip"
+    with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as out:
+        for name in ("WLGForest.exe", "NOTICES.txt"):
+            out.write(player / name, name)
+        for folder in ("WLGForest", "Engine"):
+            for path in sorted((player / folder).rglob("*")):
+                if path.is_file():
+                    rel = path.relative_to(player)
+                    if "Saved" in rel.parts or path.suffix.lower() in (".log", ".pdb", ".dmp", ".key", ".pem"):
+                        raise ValueError(rel)
+                    out.write(path, rel)
+    with zipfile.ZipFile(archive) as check:
+        if check.testzip() is not None:
+            raise RuntimeError("Damaged archive")
+    print(archive)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", type=Path, default=Path.home() / "Epic Games/UE_5.9")
+    opts = parser.parse_args()
+    if os.name != "nt" or not (opts.engine / "Engine/Build/InstalledBuild.txt").is_file():
+        parser.error("Use an installed Windows engine")
+    with ue_queue.turn("WLG Windows player"):
+        package(opts.engine.resolve())

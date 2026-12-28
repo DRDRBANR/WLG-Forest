@@ -48,6 +48,9 @@ class FWLGLoft
     {
         auto* Mesh = NewObject<UStaticMesh>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
         Mesh->SetStaticMaterials(Materials);
+        // Preserve imported UV densities and seed new procedural slots.
+        for (auto& MatSlot : Mesh->GetStaticMaterials())
+            if (!MatSlot.UVChannelData.bInitialized) MatSlot.UVChannelData=FMeshUVChannelInfo(1.f);
         UStaticMesh::FBuildMeshDescriptionsParams P;
         P.bMarkPackageDirty = false;
         P.bCommitMeshDescription = false;

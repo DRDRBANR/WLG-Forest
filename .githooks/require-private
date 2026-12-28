@@ -13,5 +13,8 @@ fi
 command -v gh >/dev/null 2>&1 || deny 'GitHub CLI is missing'
 owner=$(gh api --hostname github.com user --jq '.id' </dev/null) || deny 'GitHub account check failed'
 [ "$owner" = '63965977' ] || deny 'unexpected GitHub account'
-check=$(gh api --hostname github.com "repos/$repo" --jq 'select(.private == true and .visibility == "private" and .owner.id == 63965977 and .owner.type == "User" and .full_name == "DRDRBANR/WLG-Forest" and .permissions.push == true and .archived == false and .disabled != true) | .full_name' </dev/null) || deny 'repository check failed'
-[ "$check" = "$repo" ] || deny 'the repository is not private or its owner/permissions changed'
+check=$(gh api --hostname github.com "repos/$repo" --jq 'select(.owner.id == 63965977 and .owner.type == "User" and .full_name == "DRDRBANR/WLG-Forest" and .permissions.push == true and .archived == false and .disabled != true) | if .private == true and .visibility == "private" then "private" elif .private == false and .visibility == "public" and .permissions.admin == true then "public" else "unexpected" end' </dev/null) || deny 'repository check failed'
+case "${1:-}/$check" in
+  --team/private|--team/public|--release/public|/private|--check-github/private) ;;
+  *) deny 'unexpected visibility or permissions. Public releases require an explicit commit.' ;;
+esac

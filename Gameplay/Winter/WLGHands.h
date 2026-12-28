@@ -239,6 +239,9 @@ class FWLGHands
                     Thread(FVector2D(I*1.13,Z),FVector2D(I*1.13,Z+.055),.172,3);
         }
         auto* Mesh = NewObject<UStaticMesh>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
+        // Fast runtime builds skip the editor's texture-density pass.
+        for (auto& Slot : Slots)
+            if (!Slot.UVChannelData.bInitialized) Slot.UVChannelData=FMeshUVChannelInfo(1.f);
         Mesh->SetStaticMaterials(Slots);
         UStaticMesh::FBuildMeshDescriptionsParams Params;
         Params.bFastBuild = true;

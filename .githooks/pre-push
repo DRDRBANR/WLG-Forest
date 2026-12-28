@@ -1,6 +1,17 @@
 #!/bin/sh
 set -eu
 [ "$1" = origin ] && [ "$2" = https://github.com/DRDRBANR/WLG-Forest.git ] || { echo 'WLG: push blocked, unexpected destination.' >&2; exit 1; }
-sh .githooks/require-private
 git lfs version >/dev/null 2>&1 || { echo 'WLG: install Git LFS before sending files.' >&2; exit 1; }
+if [ -n "${WLG_PUBLIC_COMMIT:-}" ]; then
+  # A release publishes exactly one reviewed, fast-forward commit on main.
+  sh .githooks/require-private --release
+  read -r src sha dst old
+  [ "$src" = refs/heads/main ] && [ "$dst" = "$src" ] && [ "$sha" = "$WLG_PUBLIC_COMMIT" ] &&
+    [ "$sha" = "$(git rev-parse HEAD)" ] && [ "$(git rev-list --parents -n1 "$sha")" = "$sha $old" ] ||
+    { echo 'WLG: release must be the specified single commit on main.' >&2; exit 1; }
+  if read -r extra; then echo 'WLG: extra ref blocked.' >&2; exit 1; fi
+  printf '%s %s %s %s\n' "$src" "$sha" "$dst" "$old" | git lfs pre-push "$@"
+  exit $?
+fi
+sh .githooks/require-private
 exec git lfs pre-push "$@"
