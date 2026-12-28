@@ -9,7 +9,7 @@ WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDo
                   "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
                   "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
                   "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
-                  "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h", "WLGForestAudio.h",
                   "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",

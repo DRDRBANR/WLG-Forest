@@ -12,6 +12,7 @@
 #include "WLGFieldHUD.h"
 #include "WLGMill.h"
 #include "WLGRaid.h"
+#include "WLGForestAudio.h"
 #include "WLGStormWalk.h"
 #include "WLGStormShot.h"
 #include "WLGWaltz.h"
@@ -77,6 +78,7 @@ class FWLGWinter
     FWLGFieldHUD Field;
     FWLGMill Mill;
     FWLGRaid Raid;
+    FWLGForestAudio Forest;
     FWLGSwarmCarry Rescue;
     TWeakObjectPtr<APawn> Passenger;
     double FarTime=0., Grace=0.;
@@ -95,6 +97,7 @@ class FWLGWinter
         Rescue.Release();
         Passenger.Reset();
         Field=FWLGFieldHUD{};
+        Forest.Reset();
         Raid.Reset();
         Mill.Reset();
         FarTime=Grace=0.;
@@ -152,6 +155,7 @@ class FWLGWinter
         Swarm.Prepare(World);
         Cabin.Bind(World);
         Mill.Bind(World);
+        Forest.Bind();
         Entrance.Bind(World, PC, CWLGStoryCuts.GetValueOnGameThread() != 0);
         Entrance.WarmHome();
         DrawHandle = UDebugDrawService::Register(TEXT("Game"),
@@ -283,6 +287,7 @@ class FWLGWinter
         if (Phase != EPhase::Walk) return;
         FCue* Exit = Event(TEXT("door"));
         if (!Exit || !Exit->Actor.IsValid()) return;
+        Forest.Reset();
         Hunt.Reset();
         Entrance.Skip();
         Threshold = LastDoor.Prepare(Pawn->GetWorld(),Exit->Actor->GetActorLocation());
@@ -661,7 +666,11 @@ class FWLGWinter
             !World->HasBegunPlay() || World->GetNetMode() != NM_Standalone) return;
         APlayerController* PC = World->GetFirstPlayerController();
         APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-        if (!Pawn) return;
+        if (!Pawn)
+        {
+            if (Scene.Get()==World) Forest.Pause();
+            return;
+        }
         if (Scene.Get() != World || PC != Viewer.Get())
         {
             if (!World->GetMapName().EndsWith(TEXT("L_Story"))) return;
@@ -711,6 +720,9 @@ class FWLGWinter
         FVector Eye;
         FRotator Rotation;
         PC->GetPlayerViewPoint(Eye, Rotation);
+        // Story, the sled and the raid can move the pawn after Mill.Tick.
+        Forest.Tick(World,Dt,Phase==EPhase::Walk && !Entrance.Inside() && !Preview,
+                    Pawn->GetActorLocation(),Eye,Cabin.RoomFrame(),Mill.RoomFrame(),Raid.Progress());
         const int32 Mode = CWLGWeatherMode.GetValueOnGameThread();
         const bool Indoor = Eye.Z < -4500. || Cabin.Inside(Eye) || (Entrance.Inside() && !Preview);
         const bool InStorm=Phase>=EPhase::Whiteout && Phase<EPhase::Inside;

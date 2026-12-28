@@ -219,6 +219,7 @@ public:
         return P.X>=-500. && P.X<=790. && FMath::Abs(P.Y)<425. && P.Z>=-70. && P.Z<430.;
     }
 
+    const FTransform* RoomFrame() const { return Set.IsValid() ? &Frame : nullptr; }
     bool Ready() const { return Set.IsValid(); }
     const FWLGKnock& Action() const { return Scene.State(); }
     const FTransform* HandleGrip() const { return Scene.HandleGrip(); }

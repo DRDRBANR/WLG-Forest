@@ -139,6 +139,7 @@ public:
         UE_LOG(LogTemp,Display,TEXT("WLG_MILL ready at %s"),*Base.GetLocation().ToString());
     }
 
+    const FTransform* RoomFrame() const { return Hall.IsValid() ? &Base : nullptr; }
     bool Required() const { return Hall.IsValid() && Step!=EStep::Taken; }
     bool Picking() const { return Pick.Active() || Step==EStep::Sliding; }
     bool Opened() const { return Step==EStep::Accessible; }

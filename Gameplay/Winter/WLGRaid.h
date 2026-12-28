@@ -272,6 +272,7 @@ class FWLGRaid
     }
 
 public:
+    const FWLGRaidBeat& Progress() const { return Beat; }
     bool Active() const { return Beat.Active(); }
     float Snow() const { return float(.67*Ease(18.5,21.5)); }
 
