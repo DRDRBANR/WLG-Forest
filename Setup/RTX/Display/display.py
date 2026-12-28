@@ -450,6 +450,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         if mode == "4" or temporal or needles:
             ensure_idle()  # The tree export can take a while.
         if temporal:
+            temporal_build.ensure_project_utf8(n, project)
             temporal_build.update_fog_maps(n, project)
         before = wlg_capture.snapshot(project)
         proc = sp.Popen(cmd, executable=str(exe), cwd=exe.parent, env=env, shell=False)

@@ -1,5 +1,6 @@
 """Offline Windows build fixtures. Run python3 -I -B Setup/RTX/Temporal/test_temporal_build.py."""
 from contextlib import ExitStack, redirect_stdout
+import codecs
 import io
 import json
 from pathlib import Path
@@ -38,7 +39,7 @@ class TemporalTest(unittest.TestCase):
         self.patch = write(here / "temporal_patch.py")
         self.lens = write(here / "WLGTemporalLens.h")
         write(self.native / n.STAMP)
-        write(self.native / "WLGForest.uproject")
+        write(self.native / builder.DESCRIPTOR, b'{"FileVersion":3,"EngineAssociation":""}\n')
         write(self.native / "Source/WLGForest.cpp")
         write(self.native / "Config/DefaultGame.ini")
         write(self.native / "Content/Snow.umap")
@@ -141,6 +142,101 @@ class TemporalTest(unittest.TestCase):
         self.assertEqual(pickup.read_bytes(), b"Blueprint")
         self.assertEqual(config.read_bytes(), b"new controls")
         self.assertEqual((self.native / "Content/Snow.umap").read_bytes(), b"x")
+
+    def test_retry_ubt_with_editor_resaved_project(self):
+        self.failure = True
+        with self.assertRaises(sp.CalledProcessError):
+            builder.build(n)
+        self.failure = False
+        path = self.project / builder.DESCRIPTOR
+        baseline = (self.native / builder.DESCRIPTOR).read_bytes()
+        text = ('{\r\n  "FileVersion": 3, // редактор\r\n'
+                '  "Description": "WLG — зима // /* тест */",\r\n'
+                '  "Plugins": [ { "Name":"Extra", "Enabled":true, }, ], /* сохранить */\r\n}\r\n')
+        original = codecs.BOM_UTF16_LE + text.encode("utf-16-le")
+        self.assertTrue(original.startswith(b"\xff\xfe"))
+        write(path, original)
+        level = write(self.project / "Content/Snow.umap", b"edited level")
+        cache = write(self.vendor / "_build/_deps/DLSS/keep", b"cached")
+        prior_commands = len(self.commands)
+
+        def check_before_build(*args, **kwargs):
+            self.assertEqual(path.read_bytes(), text.encode("utf-8"))
+            self.run_command(*args, **kwargs)
+
+        with patch.object(n, "run", side_effect=check_before_build), redirect_stdout(io.StringIO()) as out:
+            builder.build(n)
+        self.assertIn("UTF-16 -> UTF-8", out.getvalue())
+        self.assertGreater(len(self.commands), prior_commands)
+        self.assertEqual(self.download.call_count, 1)
+        self.assertEqual(level.read_bytes(), b"edited level")
+        self.assertEqual(cache.read_bytes(), b"cached")
+        self.assertEqual((self.native / builder.DESCRIPTOR).read_bytes(), baseline)
+        builder.verify(n, *self.base)
+        # A later editor Save All may do the same, without any bridge upgrade.
+        write(path, original)
+        builder.ensure_project_utf8(n, self.project)
+        self.assertEqual(path.read_bytes(), text.encode("utf-8"))
+        backups = list((self.project / "Saved/Backups").glob("*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+        builder.verify(n, *self.base)
+
+    def test_descriptor_boms_and_unchanged_utf8(self):
+        text = '{"FileVersion": 3, "Description":"WLG — снег"}\n'
+        for bom, encoding in ((codecs.BOM_UTF16_BE, "utf-16-be"),
+                              (codecs.BOM_UTF32_LE, "utf-32-le"),
+                              (codecs.BOM_UTF32_BE, "utf-32-be")):
+            path = write(self.project / builder.DESCRIPTOR, bom + text.encode(encoding))
+            builder.ensure_project_utf8(n, self.project)
+            self.assertEqual(path.read_bytes(), text.encode())
+        for bom in (b"", codecs.BOM_UTF8):
+            raw = bom + text.encode()
+            write(path, raw)
+            with patch.object(n.engine_patch, "write") as store:
+                builder.ensure_project_utf8(n, self.project)
+                store.assert_not_called()
+            self.assertEqual(path.read_bytes(), raw)
+        with self.assertRaisesRegex(ValueError, "destination"):
+            builder.ensure_project_utf8(n, self.native)
+
+    def test_invalid_descriptor_stops_before_cmake(self):
+        builder.build(n)
+        count = len(self.commands)
+        for bad in (b"\xff\x00", b"\xff\xfe{", b"", b"\xff\xfe\x00\x00A",
+                    '{"FileVersion":'.encode("utf-16"), '[]'.encode("utf-16")):
+            path = write(self.project / builder.DESCRIPTOR, bad)
+            with self.assertRaisesRegex(ValueError, "WLGForest.uproject"):
+                builder.build(n)
+            self.assertEqual(len(self.commands), count)
+            self.assertEqual(path.read_bytes(), bad)
+            self.assertFalse((self.project / "Saved/Backups").exists())
+
+    def test_descriptor_backup_is_required_and_edits_win(self):
+        original = '{"FileVersion":3}'.encode("utf-16")
+        path = write(self.project / builder.DESCRIPTOR, original)
+        with patch.object(n.engine_patch, "write", side_effect=OSError("sharing violation")):
+            with self.assertRaises(OSError):
+                builder.ensure_project_utf8(n, self.project)
+        self.assertEqual(path.read_bytes(), original)
+        backup, = (self.project / "Saved/Backups").glob("*.bak")
+        self.assertEqual(backup.read_bytes(), original)
+        write(backup, b"different")
+        with self.assertRaisesRegex(ValueError, "резервную копию"):
+            builder.ensure_project_utf8(n, self.project)
+        self.assertEqual(backup.read_bytes(), b"different")
+        self.assertEqual(path.read_bytes(), original)
+        write(backup, original)
+        read = Path.read_bytes
+
+        def concurrent_edit(file):
+            if file == backup:
+                write(path, b"saved by the editor")
+            return read(file)
+
+        with patch.object(Path, "read_bytes", concurrent_edit), self.assertRaisesRegex(ValueError, "изменился"):
+            builder.ensure_project_utf8(n, self.project)
+        self.assertEqual(path.read_bytes(), b"saved by the editor")
 
     def test_haze_update_preserves_cached_build_and_user_maps(self):
         maps = Path("Content/WLG_Dusk/Maps")

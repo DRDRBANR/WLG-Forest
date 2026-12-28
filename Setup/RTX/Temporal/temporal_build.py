@@ -1,5 +1,6 @@
 """Build the experimental TSR bridge beside a verified Native installation."""
 import argparse
+import codecs
 import configparser
 import datetime
 import json
@@ -44,6 +45,50 @@ def _file(n, base, rel):
     rel = Path(rel)
     n.require(rel.parts and not rel.anchor and ".." not in rel.parts, "Invalid project path.")
     return n.preview.local_file(n.preview.checked(base), rel)
+
+
+def ensure_project_utf8(n, project):
+    """Run only on a verified, idle Temporal project, before UBT or editor launch."""
+    n.require(project == n.PROJECT.with_name("TemporalForest"), "Unexpected descriptor destination.")
+    path = _file(n, project, DESCRIPTOR)
+    raw = path.read_bytes()
+    # UE can resave a non-ASCII description as Unicode. UBT accepts UTF-8
+    # with or without a BOM. UTF-32 LE shares its first two bytes with UTF-16.
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        encoding = "utf-32"
+    elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"
+    else:
+        encoding = "utf-8-sig"
+    try:
+        text = raw.decode(encoding)
+        # Match UBT's comments and trailing commas for validation only. Keep
+        # the user's exact text, including line endings and plugin settings.
+        if "/" in text:
+            text_check = re.sub(r'("(?:[^"\\]|\\.)*")|//[^\r\n]*|/\*.*?\*/',
+                                lambda m: m[1] or " ", text, flags=re.S)
+        else:
+            text_check = text
+        doc = json.loads(re.sub(r',(?=\s*[}\]])', '', text_check))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        prefix = raw[:4].hex(" ").upper() or "пусто"
+        raise ValueError(f"{path}: не удалось прочитать проект (начало {prefix}). "
+                         f"Файл оставлен без изменений. {exc}") from exc
+    n.require(isinstance(doc, dict) and "FileVersion" in doc,
+              f"{path}: нет FileVersion. Файл оставлен без изменений.")
+    if encoding == "utf-8-sig":
+        return
+    n.require(path.stat().st_nlink == 1, f"Refusing a hard-linked descriptor: {path}")
+    backup = _file(n, project, Path("Saved/Backups") / f"WLGForest-{n.engine_patch.digest(raw)[:16]}.uproject.bak")
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        with backup.open("xb") as out:
+            out.write(raw)
+    n.require(backup.read_bytes() == raw, f"Не удалось подтвердить резервную копию {backup}.")
+    n.require(_file(n, project, DESCRIPTOR).read_bytes() == raw,
+              f"{path} изменился при проверке. Повторите запуск.")
+    n.engine_patch.write(path, text.encode("utf-8"))
+    print(f"WLG | {path.name}: {encoding.upper()} -> UTF-8. Резервная копия: {backup}", flush=True)
 
 
 def update_fog_maps(n, project):
@@ -373,6 +418,7 @@ def build(n, compact=True):
     path = logs / datetime.datetime.now().strftime("Build-Temporal-%Y%m%d-%H%M%S-%f.log")
     print("Temporal build log:", path)
     display.ensure_idle()
+    ensure_project_utf8(n, project)
     stamp = _file(n, project, STAMP)
     stamp.unlink(missing_ok=True)
     try:
