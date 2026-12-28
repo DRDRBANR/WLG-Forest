@@ -85,7 +85,10 @@ class FWLGSwarm
     TWeakObjectPtr<UInstancedStaticMeshComponent> Stars, Ribbons, Powder;
     TArray<FTransform> SnowWake;
     TArray<FTransform> Lights, TailLights;
-    FWLGTowPace RailPace, SnowPace;
+    FWLGTowPace RailPace;
+    FVector SnowGoal=FVector::ZeroVector;
+    double SnowPause=0., SnowSpeed=0.;
+    bool CrossingSnow=false, LeftBank=false;
     double Travel = 0., Away = 0., Seat = 0., Gather = 0., Reply = 0.;
     bool OnRoad = false, Resting = false, Towing = false, Harnessed = false;
     double Calm = 0., Hook = 0.;
@@ -201,9 +204,11 @@ private:
             WindKey->SetRelativeLocation(FVector(0.,4.5,6.));
         }
         // Local centimetres on FT95. Scale and slope come from the chassis.
-        Hull[0]=WLGContact::Box(Sled.Get(),{-6.,0.,24.},{82.,42.,24.});
+        // The nose, seat and rack must not act as three shallow steps
+        // on a downhill approach. Include the headlamp and handlebar.
+        Hull[0]=WLGContact::Box(Sled.Get(),{-6.,0.,32.},{82.,42.,32.});
         Hull[1]=WLGContact::Box(Sled.Get(),{-77.,0.,62.},{11.,39.,19.});
-        Hull[2]=WLGContact::Box(Sled.Get(),{88.,0.,15.},{15.,34.,12.});
+        Hull[2]=WLGContact::Box(Sled.Get(),{85.,0.,35.},{18.,34.,35.});
         auto* Spark = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
         auto* Glow = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Story/Materials/M_WLGSwarmGlow.M_WLGSwarmGlow"));
         auto* Trail = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Story/Materials/M_WLGSwarmTrail.M_WLGSwarmTrail"));
@@ -553,27 +558,60 @@ private:
     {
         if (Snap)
         {
-            SnowPace={};
-            Speed=0.;
+            CrossingSnow=false;
+            SnowSpeed=Speed=0.;
+            SnowPause=1.35;
             Yaw=Pawn->GetActorRotation().Yaw;
             Base=Foot+FRotator(0.,Yaw,0.).RotateVector(FVector(-389.,141.,0.));
             return;
         }
+
+        // Pick a spot in the snow just once per leg. Neither the camera
+        // nor Denis's subsequent zigzags can steer the moving runners.
         const FVector Delta=Foot-Base;
         const double Distance=Delta.Size2D();
-        const double Step=SnowPace.Step(Distance,Dt);
-        if (Step<=0.) return;
-        const double Turn=FMath::FindDeltaAngleDegrees(Yaw,Delta.Rotation().Yaw);
-        Yaw+=FMath::Clamp(Turn*(1.-FMath::Exp(-4.2*Dt)),-112.*Dt,112.*Dt);
-        // Turn on the spot first when the player walks round behind us.
-        const double Drive=FMath::SmoothStep(0.,.78,FMath::Cos(FMath::DegreesToRadians(Turn)));
-        Base+=FRotator(0.,Yaw,0.).Vector()*(Step*Drive);
+        if (!CrossingSnow)
+        {
+            SnowPause=FMath::Max(0.,SnowPause-Dt);
+            if (Distance<=610. || (SnowPause>0. && Distance<920.)) return;
+            const FVector Along=Delta.GetSafeNormal2D();
+            const FVector Across(-Along.Y,Along.X,0.);
+            SnowGoal=Foot-Along*370.+Across*(LeftBank ? -64. : 64.);
+            LeftBank=!LeftBank;
+            CrossingSnow=true;
+            UE_LOG(LogTemp,Verbose,TEXT("WLG_SWARM snow start base=%s goal=%s"),*Base.ToString(),*SnowGoal.ToString());
+        }
+        const FVector Remain=SnowGoal-Base;
+        const double DistanceLeft=Remain.Size2D();
+        // Yield if Denis doubles back or crosses the route. He can walk
+        // up to a parked sled and its collision stays in the same place.
+        if (DistanceLeft<1. || Distance<=320. || FVector::DotProduct(Remain.GetSafeNormal2D(),Delta)<=0.)
+        {
+            CrossingSnow=false;
+            SnowSpeed=0.;
+            SnowPause=1.8;
+            UE_LOG(LogTemp,Verbose,TEXT("WLG_SWARM snow stop base=%s gap=%.1f"),*Base.ToString(),Distance);
+            return;
+        }
+        const double Turn=FMath::FindDeltaAngleDegrees(Yaw,Remain.Rotation().Yaw);
+        Yaw+=FMath::Clamp(Turn*(1.-FMath::Exp(-5.*Dt)),-96.*Dt,96.*Dt);
+        const double Facing=FMath::SmoothStep(.38,.96,FMath::Cos(FMath::DegreesToRadians(Turn)));
+        const double Pace=FMath::Min(495.,FMath::Sqrt(2.*520.*DistanceLeft))*Facing;
+        SnowSpeed+=FMath::Clamp(Pace-SnowSpeed,-680.*Dt,420.*Dt);
+        const double Step=FMath::Min3(SnowSpeed*Dt,DistanceLeft,Distance-320.);
+        Base+=FRotator(0.,Yaw,0.).Vector()*Step;
     }
 
     FTransform SnowTow(APawn* Pawn, const FVector& Foot, double Dt, bool Snap)
     {
         const FVector Previous=Base;
         TowOnSnow(Pawn,Foot,Dt,Snap);
+        if (!Snap && !CrossingSnow && Previous.Equals(Base,.001))
+        {
+            Last=Foot;
+            Speed*=FMath::Exp(-5.*Dt);
+            return Sled->GetComponentTransform();
+        }
         const double Gap=FVector::Dist2D(Foot,Base);
         const FVector Ahead=FRotator(0.,Yaw,0.).Vector();
         const double Front=Surface(Pawn,Base+Ahead*94.);
@@ -1336,6 +1374,14 @@ public:
         if (!Convoy)
         {
             Convoy=Lost=true;
+            // In the storm the logs fill the entire bed. Cover the cargo
+            // and the handlebar with one continuous side, including on
+            // slopes where three stepped boxes let the capsule ride up.
+            if (Hull[0].IsValid())
+            {
+                Hull[0]->SetRelativeLocation(FVector(4.,0.,43.));
+                Hull[0]->SetBoxExtent(FVector(93.,42.,43.));
+            }
             Joined=Racing=NetReady=false;
             Focus=NAME_None;
             Hook=Gather=1.;
