@@ -186,7 +186,7 @@ class FWLGEntrance
             const double K=FMath::SmoothStep(0.,2.85,T);
             // Start beyond the table, with both kitchen and broadcasting desk in view.
             const FVector At=FMath::Lerp(FVector(-334.,-98.,176.),FVector(-229.,-87.,159.),K);
-            const FVector Target=FMath::Lerp(FVector(446.,38.,132.),FVector(466.,0.,86.),K);
+            const FVector Target=FMath::Lerp(FVector(446.,98.,132.),FVector(466.,190.,86.),K);
             Camera->SetActorLocationAndRotation(Origin+At,(Target-At).Rotation());
             Camera->GetCameraComponent()->SetFieldOfView(float(84.-6.*K));
             break;
@@ -508,6 +508,7 @@ public:
         const bool Crossed=Local.X<=-500. && FMath::Abs(Local.Y)<55. && Local.Z<212.;
         const bool Use=PC->IsInputKeyDown(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::E);
         Flow.Tick(Dt,{Use,InReach(P),Crossed,Looking});
+        if (Inside()) Loft.UpdateMonitors(Flow);
         Near=InReach(P);
         if (Previous!=Flow.Beat)
         {
@@ -550,9 +551,8 @@ public:
         }
     }
 
-    void Draw(UCanvas* Canvas, APlayerController* PC) const
+    void Draw(UCanvas* Canvas) const
     {
-        if (Inside() && Flow.Beat!=EBeat::Loft) WLGStream::Draw(Canvas,PC,Origin,Flow);
         const double W=Canvas->SizeX, H=Canvas->SizeY;
         const FString Line=Caption();
         if (!Line.IsEmpty())

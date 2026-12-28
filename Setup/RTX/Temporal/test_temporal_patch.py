@@ -53,7 +53,9 @@ class TemporalPatchTest(unittest.TestCase):
         self.assertIn("sizeof(WLGFrame)==372", abi)
         plugin = (self.ue / "WLGNativeForest.cpp").read_text()
         for header in temporal_patch.WINTER_HEADERS:
-            self.assertEqual((self.ue / header).read_bytes(), (temporal_patch.WINTER / header).read_bytes())
+            # The patcher writes UTF-8 with LF even on a CRLF checkout.
+            expected = (temporal_patch.WINTER / header).read_text(encoding="utf-8").encode("utf-8")
+            self.assertEqual((self.ue / header).read_bytes(), expected, header)
         rules = (self.ue.parent / "WLGNativeForest.Build.cs").read_text()
         self.assertIn('"MeshDescription"', rules)
         self.assertIn('"StaticMeshDescription"', rules)

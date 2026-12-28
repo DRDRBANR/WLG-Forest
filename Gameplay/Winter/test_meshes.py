@@ -1,5 +1,6 @@
 """Exercise the story importer on every catalogue entry without launching UE."""
 from pathlib import Path
+import re
 import runpy
 import struct
 import tempfile
@@ -16,6 +17,22 @@ def stream(doc, payload, index):
 
 
 class MeshTest(unittest.TestCase):
+    def test_instanced_prologue_materials(self):
+        # Match the runtime palette, including the two different M_Brass instances.
+        here = Path(__file__).parent
+        loft = (here / "WLGLoft.h").read_text(encoding="utf-8")
+        palette = loft.split("FPalette P{", 1)[1].split("};", 1)[0]
+        palette = re.sub(r'Asset\(TEXT\("(\w+)"\)\)', r'\1', palette)
+        expected = set(re.findall(r'Slot\((\w+),TEXT\("(M_\w+)"\)\)', palette))
+        laundry = (here / "WLGLaundry.h").read_text(encoding="utf-8")
+        expected.update(re.findall(r'Fabric\(TEXT\("(\w+)"\),TEXT\("(M_\w+)"\)\)', laundry))
+        actual = {(prop, name) for prop, names in MODULE["INSTANCE_MATERIALS"].items() for name in names}
+        self.assertEqual(expected, actual)
+        for prop, name in actual:
+            path = here.parents[1] / "Unreal/Content/WLG_Story/Props" / prop / f"SM_WLG_{prop}" / "Materials"
+            # Offline smoke test. check_story.py verifies the specific flag in Unreal.
+            self.assertIn(b"bOverride_UsageFlags", (path / f"{name}.uasset").read_bytes(), (prop, name))
+
     def test_entire_catalogue(self):
         source = MODULE["SOURCE"]
         rows = MODULE["catalogue"]()

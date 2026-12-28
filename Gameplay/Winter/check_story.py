@@ -17,6 +17,7 @@ def check(world):
     recipe = runpy.run_path(str(HERE/'build_story.py'), run_name='check')
     props = runpy.run_path(str(HERE/'build_props.py'), run_name='check')
     require(world.get_name() == 'L_Story', 'Open L_Story')
+    runpy.run_path(str(HERE/'build_meshes.py'))['check_instance_materials']()
     actors = ue.GameplayStatics.get_all_actors_of_class(world, ue.Actor)
     labels = {a.get_actor_label():a for a in actors}
     require(labels['WLG_Ground'].static_mesh_component.component_has_tag('WLG_SnowGround'), 'Footprint surface')

@@ -100,19 +100,12 @@ class FWLGWinter
             !GEngine || Preview) return;
         if (Phase != EPhase::Radio)
         {
-            if (!Busy()) Entrance.Draw(Canvas,Viewer.Get());
+            if (!Busy()) Entrance.Draw(Canvas);
             return;
         }
         const FString Message = Time < 6.f ? TEXT("Ира по рации   •   Опять один кооп проходишь?") : TEXT("[ E ]   Объединить чаты");
-        UFont* Font = GEngine->GetLargeFont();
-        float W = 0.f, H = 0.f;
-        Canvas->StrLen(Font, Message, W, H);
-        const float Width = static_cast<float>(Canvas->SizeX);
-        const float Height = static_cast<float>(Canvas->SizeY);
-        const float Scale = FMath::Min(1.25f, .9f * Width / FMath::Max(1.f, W));
-        const FVector2D Pos((Width - W*Scale)*.5f, Height*.78f);
-        Canvas->K2_DrawText(Font, Message, Pos, FVector2D(Scale,Scale), FLinearColor::White, 0.f,
-            FLinearColor::Black, FVector2D(1.,1.), false, false, true, FLinearColor::Black);
+        const double W = Canvas->SizeX, H = Canvas->SizeY;
+        WLGStream::Text(Canvas,Message,{W*.5,H*.8},H*.036,W*.9,WLGStream::Snow,true,true);
     }
 
     FCue* Event(const FString& Name)

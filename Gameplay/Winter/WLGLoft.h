@@ -10,6 +10,7 @@
 #include "MeshDescription.h"
 #include "MeshElementRemappings.h"
 #include "StaticMeshAttributes.h"
+#include "WLGStream.h"
 
 // All coordinates in this set are local centimetres. The whole set moves with
 // its one transient root. No map packages, shared meshes or materials are edited.
@@ -18,6 +19,7 @@ class FWLGLoft
     using FPart = UStaticMeshComponent;
     using FPaint = UMaterialInterface;
     TWeakObjectPtr<AActor> Set;
+    WLGStream::FDesk Monitors;
     TWeakObjectPtr<UPointLightComponent> Fire;
     TWeakObjectPtr<FPart> CoalGlow;
     static constexpr int32 ChipCount = 7;
@@ -478,8 +480,7 @@ class FWLGLoft
     void Broadcast(FDecor& D, const FPalette& P, UStaticMesh* Desk)
     {
         auto* Rig=D.Model(Desk,{160.,397.,0.},-90.);
-        // The GLB contains a baked "1001" card. Blank the card until the
-        // live overlay receives the first reply.
+        // Hide the baked "1001" card behind the live monitor.
         for (int32 I=0; I<Desk->GetStaticMaterials().Num(); ++I)
             if (Desk->GetStaticMaterials()[I].MaterialSlotName.ToString().StartsWith(TEXT("M_Sign_")))
                 Rig->SetMaterial(I,Slot(Desk,TEXT("M_HmChat")));
@@ -556,11 +557,17 @@ public:
         Stove(D,P);
         Kitchen(D,P);
         Broadcast(D,P,Desk);
+        if (!Monitors.Build(Owner)) UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT monitor setup failed"));
         D.Lamp({-116.,88.,328.},31.f,715.f,{1.f,.41f,.245f},45.f);
         D.Flush();
         Tick(0.f,1.f,0.f);
         UE_LOG(LogTemp,Display,TEXT("WLG_LOFT ready groups=%d"),D.Groups.Num());
         return true;
+    }
+
+    void UpdateMonitors(const FWLGPrologue& Flow)
+    {
+        if (AActor* Owner=Set.Get()) Monitors.Update(Owner,Flow);
     }
 
     void SetWindowLit(bool Lit)
@@ -604,6 +611,7 @@ public:
             if (UWorld* World=Owner->GetWorld(); World && !World->bIsTearingDown)
                 Owner->Destroy();
         Set.Reset();
+        Monitors = {};
         Fire.Reset();
         Window.Reset();
         CoalGlow.Reset();

@@ -13,6 +13,43 @@ SOURCE = Path(__file__).resolve().parents[2] / "Blender" / "BlueHour"
 DEST = "/Game/WLG_Story/Props"
 XYZ = struct.Struct("<3f")
 
+# These materials also cover instanced basic shapes created only during Play.
+# The importer sees ordinary static meshes and cannot infer that usage.
+INSTANCE_MATERIALS = {
+    "Hearth": ("M_Ash", "M_HmWalnut", "M_Graphite", "M_Grip", "M_Brass", "M_Ivory",
+               "M_HmBalsam", "M_HmTile", "M_HmBrick", "M_HmCinder", "M_HmHot", "M_Amber"),
+    "Desk": ("M_HmGame", "M_Nickel"),
+    "Jar": ("M_Jar_SodaLime",),
+    "MittenR": ("M_WinterKnit", "M_Linen"),
+    "Cat": ("M_Fa_Ink",),
+    "Shirt": ("M_Brass",),
+}
+
+
+def check_instance_materials(*, bake=False):
+    """Validate the saved usage flags, optionally setting them in the staging project."""
+    import unreal as ue
+
+    if bake:
+        import runpy
+        runpy.run_path(str(Path(__file__).with_name("build_story.py")))["staging"]()
+    lib = ue.EditorAssetLibrary
+    editor = ue.MaterialEditingLibrary
+    usage = ue.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES
+    for prop, names in INSTANCE_MATERIALS.items():
+        for name in names:
+            path = f"{DEST}/{prop}/SM_WLG_{prop}/Materials/{name}"
+            mat = lib.load_asset(path)
+            if not isinstance(mat, ue.MaterialInstanceConstant):
+                raise RuntimeError(f"Expected Interchange material instance: {path}")
+            if bake and not editor.has_material_usage(mat, usage):
+                # Never change the shared glTF parent or unrelated props.
+                editor.set_material_usage_override(mat, usage, True, True)
+                if not lib.save_loaded_asset(mat, False):
+                    raise RuntimeError(f"Failed to save instanced material: {path}")
+            if not editor.has_material_usage(mat, usage):
+                raise RuntimeError(f"Missing instanced static mesh usage: {path}")
+
 
 def catalogue():
     with (SOURCE / "Models.tsv").open(encoding="utf-8-sig", newline="") as stream:
@@ -173,6 +210,7 @@ def build():
         raise RuntimeError(f"Story props already exist in staging: {DEST}")
     root = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir()))
     meshes = _import(prepare(root / "WLG_Story" / "Props"))
+    check_instance_materials(bake=True)
     meshes.update(build_portal())
     return meshes
 

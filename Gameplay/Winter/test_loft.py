@@ -33,8 +33,13 @@ class LoftTest(unittest.TestCase):
         doc, _ = meshes['_read'](meshes['SOURCE']/meshes['catalogue']()['Desk']['GLB'])
         sockets = {n['name']:n['translation'] for n in doc['nodes'] if n['name'].startswith('FX_')}
         self.assertIn('D.Model(Desk,{160.,397.,0.},-90.)', HEADER)
-        for name, pos in [('FX_Screen_L',(215.877,406.851,108.)), ('FX_Screen_C',(160.,415.9,108.)),
-                          ('FX_Chat',(104.123,406.851,108.))]:
+        stream = (HERE / 'WLGStream.h').read_text(encoding="utf-8")
+        for name, prefix in [('FX_Screen_L', 'Feed.Attach(Owner,Plane,Material,{'),
+                             ('FX_Screen_C', 'const FVector Centre('),
+                             ('FX_Chat', 'Chat.Attach(Owner,Plane,Material,{')]:
+            coordinates = re.search(re.escape(prefix) + r'([\d., -]+)[})]', stream)
+            self.assertIsNotNone(coordinates, name)
+            pos = tuple(map(float, coordinates[1].split(',')))
             x, z, y = sockets[name]
             self.assertLess(math.dist((160.+y*100.,397.-x*100.,z*100.), pos), .01)
 
