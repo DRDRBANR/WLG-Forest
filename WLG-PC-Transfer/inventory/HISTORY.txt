@@ -1,0 +1,32 @@
+2522df0  2026-12-28  Repair Unicode editor saves of the Temporal .uproject before Build and Play
+352013a  2026-12-28  Make the Story loft playable, stage the 1001 broadcast and carry gear through a closing portal
+404a5a3  2026-12-28  Stage the apartment threshold, reveal laundry on a held look and save the cat for the hearth
+ccf00cc  2026-12-28  Fix Win64 C2397 in snowfall, enforce strict narrowing checks and surface the first build error
+4534183  2026-12-28  Stage L_Story with 19 editable sequencer cues, winter lighting, tracks and the whiteout mission
+162b772  2026-12-28  Bound UE preview workload, make PIE shutdown cancellable and tune needle color independently
+9f3aca3  2026-12-27  Fix C2039 in DXR snow metadata with XYZW-only GLM on Windows
+254823c  2026-12-27  Light winter crowns from UE, match DXR near clipping and stabilize distant forest LODs
+452797d  2026-12-27  Keep distant DXR trees in the fog and upgrade untouched Temporal maps at launch
+1202ddb  2026-12-27  Allow incremental UE-WLG59 editor updates and reuse the existing Temporal NVIDIA cache
+cbffc50  2026-12-27  Open an editable UE 5.9 project with PIE-aware NVIDIA forest, synchronized TSR rays and lighter needles
+4e05de1  2026-12-27  Trim duplicate DXR work and compare Native, still foliage and Nanite TSR with frame captures
+6b979b9  2026-12-27  Switch Native render resolution independently of window size and allow live fullscreen toggling
+68b520c  2026-12-27  Prototype the jar encounter and verify the net, lid and peg against the animated GLBs
+f354a04  2026-12-27  Run borderless lighting comparisons and temporary branch rigs on the existing WLG Native build
+f7b535a  2026-12-27  Track the 62 BlueHour props, animated chatterers and FT-95 sources with their offline catalogue
+ef0ef90  2026-12-27  Design a ten-minute WLG winter walk with a searchable 2026 reference bank and playable sled trial
+591069b  2026-12-26  Build Win64 targets directly without Visual Studio solution generation and report MSVC versions
+9535855  2026-12-26  Resume native builds with the actual NVIDIA target, preserve identical sources and log compiler errors
+2090969  2026-12-26  Integrate the NVIDIA PTLAS, OMM and CLAS forest pass into a separate UE 5.9 source build
+fd28b52  2026-12-26  Grow volumetric conifer needles and branch snow in the playable Nanite and NVIDIA forests
+dd1788e  2026-12-26  Add playable NVIDIA CLAS forest shadows and map WLG conifers into the PTLAS renderer
+718540e  2026-12-26  Replace conifer shells with full needle crowns and sculpt snowdrifts into both walkable landscapes
+9375c93  2026-12-26  Save UE instancing flags for snow banks, boughs and shoreline materials
+46baed9  2026-12-26  Build two playable winter maps with continuous 8K sky, walkable ice and detailed near-field spruce
+7363f82  2026-12-25  Fix first-person spawn by removing the solid sky hull, restore terrain and guard map edges (0.3.1)
+76bdb17  2026-12-25  Build the blue-hour forest and lanterns, add an offline bridge to NVIDIA RTX Mega Geometry Foliage
+9940ace  2026-12-25  Save UE materials, complete Blender scene and add offline forest walk
+1453dc6  2026-12-25  Build the winter forest in UE 5.9 with 3423 placements, holiday lights and a first-person test
+4cfa203  2026-12-25  Add winter undergrowth, route details, optional walk mode and RTX evaluation tools
+a604e20  2026-12-25  Keep a partial Windows checkout separate until verification passes
+597650a  2026-12-25  WLG winter forest prototype and private Mac/Windows workflow

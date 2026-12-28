@@ -1,0 +1,12 @@
+# Deterministic SHA-256 checks on both platforms.
+.gitattributes text eol=lf
+*.txt text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.cmd text eol=crlf
+*.csv text eol=crlf
+mac/**/*.html filter=lfs diff=lfs merge=lfs -text
+*.pdf filter=lfs diff=lfs merge=lfs -text
+*.webp filter=lfs diff=lfs merge=lfs -text
