@@ -104,7 +104,8 @@ def install_story_floor(n, project):
     if current == updated:
         return
     n.require(project == n.PROJECT.with_name("TemporalForest") and
-              current in (original, story_floor(original, legacy=True),
+              current in (original, story_floor(original, old_input=True), story_floor(original, old_input=True, old_speed=True),
+                          story_floor(original, old_speed=True), story_floor(original, legacy=True),
                           story_floor(original, old_room=True),
                           story_floor(original, legacy=True, old_room=True)) and
               target.stat().st_nlink == 1,

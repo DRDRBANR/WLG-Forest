@@ -9,7 +9,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ATLAS = dict(Honey=(0,0), Walnut=(1,0), Saddle=(0,1), Oak=(1,1), Rafter=(1,1))
-# Colour (sRGB), roughness, metalness, optional linear emission.
+# Colour (sRGB), roughness, metalness, optional linear emission and HDR strength.
 SURFACE = {
     'Honey': ('fffdec', .48), 'Walnut': ('fffbf6', .51), 'Saddle': ('ecddce', .40),
     'Oak': ('dfd6d3', .54), 'Rafter': ('b3a5a1', .65), 'Brick': ('fff6f1', .88),
@@ -22,7 +22,8 @@ SURFACE = {
     'Dusk': ('212a39',.92,0,(.94,.97,1.)),
     'Twilight': ('23365b',.92,0,(.043,.105,.25)), 'Moon': ('e7fcff',.31,0,(.8,.93,1.)),
     'Fir': ('11293c',.66,0,(.012,.03,.067)), 'Pine': ('223f53',.68,0,(.03,.076,.133)),
-    'Crimson': ('f84226',.28,0,(1.,.075,.012)), 'Bark': ('42312b',.74),
+    'Crimson': ('a71225',.46,0,(1.,.115,.157),14.), 'Opal': ('fff5e9',.33,0,(1.,.89,.81),2.6),
+    'Bark': ('42312b',.74),
     'Tile': ('47585c',.55), 'Screen': ('202633',.18,.2), 'Glaze': ('96c9d8',.22,.19)
 }
 
@@ -104,7 +105,7 @@ class Model:
                 p[:,[i,j]]=p[:,[i,j]]@np.array([[c,t],[-t,c]])
         self.mesh(mat,p+centre,f,False)
 
-    def ball(self,mat,centre,radii,n=16):
+    def ball(self,mat,centre,radii,n=16,uv=None):
         steps=max(3,n//2)
         a,b=np.meshgrid(np.arange(n)*math.tau/n,np.linspace(-math.pi*.5,math.pi*.5,steps+1)[1:-1])
         p=np.stack((np.cos(a)*np.cos(b),np.sin(a)*np.cos(b),np.sin(b)),axis=-1).reshape(-1,3)
@@ -115,7 +116,7 @@ class Model:
             j=(i+1)%n
             f.extend([(length,j,i),(length+1,length-n+i,length-n+j)])
             for k in range(0,length-n,n): f.append((k+i,k+j,k+n+j,k+n+i))
-        self.mesh(mat,p*radii+centre,f)
+        self.mesh(mat,p*radii+centre,f,uv=uv(p) if uv else None)
 
     def tube(self,mat,p1,p2,r,n=12):
         d=unit(np.subtract(p2,p1))
@@ -146,7 +147,7 @@ class Model:
             if a.ndim==2 and a.shape[1]==3: entry.update(min=a.min(0).tolist(),max=a.max(0).tolist())
             doc['accessors'].append(entry)
             return idx
-        images=images or [HERE/('T_Loft_'+tex+'.png') for tex in ('Brick','Grain','Dusk')]
+        images=images or [HERE/('T_Loft_'+tex+'.png') for tex in ('Brick','Grain','Dusk','Flex')]
         bindings=bindings or {'Brick':0, **dict.fromkeys(ATLAS,1)}
         for image in images:
             name=image.stem
@@ -169,7 +170,13 @@ class Model:
                         mat.update(alphaMode='BLEND',doubleSided=True)
                         pbr['baseColorFactor'][3]=.14
                     if len(extra)>1: mat['emissiveFactor']=extra[1]
+                    if len(extra)>2:
+                        extension = 'KHR_materials_emissive_strength'
+                        used = doc.setdefault('extensionsUsed', [])
+                        if extension not in used: used.append(extension)
+                        mat['extensions'] = {extension:dict(emissiveStrength=extra[2])}
                     if key=='Dusk': mat['emissiveTexture']=dict(index=2)
+                    if key=='Crimson' and scene=='Loft': mat['emissiveTexture']=dict(index=3)
                     slots[key]=len(doc['materials'])
                     doc['materials'].append(mat)
                 starts=np.cumsum([0]+[len(v) for v,_ in parts[:-1]])

@@ -144,6 +144,18 @@ def main():
             and "+Release-5.9" in build.get("BranchName", ""), "Use the UE 5.9 release from Epic.")
     engine_id = read(exe.with_name("UnrealEditor.modules"))["BuildId"]
     require(engine_id and str(engine_id) != "0", "No editor BuildId.")
+    if args.check:
+        return _session(args, detailed, engine, exe, engine_id)
+    sys.path.insert(0, str(ROOT / "Setup"))
+    try:
+        import ue_queue
+    finally:
+        sys.path.pop(0)
+    with ue_queue.turn("RTX"):
+        return _session(args, detailed, engine, exe, engine_id)
+
+
+def _session(args, detailed, engine, exe, engine_id):
     if detailed:
         if args.clas and os.name == "nt":
             names = gpu_names()

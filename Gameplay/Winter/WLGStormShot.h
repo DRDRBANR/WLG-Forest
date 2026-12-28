@@ -1,7 +1,9 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGFoley.h"
 #include "WLGStormWalker.h"
+#include "WLGStormMusic.h"
 #include "WLGStream.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -201,7 +203,15 @@ class FWLGStormShot
     FWLGFoley Sound;
     EMovementMode PriorMode=MOVE_Walking;
     uint8 PriorCustom=0;
-    FMinimalViewInfo From;
+    // The NVIDIA host constructs Winter before /Script/Engine is registered.
+    // FMinimalViewInfo initializes reflected post-process settings, so only
+    // construct it at the start of the shot, once the world exists.
+    struct FStartView
+    {
+        FVector Location=FVector::ZeroVector;
+        FRotator Rotation=FRotator::ZeroRotator;
+        float FOV=90.f;
+    } From;
     FVector Ground=FVector::ZeroVector;
     bool Tracking=false;
     double T=0.;
@@ -302,14 +312,18 @@ class FWLGStormShot
         {
             // No camera in cuts-off mode. The radio and the objective still play.
             T=Hiss;
+            Music.Reset();
             Sound.Radio(World);
             return;
         }
         Camera->GetCameraComponent()->bConstrainAspectRatio=false;
         // The camera manager can still cache the last frame before the
         // opaque gust. Stay on the newly placed capsule from frame one.
-        Pawn->CalcCamera(0.f,From);
-        if (PC->PlayerCameraManager) From.FOV=PC->PlayerCameraManager->GetFOVAngle();
+        FMinimalViewInfo StartView;
+        Pawn->CalcCamera(0.f,StartView);
+        From.Location=StartView.Location;
+        From.Rotation=StartView.Rotation;
+        From.FOV=PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : StartView.FOV;
         PC->SetIgnoreMoveInput(true);
         PC->SetIgnoreLookInput(true);
         Pawn->ConsumeMovementInputVector();
@@ -374,8 +388,10 @@ class FWLGStormShot
     }
 
 public:
+    FWLGStormMusic Music;
     void Reset()
     {
+        Music.Reset();
         if (Cinematic)
         {
             if (auto* PC=Controller.Get())
@@ -414,16 +430,17 @@ public:
         T+=FMath::Min(.1,double(Dt));
         Sound.Tick(Dt);
         auto* World=Pawn->GetWorld();
+        if (Prev<Hiss) Music.Fade(T/(Hiss-.20));
         if (Prev<Hiss && T>=Hiss) Sound.Radio(World);
-        if (Prev<Hiss+.47 && T>=Hiss+.47) Sound.Question(World);
-        if (Prev<Hiss+2.03 && T>=Hiss+2.03) Sound.Question(World);
+        if (Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) Sound.Question(World);
+        if (Prev<Hiss+2.03 && T>=Hiss+2.03 && !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) Sound.Question(World);
         if (Prev<Hiss+3.68 && T>=Hiss+3.68) Sound.Radio(World);
         if (Cinematic)
         {
             const double Steps=FWLGStormWalker::Steps(T);
             const int32 Landing=FMath::FloorToInt(Steps+.00001);
             if (Landing>FMath::FloorToInt(FWLGStormWalker::Steps(Prev)+.00001))
-                Sound.Boot(World,Landing);
+                if (!WLGRecordings::Foot(World,true,false)) Sound.Boot(World,Landing);
             const FVector Feet=Snow(Steps*FWLGStormWalker::Stride,0.);
             PC->SetControlRotation(FRotator(-5.,0.,0.));
             Pawn->SetActorLocationAndRotation(Feet+FVector(0.,0.,Pawn->GetSimpleCollisionHalfHeight()+2.15),

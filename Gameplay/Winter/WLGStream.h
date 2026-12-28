@@ -10,7 +10,13 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
+#include "Misc/Compression.h"
+#include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
+#include "WLGChatFilm.h"
 #include "WLGPrologue.h"
+#include "WLGWords.h"
 
 namespace WLGStream
 {
@@ -34,7 +40,7 @@ namespace WLGStream
 
     // Request glyphs from the runtime font cache at their final size. Keep the
     // baseline on whole pixels and fit long captions by changing the point size.
-    inline void Text(UCanvas* C, const FString& S, FVector2D P, double Height, double MaxWidth,
+    inline void RawText(UCanvas* C, const FString& S, FVector2D P, double Height, double MaxWidth,
                      FLinearColor Color, bool Center = true, bool Backdrop = false)
     {
         if (S.IsEmpty() || Height < 6. || MaxWidth < 4.) return;
@@ -57,8 +63,14 @@ namespace WLGStream
             C->K2_DrawTexture(nullptr,P-Pad,Size+Pad*2.,FVector2D::ZeroVector,{1.,1.},
                               FLinearColor(.006f,.009f,.018f,.74f),BLEND_Translucent);
         }
-        else if (Center) Line.EnableShadow(FLinearColor::Black,{1.,1.});
+        else if (Center && Color.GetLuminance()>.08f) Line.EnableShadow(FLinearColor::Black,{1.,1.});
         C->DrawItem(Line,P);
+    }
+
+    inline void Text(UCanvas* C, const FString& S, FVector2D P, double Height, double MaxWidth,
+                     FLinearColor Color, bool Center = true, bool Backdrop = false)
+    {
+        RawText(C,WLGWords::Game(S),P,Height*(Backdrop ? WLGWords::CaptionScale : 1.),MaxWidth,Color,Center,Backdrop);
     }
 
     // One persistent texture per changing region. The desk owns each plane,
@@ -66,6 +78,7 @@ namespace WLGStream
     struct FPanel
     {
         TWeakObjectPtr<UTextureRenderTarget2D> Target;
+        TWeakObjectPtr<UStaticMeshComponent> Screen;
 
         bool Attach(AActor* Owner,UStaticMesh* Plane,UMaterialInterface* Material,
                     FVector Centre,double Yaw,double Offset,double Height,int32 WidthPx,int32 HeightPx)
@@ -93,6 +106,7 @@ namespace WLGStream
             Surface->SetMaterial(0,MID);
             Surface->RegisterComponent();
             Target = RT;
+            Screen = Surface;
             return true;
         }
 
@@ -120,7 +134,10 @@ namespace WLGStream
     struct FDesk
     {
         FPanel Feed, Top, Bottom, Chat;
-        int32 LastSecond = -1, LastLevel = -2, LastChat = -1;
+        int32 LastSecond = -1, LastLevel = -2, LastChat = -1, LastLanguage = -1;
+        TStrongObjectPtr<UTexture2D> Reel;
+        int32 ChatFrame = -1;
+        float ChatOpacity = 0.f;
 
         bool Build(AActor* Owner)
         {
@@ -136,25 +153,31 @@ namespace WLGStream
             if (!Feed.Attach(Owner,Plane,Material,{215.877,406.851,108.},-108.56,1.2,30.5,1024,568) ||
                 !Top.Attach(Owner,Plane,Material,Centre+FVector(0.,0.,12.75),-90.,.8,5.,768,70) ||
                 !Bottom.Attach(Owner,Plane,Material,Centre-FVector(0.,0.,12.5),-90.,.4,5.5,768,76) ||
-                !Chat.Attach(Owner,Plane,Material,{104.123,406.851,108.},-71.44,.45,30.5,1280,710)) return false;
-            Feed.Paint(Owner,[](UCanvas* C)
-            {
-                Text(C,TEXT("ПОДПИСКИ"),{64.,68.},64.,750.,Violet,false);
-                static const TCHAR* Names[] = { TEXT("Mandarin"), TEXT("north_star"), TEXT("tyho"), TEXT("sneg") };
-                for (int32 I=0; I<4; ++I)
-                {
-                    const double Y = 186.+I*96.;
-                    Box(C,70.,Y-16.,32.,32.,I%2 ? Mint : Violet);
-                    Text(C,Names[I],{148.,Y},54.,520.,Snow,false);
-                    Text(C,FString::Printf(TEXT("%d мес."),12-I*3),{736.,Y},46.,246.,Grey,false);
-                }
-            });
+                !Chat.Attach(Owner,Plane,Material,{104.123,406.851,108.},-71.44,.8,30.5,WLGChatFilm::Width,WLGChatFilm::Height)) return false;
             Update(Owner,FWLGPrologue{});
             return true;
         }
 
         void Update(AActor* Owner,const FWLGPrologue& Flow)
         {
+            if (LastLanguage!=WLGWords::Language)
+            {
+                LastLanguage=WLGWords::Language;
+                LastSecond=LastChat=-1;
+                LastLevel=-2;
+                Feed.Paint(Owner,[](UCanvas* C)
+                {
+                    Text(C,TEXT("ПОДПИСКИ"),{64.,68.},64.,750.,Violet,false);
+                    static const TCHAR* Names[] = { TEXT("Mandarin"), TEXT("north_star"), TEXT("tyho"), TEXT("sneg") };
+                    for (int32 I=0; I<4; ++I)
+                    {
+                        const double Y = 186.+I*96.;
+                        Box(C,70.,Y-16.,32.,32.,I%2 ? Mint : Violet);
+                        Text(C,Names[I],{148.,Y},54.,520.,Snow,false);
+                        Text(C,FString::Printf(TEXT("%d мес."),12-I*3),{736.,Y},46.,246.,Grey,false);
+                    }
+                });
+            }
             const int32 T = 7484 + int32(Flow.Live);
             if (LastSecond != T)
             {
@@ -181,28 +204,113 @@ namespace WLGStream
                     }
                 });
             }
-            const int32 State = Flow.Answer ? 2 : (Flow.PlayingShot() && Flow.T >= 1.f ? 1 : 0);
-            if (LastChat == State) return;
-            LastChat = State;
-            Chat.Paint(Owner,[State](UCanvas* C)
+            UpdateChat(Owner,Flow);
+        }
+
+        // A scroll clip has only one new strip per row. Decode the selected
+        // language once, then seek within the immutable texture by frame number.
+        void LoadChat()
+        {
+            using namespace WLGChatFilm;
+            auto Decode = [this](const auto& Clip)
             {
-                Text(C,TEXT("ЧАТ"),{90.,76.},82.,352.,Violet,false);
-                Text(C,TEXT("WELOVEGAMES"),{627.,76.},62.,590.,Grey,false);
-                Box(C,70.,130.,1140.,5.,Violet);
-                if (State>=1)
-                {
-                    Text(C,TEXT("Денис"),{90.,226.},84.,340.,Coral,false);
-                    Text(C,TEXT("Чат, вы тут?"),{474.,226.},84.,776.,Snow,false);
-                }
-                if (State==2)
-                {
-                    Box(C,51.,312.,1178.,169.,FLinearColor(.07f,.04f,.16f));
-                    Text(C,TEXT("1001"),{94.,396.},106.,332.,Mint,false);
-                    Text(C,TEXT("1001."),{474.,396.},116.,666.,Snow,false);
-                }
-                Box(C,66.,561.,1148.,106.,FLinearColor(.037f,.043f,.074f));
-                Text(C,TEXT("Написать в чат"),{118.,614.},60.,934.,Grey,false);
+                TArray64<uint8> Pixels;
+                Pixels.SetNumUninitialized(Width*FullHeight*4);
+                if (!FCompression::UncompressMemory(NAME_Zlib,Pixels.GetData(),Pixels.Num(),Clip,sizeof(Clip)))
+                    return;
+                Reel.Reset(UTexture2D::CreateTransient(Width,FullHeight,PF_B8G8R8A8,NAME_None,Pixels));
+                if (!Reel.IsValid()) return;
+                Reel->SRGB=true;
+                Reel->Filter=TF_Bilinear;
+                Reel->AddressX=TA_Clamp;
+                Reel->AddressY=TA_Clamp;
+                Reel->UpdateResource();
+            };
+            Reel.Reset();
+            if (LastLanguage==WLGWords::English) Decode(En);
+            else if (LastLanguage==WLGWords::Neural) Decode(Neural);
+            else Decode(Ru);
+            if (!Reel.IsValid()) UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT chat clip unavailable"));
+        }
+
+        void UpdateChat(AActor* Owner,const FWLGPrologue& Flow)
+        {
+            using namespace WLGChatFilm;
+            constexpr int32 Last=UE_ARRAY_COUNT(Offsets)-1;
+            if (LastChat<0) LoadChat();
+            const float Time=Flow.T-FWLGPrologue::ReplyAt;
+            const bool Playing=Flow.Answer && Flow.PlayingShot();
+            const int32 Frame=Playing ? FMath::Clamp(FMath::FloorToInt(Time*FPS),0,Last) : (Flow.Answer ? Last : 0);
+            // Match the room's exposure only while both surfaces show the
+            // same still. Every moving frame completely replaces the old one.
+            constexpr float End=Last/float(FPS);
+            ChatOpacity=Flow.PlayingShot() ? FMath::SmoothStep(-.32f,0.f,Time) *
+                (1.f-FMath::SmoothStep(End+.25f,End+.55f,Time)) : 0.f;
+            ChatFrame=ChatOpacity>0.f ? Frame : -1;
+            const int32 Still=Frame==Last ? Last : 0;
+            if (LastChat==Still) return;
+            LastChat=Still;
+            if (!Reel.IsValid()) return;
+            Chat.Paint(Owner,[this,Still](UCanvas* C)
+            {
+                constexpr double H=FullHeight;
+                C->K2_DrawTexture(Reel.Get(),{0.,0.},{Width,Header},{0.,0.},{1.,Header/H},
+                                  FLinearColor::White,BLEND_Opaque);
+                C->K2_DrawTexture(Reel.Get(),{0.,Header},{Width,Height-Header},
+                                  {0.,(Header+Offsets[Still])/H},{1.,(Height-Header)/H},
+                                  FLinearColor::White,BLEND_Opaque);
             });
+        }
+
+        // Only during the unobstructed broadcast shot. Composite after temporal
+        // AA so no old nickname survives a scroll. Subdivide the projected plane
+        // for perspective during the pullback. Both strips share one draw batch.
+        void DrawChat(UCanvas* C) const
+        {
+            using namespace WLGChatFilm;
+            if (ChatFrame<0 || !Reel.IsValid() || !Chat.Screen.IsValid()) return;
+            const FTransform& Plane=Chat.Screen->GetComponentTransform();
+            const FLinearColor Tint(1.f,1.f,1.f,ChatOpacity);
+            constexpr int32 Cols=8, Rows=5;
+            TArray<FCanvasUVTri> Tris;
+            Tris.Reserve(2*Cols*Rows);
+            FVector2D Edge[2][Cols+1];
+            auto Y=[](int32 Row) { return Row==0 ? 0. : Header+(Height-Header)*(Row-1.)/(Rows-1); };
+            for (int32 J=0; J<=Rows; ++J)
+            {
+                auto& LowerEdge=Edge[J%2];
+                for (int32 I=0; I<=Cols; ++I)
+                {
+                    const FVector P=C->Project(Plane.TransformPosition(FVector(100.*I/Cols-50.,100.*Y(J)/Height-50.,0.)));
+                    if (P.Z<=0.) return;
+                    LowerEdge[I]={P.X,P.Y};
+                }
+                if (!J) continue;
+                const auto& UpperEdge=Edge[(J-1)%2];
+                const double Shift=J==1 ? 0. : Offsets[ChatFrame];
+                const double A=(Y(J-1)+Shift)/FullHeight, B=(Y(J)+Shift)/FullHeight;
+                for (int32 I=0; I<Cols; ++I)
+                {
+                    const double L=double(I)/Cols, R=double(I+1)/Cols;
+                    auto& T=Tris.AddDefaulted_GetRef();
+                    T.V0_Pos=UpperEdge[I]; T.V0_UV={L,A};
+                    T.V1_Pos=UpperEdge[I+1]; T.V1_UV={R,A};
+                    T.V2_Pos=LowerEdge[I+1]; T.V2_UV={R,B};
+                    T.V0_Color=T.V1_Color=T.V2_Color=Tint;
+                    auto& U=Tris.AddDefaulted_GetRef();
+                    U.V0_Pos=LowerEdge[I+1]; U.V0_UV={R,B};
+                    U.V1_Pos=LowerEdge[I]; U.V1_UV={L,B};
+                    U.V2_Pos=UpperEdge[I]; U.V2_UV={L,A};
+                    U.V0_Color=U.V1_Color=U.V2_Color=Tint;
+                }
+            }
+            if (const auto* Texture=Reel->GetResource())
+            {
+                FCanvasTriangleItem Item(FVector2D::ZeroVector,FVector2D::ZeroVector,FVector2D::ZeroVector,Texture);
+                Item.TriangleList=MoveTemp(Tris);
+                Item.BlendMode=ChatOpacity<1.f ? SE_BLEND_Translucent : SE_BLEND_Opaque;
+                C->DrawItem(Item);
+            }
         }
     };
 }

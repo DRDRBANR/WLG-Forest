@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGStream.h"
 #include "WLGHuntPanel.h"
@@ -208,7 +209,8 @@ class FWLGHuntScene
             const float DPI = C->Canvas->GetDPIScale();
             const int32 Points = FMath::Max(1,FMath::RoundToInt(H*.64));
             const FSlateFontInfo Font(GEngine->GetLargeFont(),Points,TEXT("Bold"));
-            const WLGStream::FLine Line(FVector2D::ZeroVector,FStringView(Prefix),Font,FLinearColor::White);
+            const FString Translated=WLGWords::Game(Prefix);
+            const WLGStream::FLine Line(FVector2D::ZeroVector,FStringView(Translated),Font,FLinearColor::White);
             return (FMath::RoundToDouble(X*DPI)+Line.GetTextSize(DPI).X)/DPI;
         }
         void Rule(double X,double Y,double U,double B,double Thickness,unsigned V) const
@@ -346,7 +348,8 @@ public:
         {
             const double BeforeStep=Ride.Run.Time;
             I.Stopped=Ride.Step(Dt,Ducks.Nearest(Ride.Frame.GetLocation()),Ducks.Centre());
-            if (BeforeStep<FWLGSledRun::Landing && Ride.Run.Time>=FWLGSledRun::Landing)
+            if (BeforeStep<FWLGSledRun::Landing && Ride.Run.Time>=FWLGSledRun::Landing &&
+                !WLGRecordings::Fx(World,TEXT("RunnerRide")))
                 Voice.Slide(World,int32(1000.*(FWLGSledRun::Stop-FWLGSledRun::Landing)),
                             float(FWLGSledRun::Rise),float(FWLGSledRun::Brake));
             Ducks.Downhill(Pawn,Dt,Voice,Ride.Frame,Ride.Run);
@@ -363,9 +366,15 @@ public:
             const int32 Line = Quest.Line();
             if (Line>=0)
             {
-                Voice.Speak(World,Line);
+                constexpr int32 Takes[]={13,15,18,19,20,21};
+                if (!WLGRecordings::Say(World,Takes[Line])) Voice.Speak(World,Line);
                 VoiceTime = FWLGRangerVoice::Duration(Line);
             }
+            if (Quest.Step==S::Choose && Quest.Asked!=0) WLGRecordings::Say(World,16);
+            if (Quest.Step==S::Question) WLGRecordings::Say(World,22);
+            if (Quest.Step==S::Yes) WLGRecordings::Say(World,23);
+            if (Quest.Step==S::Invite) WLGRecordings::Say(World,24);
+            if (Quest.Step==S::Carry) WLGRecordings::Say(World,42);
             if (!Talking() && Locked.IsValid()) Unlock(true);
             if (Quest.Step==S::Gift) Caller.Give(Pawn);
             if (Quest.Step==S::Search || Quest.Step==S::Practice)

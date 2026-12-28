@@ -14,6 +14,7 @@ class FWLGSwarmCarry
     EMovementMode PriorMode = MOVE_Walking;
     uint8 PriorCustom = 0;
     FVector From = FVector::ZeroVector, Seat = FVector::ZeroVector;
+    FVector StepAside = FVector::RightVector;
     double Duration = 0., Clock = 0., Height=154.;
     bool OverTrees=false;
 
@@ -38,6 +39,7 @@ public:
         From = Pawn->GetActorLocation();
         // FT95 FX_Rider. The pawn's origin is the centre of its capsule.
         Seat = Sled.TransformPosition(FVector(-4.5,0.,53.7));
+        StepAside = Sled.GetUnitAxis(EAxis::Y).GetSafeNormal2D();
         Seat.Z += Pawn->GetSimpleCollisionHalfHeight();
         Clock = 0.;
         const double Distance=FVector::Dist2D(From,Seat);
@@ -58,7 +60,7 @@ public:
                         ECC_Visibility,Params))
                     Height=FMath::Max(Height,Hit.ImpactPoint.Z-At.Z+Pawn->GetSimpleCollisionHalfHeight()+155.);
             }
-            // The pines have no collision. Climb clear of their crowns
+            // Only trunks block movement. Climb clear of their crowns
             // before crossing the forest, and descend over the runners.
             Height+=1340.;
             Duration=FMath::Clamp(2.6+Distance/2110.,5.6,14.);
@@ -85,11 +87,10 @@ public:
         if (auto* PC = Controller.Get()) PC->SetIgnoreMoveInput(false);
         if (auto* Pawn = Walker.Get(); Pawn && Pawn->GetWorld() && !Pawn->GetWorld()->bIsTearingDown)
         {
-            // FT95 is decorative, with no collision. Step off onto the road side
-            // under the sled cut instead of falling through the seat on resume.
+            // Step off beside the runners before chassis collision resumes.
             if (Disembark && FVector::DistSquared(Pawn->GetActorLocation(),Seat)<30.*30.)
             {
-                const FVector Side = Seat + FVector(0.,-163.,0.);
+                const FVector Side = Seat - StepAside*163.;
                 FHitResult Hit;
                 if (Pawn->GetWorld()->LineTraceSingleByChannel(Hit,Side,Side-FVector(0.,0.,410.),
                         ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(WLGStepOff),false,Pawn))

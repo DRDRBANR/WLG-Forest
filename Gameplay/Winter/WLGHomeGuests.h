@@ -1,8 +1,13 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "WLGDuckFriend.h"
 #include "WLGSwarm.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 // All coordinates are centimetres in the prologue loft. The visiting cast
 // uses separate play-world components. Nothing ever moves the original camp.
@@ -130,6 +135,8 @@ class FWLGHomeGuests
     FWLGDuckFriend Bird;
     TWeakObjectPtr<AActor> Stage,Visitors;
     TWeakObjectPtr<UMeshComponent> Guests[Count];
+    WLGContact::FStream Avoid[Count];
+    double LastClock=0.;
     bool Visible=false;
 
     static AActor* Root(UWorld* W,FVector Floor)
@@ -206,8 +213,11 @@ class FWLGHomeGuests
         }
     }
 
-    void Mingle(double T,double Clock)
+    void Mingle(double T,double Clock,APawn* Pawn)
     {
+        const double Dt=Clock-LastClock;
+        LastClock=Clock;
+        const FVector Player=Pawn->GetActorLocation()-Floor();
         // Independent, seeded loops leave breathing room around the faces.
         // The larger gestures answer the duck in a loose ripple, then fade
         // back into the idle motion. The actual cargo stays on the FT95.
@@ -245,16 +255,126 @@ class FWLGHomeGuests
             const double Size=(I%3==0 ? 4.9 : 3.8)+.61*FMath::Cos(Seed);
             const FRotator R(7.*FMath::Cos(B),-12.+28.*FMath::Cos(A)+13.*FMath::Sin(B),
                               13.*FMath::Sin(B)+8.*Lift);
+            P=Avoid[I].Divert(P,Player,Pawn->GetVelocity(),Pawn->GetActorRightVector(),Dt,I,Dt>.2);
             C->SetRelativeTransform(FTransform(R,P,FVector(Size)));
         }
     }
 
+#include "WLGTea.h"
+#include "WLGPets.h"
+#include "WLGLastLook.h"
+
+    TWeakObjectPtr<AActor> Pet;
+    FTransform Basket=FTransform::Identity;
+    bool Night=false, Warming=false;
+
+    void Gesture(const TCHAR* Name)
+    {
+        auto* Clip=Cast<UAnimSequence>(FWLGSwarm::Chatter(TEXT("EmberGold"),Name).TryLoad());
+        if (!Clip || Clip->GetPlayLength()<=0.) return;
+        for (int I=0;I<Count;++I)
+            if (auto* C=Cast<USkeletalMeshComponent>(Guests[I].Get()))
+            {
+                C->PlayAnimation(Clip,true);
+                C->SetPlayRate(.86f+.037f*(I%7));
+                C->SetPosition(FMath::Fmod(.27f*I,Clip->GetPlayLength()),false);
+            }
+    }
+
+    void Hearth(double T)
+    {
+        if (!Warming)
+        {
+            Warming=true;
+            // Both palms out, with the wings continuing to beat.
+            Gesture(TEXT("Tow"));
+            Fill(Visitors.Get(),{386.,-257.,78.},1.6f,118.f,{1.f,.46f,.19f});
+        }
+        // Keep the fire visible between two clusters. The guides from
+        // the storm have their own orbit at (379,-215,86).
+        for (int I=0;I<Count;++I)
+        {
+            auto* C=Guests[I].Get();
+            if (!C) continue;
+            const int Id=I%3==0 ? I/3 : 8+I-I/3-1;
+            const int Row=Id/8, Seat=(Id/2)%4;
+            const double Side=I%2 ? 1. : -1., Seed=I*2.399963;
+            const double A=Seed+T*(1.34+.055*(I%7));
+            const double Reach=FMath::Cos(A*.65);
+            const FVector P(406.-11.*Row+4.*Seat+3.*Reach,
+                -235.+Side*(17.+15.*Seat+4.*FMath::Cos(A)+4.*Row),
+                (Row==0 ? 72. : Row==1 ? 46. : 97.)+6.*FMath::Sin(Seed)+3.6*FMath::Sin(A));
+            const FRotator R(4.*Reach-3.*Row,-Side*(26.+13.*Seat+9.*FMath::Sin(A*.62)),6.*FMath::Sin(A));
+            C->SetRelativeTransform(FTransform(R,P,FVector((Row==0 ? 6.7 : 4.1)+.57*FMath::Cos(Seed))));
+        }
+    }
+
+    bool Midnight()
+    {
+        auto* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+        auto* Ink=LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque_OneSided.Widget3DPassThrough_Opaque_OneSided"));
+        if (!Plane || !Ink) return false;
+        auto* Sky=Part<UStaticMeshComponent>();
+        auto* M=UMaterialInstanceDynamic::Create(Ink,Sky);
+        if (!M) return false;
+        M->SetVectorParameterValue(TEXT("TintColorAndOpacity"),FLinearColor::Black);
+        Sky->SetStaticMesh(Plane);
+        Sky->SetMaterial(0,M);
+        Sky->SetRelativeTransform(FTransform(FRotator(90.,0.,0.),Theatre()+FVector(395.,0.,0.),FVector(25.)));
+        Sky->RegisterComponent();
+        Fill(Visitors.Get(),Theatre()+FVector(74.,-100.,96.),36.f,410.f,{1.f,.72f,.42f});
+        Fill(Visitors.Get(),Theatre()+FVector(89.,120.,15.),32.f,420.f,{.67f,.54f,1.f});
+        return true;
+    }
+
 public:
+    static FVector Theatre() { return FVector(0.,0.,-960.); }
+    void Evening(double T,AActor* Cat)
+    {
+        if (!Stage.IsValid() || !Visitors.IsValid()) return;
+        if (IsValid(Cat) && !Pet.IsValid()) { Pet=Cat; Basket=Cat->GetActorTransform(); }
+        Tea(T);
+        PetAnimals(T,Cat);
+        LastLook(T);
+        Hearth(T);
+    }
+
+    bool Fly(double T,double Aspect)
+    {
+        if (!Visitors.IsValid()) return false;
+        if (Warming)
+        {
+            Warming=false;
+            Gesture(TEXT("Gesture"));
+            Night=Midnight();
+        }
+        if (!Night) return false;
+        // Orbit the message in screen space, using the same waving meshes
+        // that just gathered at the fire. Scale depth and size together.
+        for (int I=0;I<Count;++I)
+        {
+            auto* C=Guests[I].Get();
+            if (!C) continue;
+            const double Seed=I*2.39996, Wave=1.86*T+Seed;
+            const double A=I*(2.*UE_DOUBLE_PI/Count)+.166*T+.078*FMath::Sin(Wave*.39);
+            const double R=.834+.070*FMath::Sin(Wave*.7)+.042*FMath::Cos(Seed);
+            const double X=211.+48.*FMath::Sin(A*2.+Seed);
+            const double Y=R*FMath::Cos(A), Z=R*FMath::Sin(A);
+            const double Scale=1./FMath::Pow(FMath::Pow(Y,6.)+FMath::Pow(Z,6.),1./6.)*R;
+            const FVector P=Theatre()+FVector(X,X*Y*Scale,X*Z*Scale/Aspect);
+            const FRotator Rot(9.*FMath::Cos(Wave),180.+39.*FMath::Sin(A)+14.*FMath::Cos(Wave),15.*FMath::Sin(Wave));
+            C->SetRelativeTransform(FTransform(Rot,P,FVector((5.95+2.06*FMath::Cos(Seed))*X/(120.*Aspect))));
+        }
+        return true;
+    }
+
     static FVector Floor() { return FVector(0.,0.,-6000.); }
     static FVector Host() { return FVector(362.,-92.,0.); }
 
     void Reset()
     {
+        if (Pet.IsValid() && Pet->GetWorld() && !Pet->GetWorld()->bIsTearingDown) Pet->SetActorTransform(Basket);
         Bird.Reset();
         for (auto A : {Stage,Visitors})
             if (A.IsValid() && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
@@ -268,6 +388,7 @@ public:
         Visitors=Root(W,Floor());
         if (!Stage.IsValid() || !Visitors.IsValid()) return;
         const bool HostReady=Irina.Build(Stage.Get(),TEXT("Irina"),Host(),24.);
+        if (HostReady) WLGContact::Box(Stage->GetRootComponent(),Host()+FVector(0,0,84),{21,22,84});
         Fill(Stage.Get(),{304.,17.,186.},10.f,260.f,{1.f,.72f,.55f});
         // Load during the threshold whiteout, reveal only on Ira's glance.
         Visitors->SetActorHiddenInGame(true);
@@ -304,6 +425,8 @@ public:
         if (!Visible)
         {
             Visitors->SetActorHiddenInGame(false);
+            if (Juice.Mesh.IsValid()) WLGContact::Box(Visitors->GetRootComponent(),{16,13,87},{22,23,87});
+            if (Ranger.Mesh.IsValid()) WLGContact::Box(Visitors->GetRootComponent(),{12,-101,87},{25,23,87});
             Bird.Begin(Pawn,At,At);
             Visible=true;
             UE_LOG(LogTemp,Display,TEXT("WLG_HOME visitors duck=%d"),int32(Bird.Visible()));
@@ -312,6 +435,6 @@ public:
         Juice.Wave(Clock,Greet,false);
         Ranger.Wave(Clock,Greet,true);
         Bird.Welcome(At,Greet);
-        Mingle(Greet,Clock);
+        Mingle(Greet,Clock,Pawn);
     }
 };

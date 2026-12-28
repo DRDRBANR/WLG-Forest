@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -40,11 +41,31 @@ class FWLGSwarm
     TArray<FVector> RoutePoints, RoutePosts;
     TArray<TWeakObjectPtr<AActor>> SledProps, RedProps;
     FTrace History[Total];
-    struct FRed { FPart Mesh; FVector Home; bool Stored; };
+    struct FRed { FPart Mesh; FVector Home; bool Stored; WLGContact::FStream Avoid{}; };
+    WLGContact::FStream Avoid[Total];
+    FVector PlayerAt=FVector::ZeroVector, PlayerVelocity=FVector::ZeroVector, Right=FVector::RightVector;
+    double FrameDt=0.;
+    bool ResetFlow=false;
+    TWeakObjectPtr<UBoxComponent> Hull[3];
+    bool SolidSled=true;
+
+    void ContactFrame(APawn* Pawn, double Dt, bool Snap, bool Solid)
+    {
+        PlayerAt=Pawn->GetActorLocation();
+        PlayerVelocity=Pawn->GetVelocity();
+        Right=Pawn->GetActorRightVector();
+        FrameDt=Dt;
+        ResetFlow=Snap;
+        if (SolidSled==Solid) return;
+        SolidSled=Solid;
+        for (auto& Box : Hull)
+            if (Box.IsValid()) Box->SetCollisionEnabled(Solid ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+    }
     TArray<FRed> Reds;
     bool Stored[Total]{};
     bool NetReady=false, FirstBot=false;
     FWLGForestLimits Forest;
+    FVector NearestRoad=FVector::ZeroVector;
     FVector HoopFrom=FVector::ZeroVector;
     FPart NoticeBoard;
     TWeakObjectPtr<UStaticMeshComponent> NoticeArm,NoticePin;
@@ -81,11 +102,11 @@ class FWLGSwarm
         return LoadObject<UStaticMesh>(nullptr, *Path);
     }
 
-    UStaticMeshComponent* Add(UStaticMesh* Mesh, FName Tag, bool Shadow = false)
+    UStaticMeshComponent* Add(UStaticMesh* Mesh, FName Tag, bool Shadow = false, USceneComponent* Parent = nullptr)
     {
         AActor* Owner = Rig.Get();
         auto* C = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
-        C->SetupAttachment(Owner->GetRootComponent());
+        C->SetupAttachment(Parent ? Parent : Owner->GetRootComponent());
         C->SetMobility(EComponentMobility::Movable);
         C->SetCanEverAffectNavigation(false);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -142,7 +163,11 @@ private:
 
     bool Spawn(UWorld* World)
     {
-        auto* Body = Prop(TEXT("FT95_Edit"));
+        auto* Chassis = Prop(TEXT("FT95_Frame"));
+        auto* Toy = Prop(TEXT("FT95_Hare"));
+        auto* Key = Prop(TEXT("FT95_Key"));
+        const bool Split = Chassis && Toy && Key;
+        auto* Body = Split ? Chassis : Prop(TEXT("FT95_Edit"));
         auto* Amber = Prop(TEXT("EmberGold"));
         auto* Violet = Prop(TEXT("EmberViolet"));
         auto* Cord = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -168,6 +193,16 @@ private:
             NoticePin->SetMaterial(0,Ad->GetMaterial(Ad->GetMaterialIndex(TEXT("M_Brass"))));
         }
         Sled = Add(Body, TEXT("WLG_Sled"), true);
+        if (Split)
+        {
+            Hare=Add(Toy,TEXT("WLG_Hare"),true,Sled.Get());
+            WindKey=Add(Key,TEXT("WLG_WindKey"),true,Hare.Get());
+            WindKey->SetRelativeLocation(FVector(0.,4.5,6.));
+        }
+        // Local centimetres on FT95. Scale and slope come from the chassis.
+        Hull[0]=WLGContact::Box(Sled.Get(),{-6.,0.,24.},{82.,42.,24.});
+        Hull[1]=WLGContact::Box(Sled.Get(),{-77.,0.,62.},{11.,39.,19.});
+        Hull[2]=WLGContact::Box(Sled.Get(),{88.,0.,15.},{15.,34.,12.});
         auto* Spark = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
         auto* Glow = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Story/Materials/M_WLGSwarmGlow.M_WLGSwarmGlow"));
         auto* Trail = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Story/Materials/M_WLGSwarmTrail.M_WLGSwarmTrail"));
@@ -264,6 +299,45 @@ private:
         if (!C->IsVisible()) C->SetVisibility(true);
     }
 
+    // The plate and the key are rigid meshes with the authored FT95 pivots.
+    // Drive them from chassis travel, including the escape, snow tow and loft.
+    FPart Hare, WindKey;
+    struct FWindup
+    {
+        double Drive=0., Phase=0., Turn=0., Height=0., Pitch=0.;
+        void Advance(double CmPerSecond, double Dt, bool Snap)
+        {
+            if (Snap) { Drive=Phase=Height=Pitch=0.; return; }
+            if (Dt<=0.) return;
+            const double Target=FMath::SmoothStep(6.,145.,CmPerSecond);
+            Drive+=(Target-Drive)*(1.-FMath::Exp(-Dt*(Target>Drive ? 10. : 17.)));
+            if (Drive<.002 && Target==0.) { Drive=Phase=Height=Pitch=0.; return; }
+            const double Fast=FMath::SmoothStep(110.,550.,CmPerSecond);
+            Phase=FMath::Fmod(Phase+Dt*(1.55+.67*Fast),1.);
+            // Short rest on the skis between hops. The pitch envelope is
+            // smaller than the clearance even at the tips of the runners.
+            const double U=FMath::Min(1.,Phase/.72);
+            const double Pulse=FMath::Square(FMath::Sin(UE_DOUBLE_PI*U));
+            Height=(1.34+.68*Fast)*Drive*Pulse;
+            Pitch=Height*2.35*FMath::Cos(UE_DOUBLE_PI*U);
+            Turn=FMath::Fmod(Turn+Dt*Drive*(174.+106.*Fast)*(1.+.22*Pulse),360.);
+        }
+    } Spring;
+
+    void MoveSled(const FTransform& Frame,double Dt,bool Snap=false)
+    {
+        auto* Chassis=Sled.Get();
+        const double Delta=FVector::Dist2D(Chassis->GetComponentLocation(),Frame.GetLocation());
+        Snap=Snap || !Chassis->IsVisible() || Delta>180.;
+        Pose(Chassis,Frame.GetLocation(),Frame.GetRotation(),Frame.GetScale3D());
+        if (!Hare.IsValid() || !WindKey.IsValid()) return;
+        Spring.Advance(Dt>0. ? Delta/Dt : 0.,Dt,Snap);
+        Hare->SetRelativeLocationAndRotation(FVector(58.8,24.2,43.9+Spring.Height),
+                                             FRotator(Spring.Pitch,0.,0.));
+        WindKey->SetRelativeRotation(FRotator(-Spring.Turn,0.,0.));
+        if (!Hare->IsVisible()) Hare->SetVisibility(true,true);
+    }
+
     static double Surface(APawn* Pawn, const FVector& P)
     {
         FHitResult Hit;
@@ -298,7 +372,8 @@ public:
             if (It->ActorHasTag(TEXT("WLG_Sleds"))) SledProps.Add(*It);
         }
         TArray<FString> Rows;
-        const FString Path = FPaths::ProjectSavedDir()/TEXT("WLG/SwarmRoute.txt");
+        FString Path = FPaths::ProjectContentDir()/TEXT("WLG/SwarmRoute.txt");
+        if (!FPaths::FileExists(Path)) Path = FPaths::ProjectSavedDir()/TEXT("WLG/SwarmRoute.txt");
         FFileHelper::LoadFileToStringArray(Rows,*Path);
         RoutePoints.Reserve(Rows.Num());
         for (const FString& Row : Rows)
@@ -393,9 +468,12 @@ private:
             const float Key = Road->FindInputKeyClosestToWorldLocation(Foot);
             const double Along = Road->GetDistanceAlongSplineAtSplineInputKey(Key);
             const auto World = ESplineCoordinateSpace::World;
-            const FVector Nearest = Road->GetLocationAtDistanceAlongSpline(float(Along),World);
+            // Refresh even after the sled parks. Rescue distance is measured
+            // from the road beside Denis, not the runners left behind.
+            NearestRoad = Road->GetLocationAtDistanceAlongSpline(float(Along),World);
+            const double SideSquared = FVector::DistSquared2D(Foot,NearestRoad);
             // Hysteresis keeps a footstep on the verge from toggling the brake.
-            const bool On = FWLGForestLimits::Follows(FVector::DistSquared2D(Foot,Nearest),OnRoad);
+            const bool On = FWLGForestLimits::Follows(SideSquared,OnRoad);
             if (On != OnRoad) UE_LOG(LogTemp,Display,TEXT("WLG_SWARM onroad=%d s=%.1f"),int32(On),Travel);
             OnRoad = On;
             if (On || (Snap && !Dock)) Progress = Along;
@@ -404,6 +482,9 @@ private:
             if (AtBottom && (Dock || Snap || (On && (Along>Travel+463. || Along<Travel-285.)))) AtBottom=false;
             const bool Park = Dock || ((!On || AtBottom) && Parking>=1.);
             double Goal = FMath::Max(0., Along - 463.);
+            // Walking back to inspect the seat must not send it rolling
+            // backwards at exactly the same pace. Keep its place on the rail.
+            if (!Snap && !Park && Goal<Travel && Along>=Travel-215.) Goal=Travel;
             if (AtBottom) Goal=Travel;
             if (Park)
                 Goal = Road->GetDistanceAlongSplineAtSplineInputKey(
@@ -412,7 +493,13 @@ private:
             // Seed from the closest road point instead of sending the load
             // back to the forest entrance. Normal off-road stops keep braking.
             if (Start || (Snap && On && !Park && !AtBottom)) Travel = Goal;
-            else if (On || Park) Travel += FMath::Clamp((Goal-Travel)*(1.-FMath::Exp(-5.5*Dt)),-600.*Dt,600.*Dt);
+            else if (On || Park)
+            {
+                const double Drive=FMath::Clamp((Goal-Travel)*(1.-FMath::Exp(-5.5*Dt)),-600.*Dt,600.*Dt);
+                // Park may send the sled past Denis during the ranger scene.
+                // Brake on the rail and resume once he steps off its path.
+                Travel += SolidSled ? FWLGForestLimits::Brake(Drive,Along-Travel,SideSquared) : Drive;
+            }
             if (Park)
             {
                 if (FMath::Abs(Goal-Travel)<1.) Travel = Goal;
@@ -590,6 +677,7 @@ private:
                 const FRotator Hover(7.*FMath::Sin(A*2.),-86.+93.*FMath::Sin(A),14.*FMath::Cos(A*2.4));
                 Face=FQuat::Slerp(Face,Hover.Quaternion(),Fly);
             }
+            if (!Racing) Chest=Avoid[I].Divert(Chest,PlayerAt,PlayerVelocity,Right,FrameDt,I,ResetFlow);
             Pose(Flyers[I].Get(), Chest - Face.RotateVector(FVector(0.,0.,5.8)), Face, FVector(3.7+.8*Join));
             for (int32 Hand=0; Hand<2; ++Hand)
             {
@@ -645,6 +733,7 @@ private:
         const FVector Bow = Frame.TransformPosition(FVector(106.,-32.,99.+4.*FMath::Sin(Clock*2.7)));
         FVector P = FMath::Lerp(Bow,Cushion,U);
         P += Frame.TransformVectorNoScale(FVector(0.,-48.*Arc,78.*Arc+5.*Peek));
+        if (!Racing) P=Avoid[Pullers].Divert(P,PlayerAt,PlayerVelocity,Right,Dt,Pullers,ResetFlow);
         const FRotator Lean(12.*U+14.*Peek,-142.+132.*U+18.*Peek,21.*Arc-9.*Peek);
         // Borrow the seat light for the warm reflection on the willow bank.
         const bool BankLight=Hook<1. && !Lost;
@@ -990,19 +1079,22 @@ private:
             {
                 // Advect with the lift itself. A follower limited to 425 cm/s
                 // would drop behind the player during the 800 cm/s rescue.
-                const FVector At = C->GetComponentLocation()+CarryStep;
+                const FVector At = C->GetComponentLocation()-Avoid[I].Applied+CarryStep;
                 P = At + ((P-At)*(1.-FMath::Exp(-16.*Dt))).GetClampedToMaxSize(1150.*Dt);
                 Velocity[I] = FVector::ZeroVector;
             }
             else if (Continue)
             {
-                const FVector At = C->GetComponentLocation();
+                const FVector At = C->GetComponentLocation()-Avoid[I].Applied;
                 const double Limit = Gather<1. ? 605. : RelayActive ? 485. : 425.;
                 const FVector Wanted = ((P-At)*5.2).GetClampedToMaxSize(Limit);
                 Velocity[I] = FMath::Lerp(Velocity[I],Wanted,1.-FMath::Exp(-11.*Dt));
                 P = At + Velocity[I]*Dt;
             }
             else Velocity[I] = FVector::ZeroVector;
+            if (!Carrier && !Racing)
+                P=Avoid[I].Divert(P,PlayerAt,PlayerVelocity,Right,Dt,I,!Continue);
+            else Avoid[I]={};
             FRotator Face = (Centre-P).Rotation();
             Face.Pitch = FMath::Clamp(Face.Pitch, -12., 12.);
             Face.Roll = 16.*FMath::Sin(T*4.);
@@ -1053,6 +1145,7 @@ private:
             FWLGForestStops::Hang(NoticeArm.Get(),NoticePin.Get());
             // Ad is authored from the nail, 42 cm above its bottom edge.
             Pose(NoticeBoard.Get(),Sign+FVector(0.,0.,44.),Out.Rotation().Quaternion(),FVector(2.1));
+            WLGContact::Box(NoticeBoard.Get(),{0.,0.,-20.},{1.5,26.,22.});
             FWLGForestStops::Light(Rig.Get(),Sign+Out*86.+FVector(0.,0.,24.),1.8f);
             UE_LOG(LogTemp,Display,TEXT("WLG_TRAIL notice at %s"),*Sign.ToString());
         }
@@ -1083,11 +1176,12 @@ private:
             else if (Teaching)
                 P=Eye+View.RotateVector(FVector(111.+3.*FMath::Cos(A),-23.+5.*FMath::Sin(A),6.*FMath::Sin(A*1.55)-5.));
             const bool Flying=R.Mesh->IsVisible() && !Snap;
-            const FVector From=Flying ? R.Mesh->GetComponentLocation() :
+            const FVector From=Flying ? R.Mesh->GetComponentLocation()-R.Avoid.Applied :
                 Visit && Speak ? Eye+View.RotateVector(FVector(165.,195.,84.)) : P;
             const FVector Lead=Visit && Flying ? Shift : FVector::ZeroVector;
             const double Rate=Speak || Guide ? 5. : 10.;
             P=From+Lead+((P-From-Lead)*(1.-FMath::Exp(-Rate*Dt))).GetClampedToMaxSize(485.*Dt);
+            P=R.Avoid.Divert(P,PlayerAt,PlayerVelocity,Right,Dt,I,!Flying);
             Pose(R.Mesh.Get(),P,FRotator(3.,(Eye-P).Rotation().Yaw,13.*FMath::Sin(A)).Quaternion(),FVector(Visit ? 4.3 : 5.));
         }
     }
@@ -1097,7 +1191,8 @@ public:
     {
         if (Metres<=0. || !Rig.IsValid() || !Sled.IsValid() || Gather<1. || Racing) return false;
         const FVector P=Pawn->GetActorLocation();
-        if (!Forest.AtEdge(P.X,P.Y,Metres)) return false;
+        const bool Halfway=Track.IsValid() && Forest.HalfwayToEdge(P.X,P.Y,NearestRoad.X,NearestRoad.Y);
+        if (!Halfway && !Forest.AtEdge(P.X,P.Y,Metres)) return false;
         // Hold the final two metres even during a catch, a cut, or the
         // debounce. The capsule must stay over snow until the escort arrives.
         const FVector Safe(FMath::Clamp(P.X,Forest.MinX+200.,Forest.MaxX-200.),
@@ -1205,11 +1300,12 @@ public:
         Gather=Calm=Hook=1.;
         Lost=Joined=Convoy=NetReady=false;
         Racing=true;
+        ContactFrame(Pawn,Dt,true,false);
         Speed=FMath::SmoothStep(16.05,16.9,T)*(1.-FMath::SmoothStep(21.,21.65,T));
         const double Lift=FMath::SmoothStep(15.42,16.58,T)*(1.-FMath::SmoothStep(20.3,21.,T));
         Base=Frame.GetLocation();
         const FVector Centre=Base+FVector(0.,0.,95.);
-        Pose(Sled.Get(),Base,Frame.GetRotation(),Frame.GetScale3D());
+        MoveSled(Frame,Dt);
         Hitch(Frame,117.+Lift*116.,Centre);
         for (int32 I=Pullers; I<Total; ++I)
         {
@@ -1264,7 +1360,8 @@ public:
             Lantern->SetAttenuationRadius(236.f);
         }
         const FTransform Frame=SnowTow(Pawn,Foot,Dt,Snap);
-        Pose(Sled.Get(),Frame.GetLocation(),Frame.GetRotation(),Frame.GetScale3D());
+        ContactFrame(Pawn,Dt,Snap,true);
+        MoveSled(Frame,Dt,Snap);
         const FVector Centre=Pawn->GetPawnViewLocation();
         Hitch(Frame,121.,Centre);
         Spray(Pawn,Frame);
@@ -1339,8 +1436,9 @@ public:
         Speed=.56*FMath::SmoothStep(1.6,2.,T)*(1.-FMath::SmoothStep(5.2,6.3,T));
         Calm=FMath::SmoothStep(5.,6.6,T);
         const FTransform Frame=HallPose(T);
+        ContactFrame(Pawn,Dt,Start,T>=6.3);
         Base=Frame.GetLocation();
-        Pose(Sled.Get(),Base,Frame.GetRotation(),Frame.GetScale3D());
+        MoveSled(Frame,Dt,Start);
         SeatLight->SetWorldLocation(Frame.TransformPosition(FVector(-52.,59.,131.)));
         SeatLight->SetIntensity(float(4.5-2.8*Calm));
         Lantern->SetIntensity(float(2.42-1.32*Calm));
@@ -1398,6 +1496,8 @@ public:
         Reply = FMath::FInterpTo(Reply,Speaking ? .7+.3*FMath::Sin(Clock*16.) : 0.,Dt,12.);
         const FVector CarryStep = Foot-Last;
         Racing=Descent!=nullptr;
+        const bool PullingOut=Intro>=FWLGPrologue::PullAt && Intro<FWLGPrologue::OnRoadAt;
+        ContactFrame(Pawn,Dt,Snap,!Racing && !Carrying && !Frozen && !PullingOut);
         if (Racing)
         {
             Base=Descent->Frame.GetLocation();
@@ -1417,7 +1517,7 @@ public:
         if (Frozen) { Last=Foot; Speed=0.; AtBottom=true; }
         NetReady=Lure && !Lost && !Joined;
         FirstBot=NeedBot && !Reds.IsEmpty();
-        Pose(Sled.Get(), Frame.GetLocation(), Frame.GetRotation(), Frame.GetScale3D());
+        MoveSled(Frame,Dt,Snap);
         const FVector Centre = Pawn->GetPawnViewLocation();
         RedFlight(Centre,Pawn->GetViewRotation().Quaternion(),Dt,Snap,CarryStep,Quest);
         Hitch(Frame,FMath::Clamp(Centre.Z-Foot.Z,130.,195.),Centre);

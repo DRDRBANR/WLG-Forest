@@ -3,6 +3,7 @@ from pathlib import Path
 import math
 import re
 import runpy
+import struct
 import unittest
 
 HERE = Path(__file__).parent
@@ -21,12 +22,32 @@ def blocks():
 class CabinTest(unittest.TestCase):
     def test_props_and_walls(self):
         collision = list(blocks())
-        self.assertEqual(len(collision), 23)
+        self.assertEqual(len(collision), 21)
         for part in INTERIOR['BLOCKS']:
             self.assertIn(part, collision)
         self.assertIn(((420, 0, 251), (28, 150, 74), 0), collision)
         self.assertIn(((420, -215, 144), (28, 280, 288), 0), collision)
         self.assertIn(((420, 215, 144), (28, 280, 288), 0), collision)
+        self.assertNotIn(((504, -190, 45), (130, 85, 90), 0), collision)
+        self.assertNotIn(((-354, -20, 31), (94, 66, 62), 0), collision)
+
+    def test_firewood_removed_from_model(self):
+        read = runpy.run_path(str(HERE / 'build_meshes.py'))['_read']
+        doc, raw = read(HERE.parents[1] / 'Blender/Cabin/SM_WLG_Cabin.glb')
+        # The two piles were baked into the shell. Check the space above
+        # the floor in glTF metres, leaving the snow by the railing intact.
+        for part in doc['meshes'][0]['primitives']:
+            material = doc['materials'][part['material']]['name']
+            if material == 'M_Cabin_Powder':
+                continue
+            pos = doc['accessors'][part['attributes']['POSITION']]
+            view = doc['bufferViews'][pos['bufferView']]
+            start = view.get('byteOffset', 0) + pos.get('byteOffset', 0)
+            for x,z,y in struct.iter_unpack('<fff', raw[start:start+12*pos['count']]):
+                porch = 4.5<x<5.5 and -2.22<y<-1.58 and .045<z<.74
+                stove = -4.01<x<-3.11 and -.54<y<.13 and .02<z<.65
+                if porch or stove:
+                    self.fail((material, x, y, z))
 
     def test_walk_surface(self):
         # Conservative upright cylinder, also test walking off-centre.

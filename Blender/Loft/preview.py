@@ -62,11 +62,11 @@ for mat in bpy.data.materials:
         shader.inputs['Metallic'].default_value=0
         shader.inputs['Roughness'].default_value=.06
         shader.inputs['IOR'].default_value=1.12
-    if mat.name in ('M_Loft_Amber','M_Loft_Crimson','M_Loft_Moon'):
+    if mat.name in ('M_Loft_Amber','M_Loft_Moon'):
         shader.inputs['Emission Strength'].default_value=5 if mat.name!='M_Loft_Moon' else 2
     if mat.name.startswith('M_Loft_'):
         tex=next((n for n in mat.node_tree.nodes if n.type=='TEX_IMAGE'),None)
-        if tex and mat.name!='M_Loft_Dusk':
+        if tex and mat.name not in ('M_Loft_Dusk','M_Loft_Crimson'):
             bump=mat.node_tree.nodes.new('ShaderNodeBump')
             bump.location=(-125,-360)
             bump.inputs['Distance'].default_value=.012 if 'Brick' in mat.name else .002
@@ -92,28 +92,31 @@ def light(name,pt,color,watts,size,target=None,width=None):
     else: data.shadow_soft_size=size
     return obj
 
-warm=(1,.674,.397)
+warm=(1,.59,.325)
 cool=(.376,.626,1.)
 for y in (208,450):
-    light('Winter light',(-8,y,153),cool,154,2,(327,y,118),1.2)
-    light('Sky reflection',(70,y,176),cool,23,.46)
-for y in (158,459,778): light('Pendant',(369,y,317),warm,84,.31)
-light('Kitchen bounce',(395,775,247),warm,94,2.4,(407,884,125),.5)
-for x in (350,466): light('Island light',(x,642,189),warm,30,.19)
-light('Accent',(401,880,291),(1,.076,.027),15,.38)
+    light('Winter light',(-8,y,153),cool,93,2,(327,y,118),1.2)
+    light('Sky reflection',(70,y,176),cool,14,.46)
+for y in (158,459,778): light('Pendant',(369,y,317),warm,24,.31)
+light('Kitchen bounce',(395,775,247),warm,36,2.4,(407,884,125),.5)
+for x in (350,466): light('Island light',(x,642,189),warm,17,.19)
+for x in (302,364):
+    light('WLG neon',(x,873,303),(1,.004,.024),3.2,.23)
+light('WLG neon',(333,876,259),(1,.006,.03),2.3,.20)
+for x in (262,523): light('Candles',(x,30,74),(1,.39,.102),1.2,.09)
 light('Fire',(111,685,86),(1,.179,.034),13,.08)
-light('Hearth wash',(172,735,238),warm,62,.89,(22,655,129),1.2)
-light('Walnut',(821,149,257),warm,137,2.08,(827,20,115),1.02)
-light('Entryway',(853,380,211),warm,100,1.3,(974,470,140))
-light('Radio',(1026,551,169),warm,16,.22)
-light('Hall',(725,445,177),warm,27,.45)
+light('Hearth wash',(172,735,238),warm,31,.89,(22,655,129),1.2)
+light('Walnut',(821,149,257),warm,86,2.08,(827,20,115),1.02)
+light('Entryway',(853,380,211),warm,63,1.3,(974,470,140))
+light('Radio',(1026,551,169),warm,11,.22)
+light('Hall',(725,445,177),warm,19,.45)
 light('Bath',(909,734,202),(.8,.92,1),88,1.82,(885,748,10))
-light('TV glow',(390,41,131),cool,29,1.9,(389,321,103),.9)
-light('Sofa softbox',(362,176,302),(1,.74,.5),156,2.15,(373,327,68))
-light('Ridge bounce',(456,430,266),(1,.72,.48),160,3.8,(420,435,486))
-light('Partition',(543,470,232),warm,74,1.9,(640,355,128))
-light('Northern gable',(386,137,251),warm,80,2.25,(398,0,205),.57)
-light('Window side',(168,270,238),(1,.77,.62),62,1.8,(4,275,218),1.52)
+light('TV glow',(390,41,131),cool,18,1.9,(389,321,103),.9)
+light('Sofa softbox',(362,176,302),(1,.74,.5),69,2.15,(373,327,68))
+light('Ridge bounce',(456,430,266),(1,.72,.48),47,3.8,(420,435,486))
+light('Partition',(543,470,232),warm,39,1.9,(640,355,128))
+light('Northern gable',(386,137,251),warm,37,2.25,(398,0,205),.57)
+light('Window side',(168,270,238),(1,.77,.62),34,1.8,(4,275,218),1.52)
 
 cams={}
 def camera(name,pos,target,fov=84):

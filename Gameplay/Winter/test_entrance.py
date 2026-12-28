@@ -1,10 +1,12 @@
 """Run the same prologue state machine that ships in the Temporal plugin."""
+import csv
 import json
 import runpy
 import math
 import re
 import shutil
 import unittest
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -107,12 +109,21 @@ int main() {
         static_assert(FWLGPrologue::CallAt < FWLGPrologue::HitchAt);
         static_assert(FWLGPrologue::HitchAt < FWLGPrologue::PullAt);
         static_assert(FWLGPrologue::PullAt < FWLGPrologue::OnRoadAt);
+        static_assert(p.GrabAt < p.SnapAt && p.SnapAt < p.ReleaseAt && p.ReleaseAt < p.ImpactAt);
+        static_assert(p.ImpactAt+.57f < p.LogsAt && p.LogsAt < p.StandAt);
+        static_assert(p.WarnAt < p.ReplyAt && p.ReplyAt < p.BotsAt);
         auto tick = [&](bool use=false, bool near=false, bool cross=false) {
             auto last = p.Line();
             bool reply = p.Answer;
             p.Tick(1.f/fps,{use,near,cross});
             if (p.Line()!=last && p.Line()!=L::None) ++lines[int(p.Line())];
             if (reply!=p.Answer) ++answered;
+            if (p.Beat==B::Splinter && p.T<p.LogsAt) assert(p.Line()==L::None);
+            if (p.PlayingShot()) {
+                assert(p.Answer==(p.T>=p.ReplyAt));
+                if (p.Line()==L::Warn) assert(!p.Answer);
+                if (p.Line()==L::Bots) assert(p.Answer);
+            }
             if (p.Inside()) assert(!p.VisibleRack());
             if (!p.Inside()) assert(p.HasRadio);
         };
@@ -130,10 +141,16 @@ int main() {
         assert(p.Beat==B::Basket);
         tap(); assert(p.Beat==B::Splinter && p.Hold());
         wait(B::Desk);
-        tick(true,false); assert(!p.PlayingShot());
-        tap(); assert(p.PlayingShot() && p.Hold());
+        assert(p.Hold() && p.TwigTime()>=p.StandAt);
+        auto walk=p;
+        while(walk.Beat==B::Desk && walk.T<p.WalkTime+.2f)
+            walk.Tick(1.f/fps,{false,true,false});
+        assert(walk.PlayingShot() && walk.Hold()); // no second key press
+        while(p.Hold()) tick(false,false);
+        assert(p.Beat==B::Desk && !p.Hold()); // blocked aisle
+        tick(false,true); assert(p.PlayingShot() && p.Hold());
         for(int i=0; i<fps*30 && !p.Answer; ++i) tick(true,true);
-        assert(p.Answer && p.PlayingShot() && p.T>=4.15f && p.T<4.26f);
+        assert(p.Answer && p.PlayingShot() && p.T>=p.ReplyAt && p.T<p.ReplyAt+.11f);
         for(int i=0; i<fps*20; ++i) tick(true,true);
         assert(answered==1 && p.Beat==B::Radio && !p.HasRadio && !p.Hold());
         tap(); assert(p.HasRadio && p.Beat==B::Door);
@@ -187,6 +204,40 @@ int main() {
         self.assertNotIn('SetControlRotation',crossing)
         self.assertIn('Portal.Transfer();',crossing)
 
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
+    def test_folded_dryer_on_trail(self):
+        stops = (HERE / "WLGForestStops.h").read_text(encoding="utf-8")
+        def xy(name):
+            match = re.search(r"static FVector " + name + r"\(\).*?FVector\((.*?)\)", stops)
+            return tuple(map(float, match[1].split(",")[:2]))
+        rack = [a+b for a,b in zip(xy("RackTree"), xy("Rack"))]
+        layout = json.loads((HERE.parents[1] / "Data/Boreal/Layout_Story.json").read_text(encoding="utf-8-sig"))
+        road = [math.dist(rack, [100*x for x in p[:2]])**2 for p in layout["paths"][0]]
+        hud = (HERE / "WLGFieldHUD.h").read_text(encoding="utf-8")
+        cue = hud[hud.index("struct FWLGDryerCue"):hud.index("struct FWLGFieldHUD")]
+        run = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
+        run("#include <cassert>\n" + cue + "\nconstexpr double road[]={" +
+            ",".join(map(str, road)) + r"""};
+int main(){
+    FWLGDryerCue c;
+    // Do not spend the line on a distant bypass or a cutscene.
+    assert(!c.Tick(.1,1400.*1400.,true));
+    assert(!c.Tick(.1,200.*200.,false));
+    assert(!c.Tick(0.,200.*200.,true));
+    int calls=0;
+    for(double d : road) if(c.Tick(.016,d,true)) ++calls;
+    assert(calls==1);
+    for(int i=0;i<300;++i) assert(!c.Tick(.016,100.,true));
+    assert(!c.Tick(.016,10000000.,true));
+    assert(!c.Tick(.016,25.,true));
+    assert(c.Left==0.);
+    c={};
+    assert(c.Tick(.016,250.*250.,true));
+    assert(!c.Tick(2.,10000000.,true) && c.Left>0.);
+    assert(!c.Tick(1.,10000000.,true) && c.Left==0.);
+}
+""")
+
     def test_trail_props_are_mounted_on_existing_trees(self):
         layout = json.loads((HERE.parents[1] / "Data/Boreal/Layout_Story.json").read_text(encoding="utf-8-sig"))
         stops = (HERE / "WLGForestStops.h").read_text(encoding="utf-8")
@@ -209,14 +260,23 @@ int main() {
         self.assertIn('Flow.VisibleRack()',source)
         self.assertNotIn('WLGRackLook',source)
         self.assertIn('Foley.Murmur',source)
+        speech = source.split('void Speak(')[1].split('case ELine::Where:')[0]
+        self.assertNotIn('Foley.Murmur', speech)
         self.assertEqual(source.count('Foley.Glass(World)'),1)
         self.assertIn('if (!Answer && Flow.Answer) Foley.Glass(World)',source)
+        lines = ('Пора сходить за дровами в «Пятёрочку».', 'Чат, я за дровами отойду.',
+                 'Чёрт, опять боты сидят.', 'Очень смешно, чат…', 'Ладно, сидите, скоро вернусь.')
+        self.assertEqual(sorted(map(source.index, lines)), list(map(source.index, lines)))
+        self.assertNotIn('В чате   •',source)
         self.assertIn('Portal.Transfer(',source)
         lines = ('Где я? Лес?', 'Мы не что! Мы кто! Мы твои чатерсы!',
                  'Сразу и не признал…', 'Мне нужно на лесопилку за дровами.',
                  'Мы пойдём с тобой!', 'Вот, возьми варежки, чтобы согреться.', 'Мы с тобой!')
         self.assertEqual(sorted(map(source.index, lines)), list(map(source.index, lines)))
         self.assertNotIn('О, вот где она!',source)
+        self.assertIn('Ах, вот где она!',plugin)
+        self.assertIn('TEXT("VO_12b"),WLGSoundMix::Voice',plugin)
+        self.assertIn('Field.Dryer.Tick(Dt,RackDistance,CanNoticeRack)',plugin)
         self.assertIn('Foley.Chime(World)',source)
         self.assertNotIn('Снять клетчатую рубашку',source)
         self.assertIn('Show(Laundry,false)',source)
@@ -227,3 +287,35 @@ int main() {
         self.assertIn('FWLGForestStops::Fold(',swarm)
         self.assertIn('Prop(TEXT("Ad"))',swarm)
         self.assertIn('WLG_Story',source)
+
+    def test_chat_after_warning(self):
+        stream = (HERE / 'WLGStream.h').read_text(encoding='utf-8')
+        self.assertNotIn('Text(', stream.split('void UpdateChat(')[1])
+        self.assertIn('Flow.T-FWLGPrologue::ReplyAt', stream)
+        with (HERE.parents[1] / 'Tools/ChatFilm/messages.csv').open(encoding='utf-8-sig', newline='') as f:
+            chat = list(csv.DictReader(f))
+        self.assertTrue(all(None not in row for row in chat))
+        self.assertEqual(chat[1]['body'], 'о, снег!')
+        messages = [(r['delay'], r['viewer'], r['body']) for r in chat[5:]]
+        self.assertEqual([body for _, _, body in messages[:2]], ['10010', '1001110'])
+        self.assertGreaterEqual(len(messages), 12)
+        self.assertTrue(all(set(body) == {'0', '1'} for _, _, body in messages))
+        times = [float(t) for t, _, _ in messages]
+        self.assertEqual(times, sorted(set(times)))
+        self.assertEqual(times[0], 0.)
+        self.assertLess(times[4], 1.1)
+        self.assertLess(times[-1], 13.6-4.15)
+
+        film = (HERE / 'WLGChatFilm.h').read_text(encoding='ascii')
+        def packet(key):
+            return map(int, re.search(key + r'\[\] = \{([^}]+)\}', film)[1].split(','))
+        width, height, header, full, fps = [int(re.search(key + r' = (\d+);', film)[1])
+            for key in ('Width','Height','Header','FullHeight','FPS')]
+        offsets = list(packet('Offsets'))
+        self.assertEqual(len(offsets), 1 + round(7.5 * fps))
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertEqual((offsets[0], offsets[-1]), (0, full-height))
+        for i, t in enumerate(times):
+            self.assertAlmostEqual(offsets[round(t*fps)], i*(height-header)/5, delta=6)
+        for lang in ('Ru', 'En', 'Neural'):
+            self.assertEqual(len(zlib.decompress(bytes(packet(lang)))), width*full*4)

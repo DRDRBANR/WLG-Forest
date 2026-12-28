@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "CoreMinimal.h"
 #include "Camera/CameraActor.h"
@@ -178,6 +179,9 @@ class FWLGRanger
             return;
         }
         RestHead = C->BoneSpaceTransforms[Head].GetRotation();
+        WLGContact::Box(C,{0.,0.,22.},{44.,21.,22.});
+        WLGContact::Box(C,{0.,12.,76.},{24.,28.,62.});
+        WLGContact::Box(C,{68.,51.,21.},{25.,24.,21.});
         Jaw = C->GetBoneIndex(TEXT("jaw"));
         if (C->BoneSpaceTransforms.IsValidIndex(Jaw))
             RestJaw = C->BoneSpaceTransforms[Jaw].GetRotation();

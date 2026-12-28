@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/AudioComponent.h"
+#include "WLGSoundMix.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -15,7 +16,8 @@ namespace WLGFoleyDSP
 {
     constexpr int Rate = 24000;
     constexpr float Pi = 3.14159265f;
-    enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot, Count };
+    enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot,
+                      FrozenTap, IceStrain, IceBreak, Quench, StormBell, Count };
 
     inline float Ease(float T)
     {
@@ -150,10 +152,154 @@ namespace WLGFoleyDSP
         }
     }
 
+    // The stuck key gives a shallow knock. Only the fracture lets the switch
+    // travel far enough to bottom out, 120 ms after the first split.
+    inline float KeyImpact(float T, float Noise, float Flex, bool Bottom)
+    {
+        if (T<=0.f || T>.14f) return 0.f;
+        const float A = T*(2.f*Pi)*Flex;
+        const float Body = (.53f*std::sin(A*(Bottom ? 254.f : 419.f))
+                          + .32f*std::sin(A*814.f))*std::exp(-110.f*T);
+        const float Tick = Noise*std::exp(-390.f*T);
+        const float Ring = std::sin(A*2587.f)*std::exp(-32.f*T);
+        return Ease(T*1800.f)*Ease((.14f-T)*100.f)*
+            (Bottom ? 1.52f*Body+.91f*Tick+.046f*Ring : .54f*Body+.29f*Tick+.061f*Ring);
+    }
+
+    inline void Ice(std::int16_t* Out, int Count, ECue Kind, int Variant)
+    {
+        const bool Split = Kind==ECue::IceBreak;
+        FNoise Noise{0x9aca31u+113u*std::uint32_t(Variant)+std::uint32_t(Kind)};
+        const float Flex=1.f+.083f*Noise.Next();
+        FBand Sheet, Edge, Flake;
+        Sheet.Tune(291.f,134.f);
+        Edge.Tune(1630.f,751.f);
+        float Chip=0.f;
+        int Next=Split ? 0 : Rate/48;
+        for (int I=0; I<Count; ++I)
+        {
+            const float T=float(I)/Rate;
+            const float N=Noise.Next();
+            float V;
+            if (Kind==ECue::FrozenTap)
+                V=KeyImpact(T,N,Flex,false);
+            else
+            {
+                // Cracks bunch up as the ice strains. After release the
+                // impacts scatter, leaving only tiny bright chips at the end.
+                const float Stress=Split ? std::exp(-4.9f*T) : Ease(T*2.f);
+                if (I==Next)
+                {
+                    Chip=(.78f+.27f*Noise.Next())*(.22f+.78f*Stress);
+                    Flake.Tune(4020.f+1180.f*Noise.Next(),218.f+170.f*Noise.Next());
+                    Next+=int(Rate*(.009f+.044f*(1.f-Stress))*(1.f+.66f*Noise.Next()));
+                }
+                Chip*=.992f;
+                const float Rumble=Sheet.Filter(N);
+                const float Crackle=Edge.Filter(N);
+                const float Chips=Flake.Filter(Chip*N);
+                V=Chip*(1.16f*Crackle+.17f*N)+1.4f*Chips;
+                if (Split)
+                {
+                    V+=std::exp(-28.f*T)*(2.2f*Rumble+.65f*Crackle);
+                    V+=KeyImpact(T-.12f,N,1.f,true);
+                    V*=std::exp(-1.3f*T);
+                }
+                else V=.74f*V+.58f*Stress*Rumble;
+            }
+            Out[I]=Sample(V*Ease(float(I)/24.f)*Ease(float(Count-1-I)/288.f));
+        }
+    }
+
+    // LS_Lights only. Keep the existing Chime for dialogue and net catches.
+    enum class EStormBell { Join, Sweep, Trail, Door };
+
+    struct FBellPhrase
+    {
+        struct FStrike { float At, Hz, Level, Rise; };
+        float Duration;
+        static constexpr int NoteCount=5;
+        FStrike Notes[NoteCount];
+    };
+
+    inline const FBellPhrase& BellPhrase(EStormBell Cue)
+    {
+        // The quieter notes are sympathetic rings. Leave room for the glass at 1.36 s.
+        static constexpr FBellPhrase Phrases[] = {
+            {2.92f, {{.033f,698.46f,.86f,.033f}, {.147f,880.00f,.21f,.028f}, {.462f,523.25f,.76f,.048f},
+                     {.926f,587.33f,.51f,.056f}, {1.211f,880.00f,.19f,.065f}}},
+            {2.64f, {{.051f,440.00f,.73f,.052f}, {.191f,783.99f,.29f,.031f}, {.305f,698.46f,.22f,.046f},
+                     {.811f,523.25f,.64f,.051f}, {1.064f,783.99f,.15f,.063f}}},
+            {2.16f, {{.037f,783.99f,.48f,.041f}, {.256f,880.00f,.19f,.038f}, {.484f,698.46f,.67f,.047f},
+                     {.754f,440.00f,.38f,.067f}, {.998f,587.33f,.23f,.071f}}},
+            {1.26f, {{.026f,523.25f,.81f,.039f}, {.148f,783.99f,.21f,.036f}, {.303f,349.23f,.50f,.062f},
+                     {.369f,698.46f,.18f,.049f}, {.545f,523.25f,.21f,.056f}}}
+        };
+        return Phrases[std::clamp(int(Cue),0,3)];
+    }
+
+    inline void StormBells(std::int16_t* Out, int Count, EStormBell Cue)
+    {
+        // Closely spaced modes give a slow shimmer. The upper modes
+        // follow small brass bells (2.68 and 2.73 times the fundamental),
+        // but fade quickly. No impulse, noise burst or high-pitched chirp.
+        struct FMode
+        {
+            float X, Y, C, S;
+            void Set(float Hz, float Level, float Decay)
+            {
+                const float Step=2.f*Pi*Hz/Rate, R=std::exp(-Decay/Rate);
+                X=Level; Y=0.f;
+                C=R*std::cos(Step); S=R*std::sin(Step);
+            }
+            float Next()
+            {
+                const float Temp=X*C-Y*S;
+                Y=Y*C+X*S;
+                X=Temp;
+                return Y;
+            }
+        };
+        const auto& Phrase=BellPhrase(Cue);
+        FMode Modes[FBellPhrase::NoteCount][7];
+        for (int J=0; J<FBellPhrase::NoteCount; ++J)
+        {
+            const float Hz=Phrase.Notes[J].Hz;
+            auto& M=Modes[J];
+            M[0].Set(Hz, .67f,2.01f);
+            M[1].Set(Hz+2.32f+.51f*J, .26f,2.44f);
+            M[2].Set(Hz*2.681f, .265f,4.27f);
+            M[3].Set(Hz*2.728f, .155f,5.63f);
+            M[4].Set(Hz*4.216f, .074f,9.42f);
+            M[5].Set(Hz*1.499f+1.6f, .144f,3.39f);
+            M[6].Set(Hz*2.681f-5.73f, .115f,4.24f);
+        }
+        for (int I=0; I<Count; ++I)
+        {
+            float Mix=0.f;
+            for (int J=0; J<FBellPhrase::NoteCount; ++J)
+            {
+                const auto& Note=Phrase.Notes[J];
+                const float D=float(I)/Rate-Note.At;
+                if (D<=0.f) continue;
+                float Ring=0.f;
+                for (auto& Mode:Modes[J]) Ring+=Mode.Next();
+                Mix+=Note.Level*Ease(D/Note.Rise)*Ring;
+            }
+            Out[I]=Sample(.048f*Mix*Ease(float(Count-1-I)/(.32f*Rate)));
+        }
+    }
+
     inline void Render(std::int16_t* Out, int Count, ECue Kind, int Variant)
     {
+        if (Kind == ECue::StormBell) { StormBells(Out,Count,EStormBell(Variant)); return; }
         if (Kind == ECue::Question) { Question(Out,Count); return; }
         if (Kind == ECue::Murmur) { Murmur(Out,Count,Variant); return; }
+        if (Kind==ECue::FrozenTap || Kind==ECue::IceStrain || Kind==ECue::IceBreak)
+        {
+            Ice(Out,Count,Kind,Variant);
+            return;
+        }
         FNoise Noise{0xa329b3u + std::uint32_t(Kind) + 1153u*std::uint32_t(Variant)};
         FBand Low, Mid, High;
         Low.Tune(205.f, 96.f);
@@ -220,6 +366,14 @@ namespace WLGFoleyDSP
                         (.51f*std::sin(A*326.f)+.31f*N)*std::exp(-185.f*D));
                 }
             }
+            else if (Kind == ECue::Quench)
+            {
+                // Two light contacts with the iron grate, then a short hiss.
+                const float Tap=std::exp(-84.f*T)+.42f*std::exp(-128.f*std::abs(T-.116f));
+                const float Steam=Ease((T-.046f)*6.f)*std::exp(-3.85f*T);
+                V=Tap*(.36f*std::sin(T*2.f*Pi*745.f)+.69f*N+1.24f*Low.Filter(N))
+                    +Steam*(.49f*High.Filter(N)+.27f*Mid.Filter(N));
+            }
             else if (Kind == ECue::Crack)
             {
                 if (I == NextSnap)
@@ -267,6 +421,7 @@ class FWLGFoley
             Left = 0.f;
         }
     };
+    static constexpr float CleanupDelay=.30f;
     FClip Clips[int32(ECue::Count)]; // A repeated cue replaces only its own stream.
 
     void Play(UWorld* World, ECue Kind, float Seconds, int32 Variant=0, float Gain=1.f)
@@ -290,8 +445,9 @@ class FWLGFoley
             // Empty procedural buffers keep emitting silence. Stop on the
             // audio clock even if gameplay pauses, with a game tick backstop.
             C->StopDelayed(Wave->Duration+.06f);
+            WLGSoundMix::Track(C,Kind==ECue::Murmur || Kind==ECue::Question ? WLGSoundMix::Voice : WLGSoundMix::Effects,Gain);
             Clip.Source = C;
-            Clip.Left = Wave->Duration+.30f;
+            Clip.Left = Wave->Duration+CleanupDelay;
         }
     }
 
@@ -299,7 +455,16 @@ public:
     void Murmur(UWorld* W, float Seconds, int32 Variant) { Play(W, ECue::Murmur, Seconds, Variant); }
     void Glass(UWorld* W, float Gain=1.f) { Play(W, ECue::Glass, .53f, 0, Gain); }
     void Crack(UWorld* W) { Play(W, ECue::Crack, .49f); }
+    void Quench(UWorld* W) { Play(W, ECue::Quench, 1.06f); }
     void Portal(UWorld* W) { Play(W, ECue::Portal, 1.1f); }
+    void StormBell(UWorld* W, WLGFoleyDSP::EStormBell Cue)
+    {
+        // With cuts skipped the door may appear immediately after joining.
+        // Let that first phrase finish instead of cutting or doubling it.
+        const auto& Playing=Clips[int32(ECue::StormBell)];
+        if (Playing.Source.IsValid() && Playing.Left>CleanupDelay) return;
+        Play(W, ECue::StormBell, WLGFoleyDSP::BellPhrase(Cue).Duration, int32(Cue));
+    }
     void Chime(UWorld* W, float Gain=1.f) { Play(W, ECue::Chime, 1.77f, 0, Gain); }
     void Radio(UWorld* W) { Play(W, ECue::Radio, .43f); }
     void Question(UWorld* W) { Play(W, ECue::Question, 1.49f); }
@@ -308,7 +473,10 @@ public:
     {
         if (auto* C=Clips[int32(ECue::Wind)].Source.Get()) C->FadeOut(.94f,0.f);
     }
-    void Boot(UWorld* W, int32 Variant) { Play(W, ECue::Boot, .39f, Variant); }
+    void Boot(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Boot, .39f, Variant, Gain); }
+    void FrozenTap(UWorld* W, int32 Variant) { Play(W, ECue::FrozenTap, .14f, Variant); }
+    void IceStrain(UWorld* W) { Play(W, ECue::IceStrain, .50f); }
+    void IceBreak(UWorld* W) { Play(W, ECue::IceBreak, .88f); }
 
     void Tick(float Dt)
     {

@@ -61,6 +61,12 @@ struct UAudioComponent {
     }
 };
 UAudioComponent sounds[16];
+namespace WLGSoundMix {
+    enum EBus { Effects, Voice, Music };
+    void Track(UAudioComponent* c,EBus bus,float gain=1.f) {
+        assert(c && gain==(bus==Music ? .18f : 1.f));
+    }
+}
 bool trackExists=false;
 int count=0, loads=0;
 namespace FPackageName {

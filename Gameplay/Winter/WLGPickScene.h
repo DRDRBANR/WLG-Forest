@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGMillLock.h"
 #include "WLGPickAudio.h"
@@ -123,7 +124,7 @@ public:
             PC->SetIgnoreMoveInput(true);
             Pawn->ConsumeMovementInputVector();
             if (auto* M=Pawn->GetMovementComponent()) M->StopMovementImmediately();
-            Sound.Click(W);
+            if (!WLGRecordings::Fx(W,TEXT("PickClick"),5)) Sound.Click(W);
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK start"));
         }
         if (Event.Cancel)
@@ -135,18 +136,18 @@ public:
         }
         if (Event.Voice>=0)
         {
-            Sound.Protest(W,Event.Voice);
+            if (!WLGRecordings::Say(W,48+Event.Voice)) Sound.Protest(W,Event.Voice);
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK protest=%d"),Event.Voice);
         }
         if (Event.Snap)
         {
-            Sound.Snap(W);
+            if (!WLGRecordings::Fx(W,TEXT("PickSnap"),3)) Sound.Snap(W);
             const bool Player=Lock.Phase==FWLGMillLock::EPhase::Denis;
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK break owner=%s count=%d"),
                    Player ? TEXT("Denis") : TEXT("Chat"),Player ? Lock.Broken : Lock.ChatBroken);
         }
         else if (Lock.Phase==FWLGMillLock::EPhase::Denis && (Tap || OldPin!=FMath::RoundToInt(2.*Lock.Axis)))
-            Sound.Click(W);
+            if (!WLGRecordings::Fx(W,TEXT("PickClick"),5)) Sound.Click(W);
         if (Event.Offered) UE_LOG(LogTemp,Display,TEXT("WLG_PICK offer"));
         if (Event.HandOff)
         {
@@ -161,7 +162,7 @@ public:
         }
         if (Event.Release)
         {
-            Sound.Unlock(W);
+            if (!WLGRecordings::Fx(W,TEXT("Unlock"))) Sound.Unlock(W);
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK unlock"));
         }
         if (Event.End)

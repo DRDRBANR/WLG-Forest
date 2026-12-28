@@ -144,7 +144,7 @@ class FWLGPickAudio
     float Quiet=0.f;
 
     template<class FRender>
-    static void Play(UWorld* W,FSlot& Slot,int Ms,FRender Render)
+    void Play(UWorld* W,FSlot& Slot,int Ms,FRender Render)
     {
         if (!W || W->bIsTearingDown || !W->bAllowAudioPlayback) return;
         const int Count=Ms*WLGPickDSP::SamplesPerMs;
@@ -161,6 +161,7 @@ class FWLGPickAudio
         if (auto* C=UGameplayStatics::SpawnSound2D(W,Wave,1.f,1.f,0.f,nullptr,false,true))
         {
             C->StopDelayed(Wave->Duration+.06f);
+            WLGSoundMix::Track(C,&Slot==&Voice ? WLGSoundMix::Voice : WLGSoundMix::Effects);
             Slot.Source=C;
             Slot.Left=Wave->Duration+.30f;
         }

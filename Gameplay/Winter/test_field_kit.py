@@ -57,6 +57,21 @@ int main() {
     assert(!map.Follows(1110.*1110.,true));
     assert(!map.AtEdge(-13100.,-4900.,9.) && !map.AtEdge(17000.,4500.,9.));
     assert(!map.AtEdge(4000.,11000.,9.));
+    // The trigger is relative to the local stretch of trail, even if the
+    // parked sled is still on the other side of the lake.
+    assert(!map.HalfwayToEdge(-16149.,-4900.,-13100.,-4900.));
+    assert( map.HalfwayToEdge(-16150.,-4900.,-13100.,-4900.));
+    assert(!map.HalfwayToEdge(8100.,10249.,8100.,4500.));
+    assert( map.HalfwayToEdge(8100.,10250.,8100.,4500.));
+    assert(!map.HalfwayToEdge(8100.,-5749.,8100.,4500.));
+    assert( map.HalfwayToEdge(8100.,-5750.,8100.,4500.));
+    assert(!map.HalfwayToEdge(15399.,4500.,11600.,4500.));
+    assert( map.HalfwayToEdge(15400.,4500.,11600.,4500.));
+    // A diagonal exit hits the first side, including on translated snow.
+    FWLGForestLimits shifted{1000.,21000.,-3000.,9000.};
+    assert(!shifted.HalfwayToEdge(16999.,5999.,14000.,3000.));
+    assert( shifted.HalfwayToEdge(17000.,6000.,14000.,3000.));
+    assert(!shifted.HalfwayToEdge(14000.,3000.,14000.,3000.));
     for (double s=-1.;s<=1.;s+=2.) {
         assert(!map.AtEdge(s*18200.,0.,9.));
         assert(map.AtEdge(s*18400.,0.,9.));

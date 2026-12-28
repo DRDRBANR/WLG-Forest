@@ -70,7 +70,11 @@ struct UAudioComponent {
         return std::sqrt(sum/(b-a));
     }
 };
-UAudioComponent sounds[16];
+UAudioComponent sounds[20];
+namespace WLGSoundMix {
+    enum EBus { Effects, Voice };
+    void Track(UAudioComponent* c,EBus,float gain) { assert(c->Gain==gain); }
+}
 int count=0;
 namespace UGameplayStatics {
     UAudioComponent* SpawnSound2D(UWorld*, USoundWaveProcedural* w, float gain,float,float,
@@ -146,6 +150,35 @@ int main() {
     for (int i=11; i<14; ++i) assert(sounds[i].Rms()>30 && sounds[i].Rms()<3000);
     f.Tick(8.f);
     assert(sounds[12].Stops==1 && sounds[13].Stops==1);
+    // Repeated taps cannot stop the independent strain or fracture tails.
+    f.FrozenTap(&w,0);
+    f.IceStrain(&w);
+    f.FrozenTap(&w,1);
+    f.IceBreak(&w);
+    assert(count==18 && sounds[14].Stops==1 && !sounds[15].Stops && !sounds[16].Stops);
+    const auto& tap=sounds[16];
+    const auto& strain=sounds[15];
+    const auto& split=sounds[17];
+    assert(tap.Samples.size()==3360 && tap.Samples!=sounds[14].Samples);
+    assert(tap.Rms(0,480)>500 && tap.Rms(2400,3360)<50);
+    assert(strain.Samples.size()==12000 && strain.Rms(9600,12000)>3*strain.Rms(0,2400));
+    assert(split.Samples.size()==21120 && split.Rms(0,960)>900);
+    // The switch clicks at 120 ms, with a much quieter scatter afterwards.
+    assert(split.Rms(2880,3360)>2*split.Rms(2400,2880));
+    assert(split.Rms(2880,3360)>tap.Rms(0,480) && split.Rms(12000,21120)<250);
+    for (int i=14;i<18;i++) for (int s:sounds[i].Samples) assert(std::abs(s)<8500);
+    f.Tick(.6f);
+    assert(tap.Stops==1 && !strain.Stops && !split.Stops);
+    f.Reset();
+    assert(strain.Stops==1 && split.Stops==1);
+    f.Crack(&w);
+    f.Quench(&w);
+    assert(count==20 && !sounds[18].Stops);
+    const auto& hiss=sounds[19];
+    assert(hiss.Samples.size()==25440 && hiss.Rms(0,600)>hiss.Rms(4200,6800));
+    assert(hiss.Rms(4200,6800)>4*hiss.Rms(22000,25000));
+    f.Reset();
+    assert(hiss.Stops==1);
 }
 """
         source = code.replace("// FOLEY", HEADER[HEADER.index("#include <algorithm>"):])

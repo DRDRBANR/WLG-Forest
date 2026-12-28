@@ -28,7 +28,7 @@
 27	Верхнее озеро	Утиный манок	Три сигнала с паузами	04_Lake/Call.glb			6536	14.548 × 4.71 × 20.337	7	FX_Mouth, FX_Signal, FX_Loop
 28	Верхнее озеро	Журнал егеря	Задание «Тише воды»	04_Lake/Journal.glb			1806	4.083 × 22.335 × 30.2	9	FX_Stamp
 29	Верхнее озеро	Стартовый шнур	Освободить перед погоней	04_Lake/StartRope.glb	Skeletal/SK_StartRope.glb	A_StartRope	2682	31.8 × 259.8 × 102.3	8	FX_Tie_R, FX_Tie_L, FX_Release
-30	Верхнее озеро	Санки FT‑95	Кикстартер, погоня, полёт дров и посадка утки поверх груза	FT95/Actors/FT95_Edit.glb	FT95/Actors/SK_FT95.glb	A_FT95_Showcase, A_FT95_Start, A_FT95_Drive, A_FT95_Firewood	27524	195.721 × 90.45 × 82	14	FX_Rider, FX_Duck_Empty, FX_Duck_Loaded, FX_Glow_1001, FX_Spray_L, FX_Spray_R, FX_Tow, FX_Magic, FX_Lift_L, FX_Lift_R, FX_Hand_R, FX_Hand_L, FX_Beam, FX_Motor
+30	Верхнее озеро	Санки FT‑95	Кикстартер, погоня, полёт дров и посадка утки поверх груза	FT95/Actors/FT95_Edit.glb	FT95/Actors/SK_FT95.glb	A_FT95_Showcase, A_FT95_Start, A_FT95_Drive, A_FT95_Firewood	33782	195.721 × 90.45 × 82	14	FX_Rider, FX_Duck_Empty, FX_Duck_Loaded, FX_Glow_1001, FX_Spray_L, FX_Spray_R, FX_Tow, FX_Magic, FX_Lift_L, FX_Lift_R, FX_Hand_R, FX_Hand_L, FX_Beam, FX_Motor
 31	Верхнее озеро	Утка-пассажир	Размах крыльев и крепление для сачка	04_Lake/Duck.glb	Skeletal/SK_Duck.glb	A_Duck	35132	45.109 × 29.354 × 42.782	19	FX_Net, FX_Bill
 32	Верхнее озеро	Малый сачок	Версия для крыла, взмах в погоне	04_Lake/DuckNet.glb	Skeletal/SK_DuckNet.glb	A_DuckNet	2820	12.092 × 17.292 × 44.195	6	FX_Hang, FX_Catch, FX_Grip
 33	Верхнее озеро	Зеркало на руль	Джус остаётся у ворот	04_Lake/Mirror.glb	Skeletal/SK_Mirror.glb	A_Mirror	1232	10.986 × 18.6 × 26.33	5	FX_RearCamera

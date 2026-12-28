@@ -195,13 +195,25 @@ def main():
         parser.error("Use Preview.cmd or provide --engine PATH.")
     if args.play and sys.platform != "win32":
         parser.error("On Mac, omit --play. Open the generated project in UE 5.9 and press Play.")
+    if args.play:
+        sys.path.insert(0, str(ROOT / "Setup"))
+        try:
+            import ue_queue
+        finally:
+            sys.path.pop(0)
+        with ue_queue.turn("Preview"):
+            return _preview(args)
+    return _preview(args)
+
+
+def _preview(args):
     project = prepare(ROOT, args.engine)
     print(f"Local preview: {project} ({LEVEL})")
     if args.play:
         exe = args.engine / "Engine/Binaries/Win64/UnrealEditor.exe"
-        subprocess.Popen([str(exe), str(project), LEVEL + "?game=" + GAME_MODE,
-                          "-game", "-dx11", "-windowed", "-ResX=1600", "-ResY=900"],
-                         cwd=project.parent)
+        return subprocess.call([str(exe), str(project), LEVEL + "?game=" + GAME_MODE,
+                                "-game", "-dx11", "-windowed", "-ResX=1600", "-ResY=900"],
+                               cwd=project.parent)
     return 0
 
 

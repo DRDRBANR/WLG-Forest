@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "CoreMinimal.h"
 #include "CollisionQueryParams.h"
@@ -29,6 +30,7 @@ class FWLGDuckFlock
         double Yaw = 0., Stride = 0.;
         double Fired = -1.;
         FWLGDuckProp Prop;
+        TWeakObjectPtr<UBoxComponent> Contact;
         TWeakObjectPtr<UPointLightComponent> Fill;
     };
 
@@ -75,6 +77,7 @@ public:
         for (FBird& B : Birds)
         {
             B.Prop.Reset();
+            if (B.Contact.IsValid()) B.Contact->DestroyComponent();
             if (auto* L = B.Fill.Get(); L && L->GetWorld() && !L->GetWorld()->bIsTearingDown)
                 L->DestroyComponent();
             AActor* A = B.Actor.Get();
@@ -184,6 +187,7 @@ public:
             const double Age = Time-.13*I;
             if (!A || A->GetWorld()!=World || Age<=0.) continue;
             if (A->IsHidden()) A->SetActorHiddenInGame(false);
+            if (!B.Contact.IsValid()) B.Contact=WLGContact::Box(A->GetRootComponent(),{0,0,19},{15,12,19});
             const double T = FMath::Min(Age,Step);
             FVector Offset = B.P-Player;
             Offset.Z = 0.;

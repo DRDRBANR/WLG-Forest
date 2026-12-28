@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "WLGGait.h"
 #include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -53,18 +54,17 @@ class FWLGFootprints
         return T <= 0. ? 0 : FMath::Max(1, FMath::RoundToInt32(Levels * T*T*(3. - 2.*T)));
     }
 
-    // Strides measured along the actual path. AWLGWalker walks at 155 cm/s,
-    // briskly at 300 cm/s. A frame crosses at most one step after reset checks.
+    // At most one step after reset checks, including downhill sprints.
     static double StepFraction(double& Phase, double Distance, double Rise, float Dt)
     {
-        if (Dt <= 0.f || Distance > 60. || Distance > 370.*Dt + 4. || FMath::Abs(Rise) > 40.)
+        if (Dt <= 0.f || Distance > 60. || Distance > 460.*Dt + 4. || FMath::Abs(Rise) > 40.)
         {
             Phase = .5;
             return -1.;
         }
         if (Distance < .001) return -1.;
         const double Speed = Distance / double(Dt);
-        const double Stride = 64. + 23. * FMath::Clamp((Speed - 155.) / 145., 0., 1.);
+        const double Stride = FWLGGait::Stride(Speed);
         const double Inc = Distance / Stride;
         Phase += Inc;
         if (Phase < 1.) return -1.;

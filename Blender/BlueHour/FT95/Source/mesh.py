@@ -26,7 +26,7 @@ light=mat('Amber','ffe79f',.03,.22,'',(1,.46,.115))
 plate=mat('Badge','ffffff',.35,.27,'Tag.png')
 bark=mat('Birch','ffffff',0,.81,'Bark.jpg')
 end=mat('Cut','ffffff',0,.69,'End.jpg')
-pink=mat('Rose','f47d92',.16,.33)
+yellow=mat('Dandelion','ffc600',.095,.32,'',(.11,.055,.0005))
 ivory=mat('Ivory','ffedd1',.04,.46)
 teal=mat('Jade','1e9688',.15,.42)
 M={};P={};parent={};sockets={};lod=0
@@ -220,6 +220,7 @@ def body():
    for x in [-.679,-.407]:
     axle(iron,(x,s*.306,.536),X,.022,.052)
     if s==1:box(gold,(x,.306,.554),(.048,.038,.026),.006)
+  prow_badge()
  # cargo bed
  for x in (-.68,-.414):
   box(leather,(x,0,.437),(.051,.52,.011),.005)
@@ -299,32 +300,114 @@ def latch():
    axle(iron,(x,y,.584),Z,.006,.005,6)
  rod(gold,(-.679,.304,.573),(-.407,.304,.573),.0075)
  box(red,(-.543,.307,.576),(.113,.023,.024),.006)
+def prow_badge():
+ # Raised enamel and cast metal on a tilted bracket at the front of the deck.
+ # All outlines are in millimetres in the plane of the badge.
+ out=unit(X+.48*Z)
+ up=np.cross(out,Y)
+ def p(y,z,d):return vec((.793,0,.413))+.001*(out*d+Y*y+up*z)
+ def medal(col,outline,back,front,bevel=1.5):
+  # A rolled edge around a flat face. Outlines are star shaped about their mean.
+  loop=vec(outline)
+  centre=loop.mean(0)
+  size=np.linalg.norm(loop-centre,axis=1).min()
+  inset=centre+(loop-centre)*(1-min(.28,bevel/size))
+  layers=[(inset,back),(loop,back+bevel),(loop,front-bevel),(inset,front)]
+  for (uv,d),(st,e) in zip(layers,layers[1:]):
+   for i in range(len(loop)):
+    a,b,c,f=p(*uv[i-1],d),p(*uv[i],d),p(*st[i],e),p(*st[i-1],e)
+    n=unit(np.cross(b-a,c-a))
+    if n@(a-p(*centre,d))<0:n=-n
+    emit(col,[a,b,c,f],[n]*4,[[0,0],[1,0],[1,1],[0,1]],[[0,1,2],[0,2,3]])
+  for d,sign in [(back,-1),(front,1)]:
+   r=len(loop)
+   emit(col,[p(*centre,d)]+[p(*v,d) for v in inset],[out*sign]*(r+1),
+        np.vstack((centre,inset))/360+.5,[(0,i+1,(i+1)%r+1) for i in range(r)])
+ # Short outriggers and three swept metal vanes on either side.
+ for s in (-1,1):
+  bar(iron,(.727,.084*s,.403),p(84*s,0,0),.022,.023,.003)
+  shape=vec([(31,27),(173,48),(162,19),(136,14),(128,-4),(105,-9),
+             (94,-24),(35,-32)])*[s,1]
+  medal(iron,shape,-6,3)
+  for j in range(3):
+   y=167-29*j
+   z=43-24*j
+   blade=vec([(40,22-j*18),(y,z),(y-8,z-17),(39,10-j*18)])*[s,1]
+   medal(gold if j==0 else steel,blade,2,8,1.3)
+  axle(gold,p(69*s,2,9),out,.005,.006,10)
+  axle(rub,p(69*s,2,12),out,.002,.001,6)
+ # Large rounded cranium, flared cheekbones and a narrower toothed jaw.
+ profile=[(0,68),(23,65),(43,55),(55,39),(59,19),(56,1),(50,-10),
+          (53,-22),(46,-31),(31,-34),(28,-52),(19,-60),(0,-62)]
+ skull=vec(profile+[(-y,z) for y,z in profile[-2:0:-1]])
+ medal(iron,skull*1.12,-6,10,3)
+ medal(gold,skull*1.055,8,14,1.6)
+ medal(ivory,skull,12,24,4)
+ for s in (-1,1):
+  socket=vec([(7,10),(19,15),(35,22),(43,21),(46,12),(43,0),
+              (35,-8),(20,-11),(10,-7),(6,2)])*[s,1]
+  medal(iron,socket,23,26,.8)
+  medal(rub,socket*.90+[s*2,.4],25,27,.45)
+ medal(rub,[(-3,-8),(-11,-22),(-9,-27),(0,-24),(9,-27),(11,-22),(3,-8)],23,27,.8)
+ medal(rub,[(-28,-33),(28,-33),(25,-50),(17,-57),(-17,-57),(-25,-50)],23,26,1)
+ for i in [-2,-1,0,1,2]:
+  box(ivory,p(10*i,-44+abs(i),27),(.006,.008,.022-.003*abs(i)),.0016,[out,Y,up])
+
 def mascot():
- # Tiny wind-up hare with skis, button nose and spring key
- cx=.588
- new('FT95', (cx,-.242,.439),'Body')
- def q(x,y,z):return vec((cx+x,y-.242,z+.439))
- for s in [-1,1]:
-  bar(teal,q(-.044,s*.031,.006),q(.049,s*.031,.006),.034,.012,.003)
-  bar(teal,q(.046,s*.031,.006),q(.069,s*.031,.019),.032,.011,.002)
-  ball(ivory,q(.003,s*.029,.024),(.031,.017,.014),10,6)
- ball(pink,q(0,0,.058),(.039,.042,.049),14,9)
- ball(ivory,q(.032,0,.059),(.009,.029,.034),10,7)
- ball(ivory,q(-.042,0,.04),(.017,.017,.017),10,6)
- ring(teal,q(0,0,.088),Z,.039,.008,17,7)
- ball(pink,q(.006,0,.119),(.049,.052,.044),17,11)
- for s in [-1,1]:
-  ball(pink,q(.000,s*.024,.181),(.017,.016,.045),12,8)
-  ball(ivory,q(.013,s*.024,.185),(.005,.010,.035),8,6)
-  ball(rub,q(.041,s*.032,.123),(.008,.007,.0085),10,7)
-  ball(ivory,q(.048,s*.033,.126),(.002,.002,.002),6,4)
-  ball(ivory,q(.049,s*.012,.113),(.01,.014,.01),10,6)
-  ball(pink,q(.017,s*.039,.067),(.017,.012,.018),9,7)
- ball(iron,q(.057,0,.119),(.005,.006,.004),8,6)
- new('WindKey',q(0,-.045,.06),'FT95')
- rod(gold,q(0,-.035,.06),q(0,-.065,.06),.004,10)
- for s in [-1,1]:ring(gold,q(.010*s,-.065,.06),Y,.010,.0026,14,6)
- hook('Motor',q(-.045,0,.04),'FT95')
+ # A crouching clockwork snow hare with hinged ears, a red neckerchief
+ # and a visible key. Keep the original jump, hand-off and motor pivots.
+ new('FT95',(.588,-.242,.439),'Body')
+ def q(x,y,z):return P['FT95']+.001*vec((x,y,z))
+ def shape(col,centre,radii,axis=Z,h=14,v=8):
+  axis=unit(axis)
+  across=unit(np.cross(axis,X))
+  basis=vec([np.cross(across,axis),across,axis])
+  a,b=np.meshgrid(np.linspace(0,2*pi,h+1),np.linspace(-pi/2,pi/2,v+1))
+  u=np.stack([np.cos(b)*np.cos(a),np.cos(b)*np.sin(a),np.sin(b)],-1)
+  grid(col,q(*centre)+.001*(u*radii)@basis,(u/radii)@basis,np.stack([a/(2*pi),b/pi+.5],-1))
+ for s in (-1,1):
+  y=s*39
+  bar(teal,q(-81,y,6),q(77,y,6),.036,.012,.003)
+  bar(teal,q(75,y,6),q(98,y,19),.035,.011,.003)
+  shape(yellow,(-30,y,26),(38,19,15))
+  shape(yellow,(49,y,25),(27,16,14))
+  shape(ivory,(66,y,23),(14,15,10),h=10,v=6)
+ shape(yellow,(-16,0,67),(65,49,46),h=18,v=12)
+ shape(ivory,(-85,0,77),(21,20,21))
+ for s in (-1,1):
+  shape(yellow,(-38,40*s,57),(37,23,37))
+  shape(yellow,(33,37*s,50),(15,14,27),(-.39,.12*s,1))
+  axle(iron,q(-4,49*s,64),Y,.014,.006,16)
+  axle(gold,q(-4,53*s,64),Y,.010,.005,16)
+  axle(rub,q(-4,56*s,64),Y,.004,.002,6)
+ # Scarf tails point back along the deck.
+ ring(red,q(22,0,81),unit(X+.64*Z),.043,.009,22,8)
+ for z,dy in [(108,-8),(90,6)]:
+  tail=spline([q(17,-47,80),q(-8,-63,92),q(-35,-66+dy,z-1),q(-58,-69+dy,z+5)],2)
+  tube(red,tail,[.0065,.006,.006,.006,.0055,.005,.003],8,basis=Y)
+ shape(red,(15,-46,82),(12,11,12),h=10,v=6)
+ shape(yellow,(52,0,94),(50,56,48),h=20,v=12)
+ for s in (-1,1):
+  ear=unit(vec((-.45 if s<0 else -.72,s*.30,1)))
+  base=vec((42,s*22,126))
+  tip=base+ear*(54 if s<0 else 49)
+  shape(yellow,tip,(14,19,59),ear,14,10)
+  noseward=unit(X-ear*ear[0])
+  shape(gold,tip+noseward*10+ear*3,(5,11,45),ear,12,8)
+  shape(yellow,base,(17,17,14),h=12,v=7)
+  axle(steel,q(*base)+s*.016*Y,Y,.008,.004,12)
+  axle(iron,q(*base)+s*.019*Y,Y,.004,.002,6)
+  # Large bright eyes readable against the blue-hour forest.
+  shape(ivory,(91,23*s,103),(11,14,19),(-.14,s*.14,1))
+  shape(rub,(99,22*s,103),(7,8,13),(-.14,s*.14,1),12,8)
+  shape(ivory,(105,21*s,109),(2.6,3,3),h=8,v=5)
+  shape(ivory,(96,12*s,82),(12,16,11),h=12,v=7)
+  box(ivory,q(102,5*s,72),(.008,.009,.014),.0014)
+ shape(rub,(108,0,91),(7,10,6),h=10,v=7)
+ new('WindKey',q(0,-45,60),'FT95')
+ rod(gold,q(0,-34,60),q(0,-79,60),.0045,10)
+ for s in (-1,1):ring(gold,q(12*s,-79,60),Y,.012,.0032,16,6)
+ hook('Motor',q(-45,0,40),'FT95')
 def logs():
  from firewood import raw_logs
  for j,(verts,faces,uvs,slots) in enumerate(raw_logs()):

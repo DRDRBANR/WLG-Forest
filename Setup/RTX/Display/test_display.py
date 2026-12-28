@@ -17,6 +17,10 @@ import native as n
 
 class DisplayTest(unittest.TestCase):
     def setUp(self):
+        # These tests use a mocked editor, independent of any actual Play session.
+        queue = patch.object(display.ue_queue, "turn")
+        self.turn = queue.start()
+        self.addCleanup(queue.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "Local/NativeForest"
@@ -164,6 +168,8 @@ class DisplayTest(unittest.TestCase):
               patch.object(display.sp, "Popen", side_effect=OSError("test")), redirect_stdout(io.StringIO())):
             with self.assertRaisesRegex(OSError, "test"):
                 display.run(n, "1", (1920, 1080))
+        self.turn.assert_called_once_with("Display-1")
+        self.turn.return_value.__exit__.assert_called_once()
         self.assertEqual(list(self.scene.parent.iterdir()), [self.scene])
         self.assertEqual(self.scene.read_bytes(), original)
 

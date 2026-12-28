@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -75,6 +76,111 @@ class LoftTest(unittest.TestCase):
         self.assertAlmostEqual(bounds['max'][0],5.65,delta=.02)
         self.assertAlmostEqual(bounds['max'][1],5.,delta=.14)
         self.assertAlmostEqual(bounds['max'][2]-bounds['min'][2],9.,delta=.03)
+
+    def test_sink_clearance(self):
+        # Vertical probes in the actual game GLB. An old pair of z=87 faces
+        # on the bowl and cabinet, and overlapping z=93 lips, both flickered.
+        read = runpy.run_path(str(HERE/'build_meshes.py'))['_read']
+        doc, blob = read(HERE.parents[1] / 'Blender/Loft/SM_WLG_Loft.glb')
+
+        def values(index, kind):
+            acc = doc['accessors'][index]
+            view = doc['bufferViews'][acc['bufferView']]
+            start = view.get('byteOffset', 0) + acc.get('byteOffset', 0)
+            return memoryview(blob)[start:start + view['byteLength']].cast(kind)
+
+        triangles = []
+        for part in doc['meshes'][0]['primitives']:
+            mat = doc['materials'][part['material']]['name'].removeprefix('M_Loft_')
+            if mat not in ('Walnut','Stone','Steel','Graphite'):
+                continue
+            v = values(part['attributes']['POSITION'], 'f')
+            for ids in struct.iter_unpack('<III', values(part['indices'], 'I')):
+                if not 2.10 < v[3*ids[0]] < 2.90 and mat not in ('Walnut','Stone'):
+                    continue
+                tri = [(565-100*v[3*i], 450-100*v[3*i+2], 100*v[3*i+1]) for i in ids]
+                if min(p[0] for p in tri) < 351 and max(p[0] for p in tri) > 279:
+                    triangles.append((mat, *tri))
+
+        def probe(x, y):
+            hits = []
+            for mat, (a,b,c), (d,e,f), (g,h,i) in triangles:
+                det = (e-h)*(a-g)+(g-d)*(b-h)
+                if abs(det) < 1e-6:
+                    continue
+                u = ((e-h)*(x-g)+(g-d)*(y-h))/det
+                v = ((h-b)*(x-g)+(a-g)*(y-h))/det
+                if min(u,v,1-u-v) > 1e-6:
+                    z = u*c+v*f+(1-u-v)*i
+                    if z <= 94:
+                        hits.append((z,mat))
+            return sorted(hits,reverse=True)
+
+        for x,y in ((302.3,856.2), (313.7,862.3), (338.3,870.1)):
+            (floor,metal), (support,wood), *_ = probe(x,y)
+            self.assertEqual((metal,wood), ('Steel','Walnut'))
+            self.assertGreater(floor-support, 3)
+            self.assertGreater(92-floor, 15)
+        for x in (281.83,348.15):
+            for y in (846.84,881.22):
+                (rim,metal), (below,_), *_ = probe(x,y)
+                self.assertEqual(metal,'Steel')
+                self.assertGreater(rim-below,.45)
+
+    def test_wlg_sign_orientation_and_opening_view(self):
+        read = runpy.run_path(str(HERE/'build_meshes.py'))['_read']
+        doc, blob = read(HERE.parents[1] / 'Blender/Loft/SM_WLG_Loft.glb')
+        folder = ASSETS / 'Loft/SM_WLG_Loft'
+        mesh = (folder/'StaticMeshes/SM_WLG_Loft.uasset').read_bytes()
+
+        def surface(slot):
+            self.assertIn(slot.encode(), mesh)
+            self.assertTrue((folder/'Materials'/(slot+'.uasset')).is_file())
+            prim, = [p for p in doc['meshes'][0]['primitives']
+                     if doc['materials'][p['material']]['name'] == slot]
+            acc = doc['accessors'][prim['attributes']['POSITION']]
+            view = doc['bufferViews'][acc['bufferView']]
+            start = view.get('byteOffset', 0) + acc.get('byteOffset', 0)
+            # Blender's exported axes are X, Z, Y, in metres.
+            return [(100*x,100*y,100*z) for x,z,y in
+                    struct.iter_unpack('<fff', blob[start:start+12*acc['count']])]
+
+        # The two flex runs must keep their HDR output and round profile.
+        extension = 'KHR_materials_emissive_strength'
+        self.assertIn(extension, doc['extensionsUsed'])
+        for key in ('Crimson', 'Opal'):
+            mat, = [m for m in doc['materials'] if m['name'] == 'M_Loft_'+key]
+            self.assertGreater(mat['extensions'][extension]['emissiveStrength'] *
+                               max(mat['emissiveFactor']), 1.)
+            if key == 'Crimson':
+                tex = doc['textures'][mat['emissiveTexture']['index']]
+                self.assertEqual(doc['images'][tex['source']]['name'], 'T_Loft_Flex')
+                self.assertTrue((folder/'Textures/T_Loft_Flex.uasset').is_file())
+                self.assertIn(b'T_Loft_Flex', (folder/'Materials/M_Loft_Crimson.uasset').read_bytes())
+        red = surface('M_Loft_Crimson')
+        opal = surface('M_Loft_Opal')
+        for points in (red,opal):
+            depths = [y for x,y,z in points]
+            self.assertGreater(max(depths)-min(depths), 2.)
+            self.assertGreater(min(depths), -449.)
+            self.assertLess(max(depths), -440.)
+        left, right = min(p[0] for p in red), max(p[0] for p in red)
+        self.assertGreater(right-left, 110.)
+        # The four buttons are hollow rings in the upper right, not flat discs.
+        for cx in (254.63,266.72):
+            for cz in (291.4,303.49):
+                ring = [math.hypot(x-cx,z-cz) for x,y,z in opal
+                        if abs(x-cx)<6. and abs(z-cz)<6.]
+                self.assertTrue(ring)
+                self.assertGreater(min(ring), 2.7)
+                self.assertLess(max(ring), 5.3)
+        depth = min(y for x,y,z in red)
+        # Cast both pendant cords onto the brick wall from either end of
+        # the opening move. The sign must remain inside that gap.
+        for x,y in [(-27.43,313.45), (17.21,234.40)]:
+            cords = [x+(lamp-x)*(depth-y)/(-192.-y) for lamp in (99.,215.)]
+            self.assertLess(cords[0], left)
+            self.assertGreater(cords[1], right)
 
     def test_hall_and_stove(self):
         # Exercise the actual Solid calls against a capsule on the new walking route.

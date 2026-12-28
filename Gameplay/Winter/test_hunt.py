@@ -208,7 +208,13 @@ struct PaintProbe {
     double titleX = 0, titleY = 0, titleH = 0, start = 0, end = 0;
     double ink[2] = {};
     std::string labels;
-    void Rect(double,double,double,double,unsigned) {}
+    double cardX=0,cardY=0,cardWidth=0,cardHeight=0;
+    void Rect(double x,double y,double w,double h,unsigned color) {
+        if (color==WLGHuntPanel::FTaskCorner::Back) {
+            CHECK((color&255)>90 && (color&255)<180 && cardWidth==0);
+            cardX=x; cardY=y; cardWidth=w; cardHeight=h;
+        }
+    }
     double PrefixEnd(const char* txt,double x,double h) {
         CHECK(titles==1 && x==titleX && h==titleH);
         // Simulate scaled, rounded glyph advances instead of a fixed word slot.
@@ -245,6 +251,10 @@ static void panel() {
         h.Age=.7f;
         PaintProbe p;
         WLGHuntPanel::Paint(p,layout,h);
+        if (step!=S::Done && step!=S::Question && step!=S::Yes && step!=S::Invite) {
+            CHECK(p.cardX==layout.W-288*layout.K && p.cardY==18*layout.K);
+            CHECK(p.cardWidth==270*layout.K && p.cardHeight<=77*layout.K);
+        }
         if (h.Lesson()) {
             CHECK(p.titles==0 && !p.labels.empty());
             CHECK(p.has("ЛКМ ]")== (step==S::Bait));
@@ -254,8 +264,8 @@ static void panel() {
         }
         if(step==S::Done) { CHECK(p.labels.empty()); continue; }
         CHECK(p.titles==1 && p.has("Охота на уток|"));
-        CHECK(p.titleX==34*layout.K+19*layout.K && p.titleY==75*layout.K+47*layout.K);
-        CHECK(p.titleH==26*layout.K && !p.has("НА|"));
+        CHECK(p.titleX==p.cardX+13*layout.K && p.titleY==p.cardY+16*layout.K);
+        CHECK(p.titleH==18*layout.K && !p.has("НА|"));
         CHECK(p.has("Крякнуть в манок|")==(step==S::Search));
         CHECK(p.has("Прислушайся…|")==(step==S::Listen));
         CHECK(p.has("Иди на голос утки|")==(step==S::Follow));

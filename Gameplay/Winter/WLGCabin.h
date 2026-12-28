@@ -143,7 +143,6 @@ public:
             Block({504,S*248,107},{157,24,214});
         }
         Block({511,92,104},{148,12,208});
-        Block({504,-190,45},{130,85,90});
         // Stove, screened WC, shelves, bench, skis. Keep the runner flat.
         Block({-320,182.5,118},{168,281,236});
         auto* Leaf=Part<UStaticMeshComponent>();
@@ -163,7 +162,6 @@ public:
         Stop->RegisterComponent();
         Block({-336,-110,65},{96,106,130});
         Block({-376,-258,94},{55,136,188});
-        Block({-354,-20,31},{94,66,62});
         Block({44,-302,47},{206,73,94});
         Block({-96,-292,29},{55,55,58});
         Block({345,272,95},{109,125,190});
@@ -219,6 +217,7 @@ public:
         return P.X>=-500. && P.X<=790. && FMath::Abs(P.Y)<425. && P.Z>=-70. && P.Z<430.;
     }
 
+    const FTransform* RoomFrame() const { return Set.IsValid() ? &Frame : nullptr; }
     bool Ready() const { return Set.IsValid(); }
     const FWLGKnock& Action() const { return Scene.State(); }
     const FTransform* HandleGrip() const { return Scene.HandleGrip(); }

@@ -6,7 +6,7 @@ struct FWLGPrologue
 {
     enum class EBeat { Loft, Warm, Basket, Splinter, Desk, Broadcast, Radio, Door, Opening,
                        Crossing, ReturnLook, Notice, Meeting, Free };
-    enum class ELine { None, Cold, Empty, Warn, Here, Logs, Where, Chorus, Recognized, Mill, Gift, Mittens, Together };
+    enum class ELine { None, Cold, Logs, Warn, Bots, Funny, Bye, Where, Chorus, Recognized, Mill, Gift, Mittens, Together };
     struct FInput
     {
         bool Use = false, Near = false, Outside = false;
@@ -14,6 +14,19 @@ struct FWLGPrologue
     EBeat Beat = EBeat::Loft;
     float T = 0.f, Live = 0.f;
     bool Held = false, Answer = false, HasRadio = false, HasNet = false;
+    // The branch, the fingers and the stove all follow this clock, including
+    // on frames where the renderer runs slower than the game.
+    static constexpr float GrabAt=1.42f, SnapAt=2.74f, ReleaseAt=5.48f, ImpactAt=5.79f,
+                           LogsAt=7.f, StandAt=10.35f, WalkTime=3.85f,
+                           WarnAt=1.1f, ReplyAt=4.15f, BotsAt=5.25f, FunnyAt=7.68f,
+                           ByeAt=9.95f, BroadcastEnd=13.6f;
+    float TwigTime() const
+    {
+        if (Beat < EBeat::Splinter) return 0.f;
+        if (Beat == EBeat::Splinter) return T;
+        if (Beat == EBeat::Desk) return StandAt+T;
+        return Beat == EBeat::Broadcast ? StandAt+WalkTime+T : 100.f;
+    }
 
     // Seconds since the clearing came into view. One clock drives subtitles,
     // the mitten hand-off, the team taking up the slack and the runners moving.
@@ -30,7 +43,8 @@ struct FWLGPrologue
     bool PlayingShot() const { return Beat == EBeat::Broadcast; }
     bool Hold() const
     {
-        return Beat == EBeat::Loft || Beat == EBeat::Warm || Beat == EBeat::Splinter || PlayingShot() ||
+        return Beat == EBeat::Loft || Beat == EBeat::Warm || Beat == EBeat::Splinter ||
+               (Beat == EBeat::Desk && T < WalkTime) || PlayingShot() ||
                Beat == EBeat::Opening || Beat == EBeat::ReturnLook;
     }
     ELine Line() const
@@ -39,12 +53,13 @@ struct FWLGPrologue
         {
         case EBeat::Warm: if (T >= .65f) return ELine::Cold; break;
         case EBeat::Splinter:
-            if (T >= 1.65f && T < 4.5f) return ELine::Empty;
-            if (T >= 4.7f) return ELine::Warn;
+            if (T >= LogsAt && T < StandAt-.35f) return ELine::Logs;
             break;
         case EBeat::Broadcast:
-            if (T >= 1.f && T < 3.05f) return ELine::Here;
-            if (T >= 5.85f && T < 10.1f) return ELine::Logs;
+            if (T >= WarnAt && T < ReplyAt-.35f) return ELine::Warn;
+            if (T >= BotsAt && T < FunnyAt) return ELine::Bots;
+            if (T >= FunnyAt && T < ByeAt) return ELine::Funny;
+            if (T >= ByeAt && T < BroadcastEnd-.4f) return ELine::Bye;
             break;
         case EBeat::Meeting:
             if (T < 2.95f) return ELine::Where;
@@ -73,11 +88,13 @@ struct FWLGPrologue
         case EBeat::Loft: if (T >= 2.85f) To(EBeat::Warm); break;
         case EBeat::Warm: if (T >= 3.7f) To(EBeat::Basket); break;
         case EBeat::Basket: if (Use) To(EBeat::Splinter); break;
-        case EBeat::Splinter: if (T >= 6.85f) To(EBeat::Desk); break;
-        case EBeat::Desk: if (Use) To(EBeat::Broadcast); break;
+        case EBeat::Splinter: if (T >= StandAt) To(EBeat::Desk); break;
+        // If a prop blocks the guided walk, control returns at the end of the
+        // move. Approaching the microphone on foot resumes the same scene.
+        case EBeat::Desk: if (T >= WalkTime && Input.Near) To(EBeat::Broadcast); break;
         case EBeat::Broadcast:
-            if (T >= 4.15f) Answer = true;
-            if (T >= 10.75f) To(EBeat::Radio);
+            if (T >= ReplyAt) Answer = true;
+            if (T >= BroadcastEnd) To(EBeat::Radio);
             break;
         case EBeat::Radio:
             if (Use) { HasRadio = true; To(EBeat::Door); }

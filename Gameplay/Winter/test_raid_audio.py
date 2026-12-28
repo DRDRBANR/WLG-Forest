@@ -49,6 +49,10 @@ struct UAudioComponent {
     void StopDelayed(float d){ Delay=d; }
 };
 UAudioComponent audio[12];
+namespace WLGSoundMix {
+    enum EBus { Effects };
+    void Track(UAudioComponent* c,EBus bus) { assert(c && bus==Effects); }
+}
 USoundWaveProcedural* clip=nullptr;
 int count=0;
 namespace UGameplayStatics {

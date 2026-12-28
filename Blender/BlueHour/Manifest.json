@@ -2766,7 +2766,7 @@
     "use": "Кикстартер, погоня, полёт дров и посадка утки поверх груза",
     "path": "FT95/Actors/FT95_Edit.glb",
     "sk": "FT95/Actors/SK_FT95.glb",
-    "triangles": 27524,
+    "triangles": 33782,
     "size_cm": [
       195.721,
       90.45,
@@ -2780,13 +2780,13 @@
       "M_Birch",
       "M_Brass",
       "M_Cut",
+      "M_Dandelion",
       "M_Enamel",
       "M_Graphite",
       "M_Grip",
       "M_Ivory",
       "M_Jade",
       "M_Nickel",
-      "M_Rose",
       "M_Saddle"
     ],
     "nodes": [

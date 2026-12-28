@@ -60,13 +60,13 @@ namespace FMath {
     auto Abs(auto x){return std::abs(x);}
     int RoundToInt32(double x){return int(std::round(x));}
 }
-''' + next(x for x in h.splitlines() if 'int32 Levels =' in x) + core + r'''
+''' + (HERE/'WLGGait.h').read_text(encoding='utf-8').replace('#pragma once','') + next(x for x in h.splitlines() if 'int32 Levels =' in x) + core + r'''
 int main(){
     for (const int fps : {12,20,30,60,144}) {
-        for (const double speed : {155.,300.}) {
+        for (const double speed : {155.,300.,380.}) {
             double phase = .5;
             int count = 0;
-            const double stride = speed==155.?64.:87.;
+            const double stride = speed==155.?64.:(speed==300.?87.:109.);
             for (int i=0;i<60*fps;++i){
                 const double t=StepFraction(phase, speed/fps, 0., 1.f/fps);
                 if (t<0) continue;

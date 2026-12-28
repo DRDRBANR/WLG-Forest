@@ -5,17 +5,20 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
 WINTER = HERE.parents[2] / "Gameplay/Winter"
-WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDoor.h",
+WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMusic.h", "WLGForestAudio.h", "WLGSettings.h", "WLGMenu.h",
+                  "WLGGait.h", "WLGWalkView.h", "WLGContact.h", "WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDoor.h",
                   "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
                   "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
                   "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
-                  "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGChatFilm.h", "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
                   "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",
                   "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGSledRun.h", "WLGSledScene.h",
-                  "WLGBlizzard.h", "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
+                  "WLGBlizzard.h", "WLGIceRim.h", "WLGFrozenKey.h", "WLGKeyHelpers.h",
+                  "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
                   "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
+                  "WLGTea.h", "WLGPets.h", "WLGLastLook.h", "WLGHoliday.h",
                   "WLGEntrance.h", "WLGSwarm.h", "WLGWinter.h")
 
 
@@ -25,7 +28,7 @@ def edit(text, before, after):
     return text.replace(before, after)
 
 
-def story_floor(source, *, legacy=False, old_room=False):
+def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_input=False):
     """Keep the tagged finale inside the loft. Reproduce earlier guards for migration."""
     guard = b"if (bReset || At.Z < -300.0 ||"
     if source.count(guard) != 1:
@@ -44,6 +47,19 @@ def story_floor(source, *, legacy=False, old_room=False):
         b'    if (bReset || (At.Z < -300.0 && !bStoryRoom) ||',
     ])
     updated = source.replace(guard, room)
+    if not (legacy or old_room or old_speed):
+        updated = updated.replace(b"constexpr float BriskSpeed = 300.0f;",
+                                  b"constexpr float BriskSpeed = 380.0f;")
+    if not (old_input or legacy or old_room):
+        updated = updated.replace(
+            b'if (WasInputKeyJustPressed(EKeys::Escape))',
+            b'if (WasInputKeyJustPressed(EKeys::Escape) && !GetWorld()->GetMapName().EndsWith(TEXT("L_Story")))')
+        updated = updated.replace(b'View.Yaw = FRotator::NormalizeAxis(View.Yaw + DX * 1.75);', newline.join((
+            b'static auto* Speed = IConsoleManager::Get().FindConsoleVariable(TEXT("wlg.Look.Speed"));',
+            b'        static auto* Flip = IConsoleManager::Get().FindConsoleVariable(TEXT("wlg.Look.Invert"));',
+            b'        const double Scale = 1.75 * (Speed ? Speed->GetFloat() : 1.f);',
+            b'        View.Yaw = FRotator::NormalizeAxis(View.Yaw + DX * Scale);')))
+        updated = updated.replace(b'View.Pitch + DY * 1.75', b'View.Pitch + DY * Scale * (Flip && Flip->GetInt() ? -1. : 1.)')
     reset = b"const bool bReset = WasInputKeyJustPressed(EKeys::R);"
     if legacy or reset not in updated:
         return updated

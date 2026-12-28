@@ -103,7 +103,7 @@ def _translate(accessor, views, binary, offset):
     accessor["max"] = [max(values) for values in axes]
 
 
-def flatten(source, output, *, portal_part=None):
+def flatten(source, output, *, portal_part=None, sled_part=None):
     """Bake the authored hierarchy, keeping material slots, images and pivot."""
     doc, binary = _read(source)
     if "skins" in doc or "scenes" not in doc:
@@ -119,6 +119,13 @@ def flatten(source, output, *, portal_part=None):
                 hinges[0].get("translation") != [.059, .028, .496]):
             raise ValueError(f"{source}: check the portal hinge before importing")
 
+    if sled_part:
+        pivots = {"FT95": [.588, .439, .242], "WindKey": [0., .06, .045]}
+        for key, pos in pivots.items():
+            joint, = [node for node in nodes if node["name"] == key]
+            if any(abs(a-b) > 1e-6 for a,b in zip(joint["translation"],pos)):
+                raise ValueError(f"{source}: changed sled pivot {key}")
+
     def visit(index, parent, leaf=False):
         node = nodes[index]
         # Reject changes to the exporter contract rather than partially baking
@@ -130,7 +137,13 @@ def flatten(source, output, *, portal_part=None):
         if portal_part and node["name"] == "Door":
             # Keep Handle and all other descendants relative to Door.
             here, leaf = (0, 0, 0), True
-        if "mesh" in node and (not portal_part or leaf == (portal_part == "PortalLeaf")):
+        use = not portal_part or leaf == (portal_part == "PortalLeaf")
+        if sled_part:
+            part = {"FT95": "FT95_Hare", "WindKey": "FT95_Key"}.get(node["name"], "FT95_Frame")
+            use = part == sled_part
+            if part != "FT95_Frame":
+                here = (0, 0, 0)
+        if "mesh" in node and use:
             for primitive in doc["meshes"][node["mesh"]]["primitives"]:
                 pos = primitive["attributes"]["POSITION"]
                 if pos in positions or primitive.get("mode", 4) != 4 or "targets" in primitive:
@@ -145,7 +158,7 @@ def flatten(source, output, *, portal_part=None):
         visit(root, (0, 0, 0))
     if len(seen) != len(nodes) or not primitives:
         raise ValueError(f"Incomplete assembly in {source}")
-    if portal_part:
+    if portal_part or sled_part:
         used = sorted({p["material"] for p in primitives})
         doc["materials"] = [doc["materials"][i] for i in used]
         for p in primitives:
@@ -159,6 +172,29 @@ def flatten(source, output, *, portal_part=None):
     doc.update(scene=0, scenes=[dict(nodes=[0])], nodes=[dict(name=output.stem, mesh=0)],
                meshes=[dict(name=output.stem, primitives=primitives)])
     doc.pop("animations", None)
+    if sled_part:
+        # Keep each piece independent. Discard unused vertex streams and images.
+        selected, blocks, packed = [], [], bytearray()
+        def copy_view(item):
+            view = views[item["bufferView"]].copy()
+            offset = view.get("byteOffset", 0)
+            item["bufferView"] = len(blocks)
+            view["byteOffset"] = len(packed)
+            packed.extend(binary[offset:offset+view["byteLength"]])
+            packed.extend(bytes(-len(packed) % 4))
+            blocks.append(view)
+        for image in doc.get("images", []):
+            copy_view(image)
+        for primitive in primitives:
+            for table, key in [(primitive, "indices"), *((primitive["attributes"], k) for k in primitive["attributes"])]:
+                acc = accessors[table[key]].copy()
+                table[key] = len(selected)
+                copy_view(acc)
+                selected.append(acc)
+        positions = [p["attributes"]["POSITION"] for p in primitives]
+        doc["accessors"] = accessors = selected
+        doc["bufferViews"] = views = blocks
+        binary = packed
     # Animation curves follow all mesh and image data in the BlueHour export.
     end = max(max(p["indices"], *p["attributes"].values()) for p in primitives) + 1
     del accessors[end:]
@@ -189,6 +225,19 @@ def prepare(directory):
     return result
 
 
+def prepare_sled(directory):
+    """Preserve the parked prop and export three rigid parts for the travelling sled."""
+    directory.mkdir(exist_ok=True, parents=True)
+    row = catalogue()["FT95_Edit"]
+    result = {}
+    for key in ("FT95_Frame", "FT95_Hare", "FT95_Key"):
+        path = directory / f"SM_WLG_{key}.glb"
+        result[key] = (path, *flatten(SOURCE / row["GLB"], path, sled_part=key))
+    if sum(job[3] for job in result.values()) != int(row["Треугольники"]):
+        raise ValueError("Incomplete FT95 split")
+    return result
+
+
 def prepare_portal(directory):
     """Split only the working portal. Retain the intact original for existing maps."""
     directory.mkdir(exist_ok=True, parents=True)
@@ -212,6 +261,43 @@ def build():
     meshes = _import(prepare(root / "WLG_Story" / "Props"))
     check_instance_materials(bake=True)
     meshes.update(build_portal())
+    meshes.update(build_sled())
+    return meshes
+
+
+def build_sled():
+    """Split the moving sled and retain the original FT95_Edit material paths."""
+    import unreal as ue
+
+    lib = ue.EditorAssetLibrary
+    root = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir()))
+    jobs = prepare_sled(root / "WLG_Story" / "Props")
+    palette = {}
+    names = {}
+    for key, (source, *_) in jobs.items():
+        folder = DEST + "/" + key
+        if lib.does_directory_exist(folder) and lib.list_assets(folder, True, False):
+            raise RuntimeError(f"Sled part already exists in staging: {folder}")
+        doc, _ = _read(source)
+        names[key] = sorted(m["name"] for m in doc["materials"])
+        for name in names[key]:
+            if name not in palette:
+                path = f"{DEST}/FT95_Edit/SM_WLG_FT95_Edit/Materials/{name}"
+                palette[name] = lib.load_asset(path)
+                if not palette[name]:
+                    raise RuntimeError(f"Missing original sled material: {path}")
+    meshes = _import(jobs)
+    for key, mesh in meshes.items():
+        slots = [mesh.get_material(i).get_name() for i in range(len(mesh.static_materials))]
+        if sorted(slots) != names[key]:
+            raise RuntimeError(f"Unexpected sled slots for {key}: {slots}")
+        for i, name in enumerate(slots):
+            mesh.set_material(i, palette[name])
+        if not lib.save_loaded_asset(mesh, False):
+            raise RuntimeError(f"Failed to save {key}")
+        for i, name in enumerate(slots):
+            if mesh.get_material(i).get_path_name() != palette[name].get_path_name():
+                raise RuntimeError(f"Failed to link {key} to {name}")
     return meshes
 
 

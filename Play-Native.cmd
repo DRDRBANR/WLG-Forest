@@ -3,7 +3,7 @@ setlocal DisableDelayedExpansion
 set "WLG_ORIGINAL="
 call "%~dp0Setup\Playtest\FindUE.cmd"
 if errorlevel 1 goto failed
-"%WLG_PY%" -I -B -u "%~dp0Setup\RTX\Integrated\native.py" play %*
+"%WLG_PY%" -I -B -u "%~dp0Setup\ue_queue.py" -- "%WLG_PY%" -I -B -u "%~dp0Setup\RTX\Integrated\native.py" play %*
 if errorlevel 1 goto failed
 pause
 exit /b 0

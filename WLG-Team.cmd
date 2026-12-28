@@ -12,5 +12,6 @@ if not defined WLG_BASH (
 pushd "%~dp0" || exit /b 1
 "%WLG_BASH%" --noprofile --norc Setup/Team.sh %MODE%
 set "RESULT=%ERRORLEVEL%"
+echo WLG Unreal: one test at a time. Use WLG-UE.cmd --status and WLG-UE.cmd --python SCRIPT. See AGENTS.md.
 popd
 exit /b %RESULT%

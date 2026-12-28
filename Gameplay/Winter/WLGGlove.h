@@ -21,7 +21,7 @@ class FWLGGlove
         {-.09,1.04,10.70,1.085,  2., {4.00,2.52,1.87}, {65.,40.,36.}, {59.,35.,12.}},
         {-.13,-1.05,10.48,1.03, -3., {3.80,2.42,1.75}, {61.,41.,36.}, {59.,39.,10.}},
         {-.35,-3.00, 9.95, .936,-10., {3.12,1.96,1.53}, {54.,35.,32.}, {53.,44.,11.}},
-        {-1.05,2.15, 3.65,1.285, 60., {3.35,2.52,2.35}, {70.,12.,-21.},{68.,26.,-6.}}
+        {-1.05,2.15, 3.65,1.285, 60., {3.35,2.52,2.35}, {70.,12.,-21.},{71.5,22.5,-6.}}
     };
 
     struct FBone
@@ -30,8 +30,9 @@ class FWLGGlove
     };
 
     // Solve the actual joints. Fan closes as the fingers wrap around the
-    // shaft. The opposing thumb crosses the palm last and rocks on inspection.
-    static void Solve(int32 Digit, double Sign, double Grip, double Relax, double Press, FBone (&Joint)[4])
+    // shaft. The thumb follows the shaft or crosses the speaker grille.
+    static void Solve(int32 Digit, double Sign, double Grip, double Relax, double Press, FBone (&Joint)[4],
+                      bool Twig = false, bool Net = false)
     {
         const FDigit& D = Pattern[Digit];
         const bool Radio = Sign<0.;
@@ -44,18 +45,30 @@ class FWLGGlove
         // shaft before the remaining fingers curl across it.
         const double Loose = FMath::SmoothStep(0.,.10,Relax)*(1.-FMath::SmoothStep(0.,.26,Grip));
         const double OpenThumb[] = {70.-47.*Loose,17.-12.*Loose,11.-13.*Loose};
+        // A 15 mm twig sits between the distal pads and the opposing thumb.
+        // Keep the same phalanx lengths as for the much thicker net handle.
+        static constexpr double TwigBend[][3] = {
+            {50.,68.,42.}, {53.5,73.,43.}, {52.,69.,42.}, {36.5,59.,38.}, {35.,-9.,-18.}
+        };
+        static constexpr double TwigThumb[] = {51.,4.,-3.}, TwigSpread[] = {44.,-17.,-43.};
+        // Keep the net thumb on the upper winding. The last joint extends
+        // nearly parallel to +Y, unlike the closed fist used for knocking.
+        static constexpr double NetThumb[]={72.,7.,-8.}, NetFan[]={17.,18.,83.};
+        const bool GuidingThumb=Net && Thumb && !Radio && !Twig;
         // The left thumb rests on the speaker grille below the LCD.
-        const double ThumbFan[] = {Radio ? 12. : 31.,Radio ? -31. : -8.,Radio ? -12. : -40.};
+        const double ThumbFan[] = {Radio ? -5. : 31.,Radio ? -15. : -8.,Radio ? 4. : -40.};
         Joint[0] = {FVector(D.X,Sign*D.Y,D.Z),FVector(1.,0.,0.)};
         double Bend = 0.;
         for (int32 I=0; I<3; ++I)
         {
-            const double Target = Radio ? D.Radio[I] : D.Net[I];
-            Bend += Closed*Target + (Thumb ? (1.-Closed)*OpenThumb[I] : Rest*Idle[I]);
-            if (I==1 && Thumb) Bend -= Press*Closed*5.;
+            const double Target = GuidingThumb ? NetThumb[I] : Twig ? TwigBend[Digit][I] : Radio ? D.Radio[I] : D.Net[I];
+            const double Open = Twig ? TwigThumb[I] : OpenThumb[I];
+            Bend += Closed*Target + (Thumb ? (1.-Closed)*Open : Rest*Idle[I]);
+            if (I==1 && Thumb) Bend -= Press*Closed*(Radio ? 1.5 : 5.);
             if (I==0 && !Thumb) Bend += Press*Closed*.8;
             const double Fan = Thumb ? D.Fan-Loose*(10.+I*10.) : D.Fan;
-            const double Spread = FMath::Lerp(Fan*(1.-.55*Rest),Thumb ? ThumbFan[I] : 0.,Closed);
+            const double ThumbTarget = GuidingThumb ? NetFan[I] : Twig ? TwigSpread[I] : ThumbFan[I];
+            const double Spread = FMath::Lerp(Fan*(1.-.55*Rest),Thumb ? ThumbTarget : 0.,Closed);
             const double A = Bend*(UE_DOUBLE_PI/180.);
             const double B = Sign*Spread*(UE_DOUBLE_PI/180.);
             const double C = FMath::Cos(A), S = FMath::Sin(A), F = FMath::Cos(B);
@@ -77,7 +90,7 @@ class FWLGGlove
     FVector2D Circle[2*Half];
     TWeakObjectPtr<UProceduralMeshComponent> Mesh;
     double LastGrip = -1., LastRelax = -1., LastPress = -1.;
-    bool WasPinched = false;
+    bool WasPinched = false, HeldTwig = false, HeldNet = false;
 
     void Skin(int32 Digit, const FBone (&Joint)[4])
     {
@@ -526,18 +539,21 @@ public:
         Component->CreateMeshSection(4,Palm.P,Triangles,Palm.N,UV,{},Palm.T,false);
     }
 
-    void Pose(double Sign, double Grip, double Relax, double Press, bool Initial = false, bool Pinch = false)
+    void Pose(double Sign, double Grip, double Relax, double Press, bool Initial = false, bool Pinch = false,
+              bool Twig = false, bool Net = false)
     {
-        if (!Mesh.IsValid() || (Pinch==WasPinched && FMath::Abs(Grip-LastGrip)<.001 && FMath::Abs(Relax-LastRelax)<.002 &&
+        if (!Mesh.IsValid() || (Pinch==WasPinched && Twig==HeldTwig && Net==HeldNet && FMath::Abs(Grip-LastGrip)<.001 && FMath::Abs(Relax-LastRelax)<.002 &&
                                 FMath::Abs(Press-LastPress)<.002)) return;
         WasPinched = Pinch;
+        HeldTwig = Twig;
+        HeldNet = Net;
         LastGrip = Grip;
         LastRelax = Relax;
         LastPress = Press;
         for (int32 I=0; I<int32(UE_ARRAY_COUNT(Pattern)); ++I)
         {
             FBone Joint[4];
-            Solve(I,Sign,Grip,Relax,Press,Joint);
+            Solve(I,Sign,Grip,Relax,Press,Joint,Twig,Net);
             if (Pinch && (I==0 || I==4))
             {
                 // Oppose the thumb and index pads at the wing. Retain the

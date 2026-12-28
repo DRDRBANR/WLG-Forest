@@ -239,7 +239,7 @@ class FWLGRangerVoice
 
     template<class FRender>
     static void Play(UWorld* World, FSource& Slot, int Milliseconds, FRender Render,
-                     const FVector* Source=nullptr)
+                     const FVector* Source=nullptr,bool Speech=false)
     {
         if (!World || World->bIsTearingDown || !World->bAllowAudioPlayback) return;
         const int32 Count = Milliseconds*WLGRangerDSP::SamplesPerMs;
@@ -270,6 +270,7 @@ class FWLGRangerVoice
             // Procedural silence after the buffer drains needs an explicit
             // stop. Use the audio clock so this also works during dialogue.
             C->StopDelayed(Wave->Duration+.06f);
+            WLGSoundMix::Track(C,Speech ? WLGSoundMix::Voice : WLGSoundMix::Effects);
             Slot = C;
         }
     }
@@ -284,7 +285,7 @@ public:
     {
         if (Duration(Line)<=0.f) return;
         Play(World,Voice,WLGRangerDSP::Lines[Line].Length,
-            [Line](int16* Out,int32){ WLGRangerDSP::Murmur(Out,Line); });
+            [Line](int16* Out,int32){ WLGRangerDSP::Murmur(Out,Line); },nullptr,true);
     }
 
     // A soft pop, the lake echo and a brief rush of air as the shot passes.

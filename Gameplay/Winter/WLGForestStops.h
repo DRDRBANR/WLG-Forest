@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "ProceduralMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -78,6 +79,7 @@ struct FWLGForestStops
         Frame->SetWorldTransform(Stand);
         Frame->ComponentTags.Add(TEXT("WLG_FoldedDryer"));
         Frame->RegisterComponent();
+        WLGContact::Box(Frame,{0.,0.,63.},{5.,33.,63.});
         struct FSurface
         {
             TArray<FVector> P,N;

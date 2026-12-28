@@ -15,6 +15,12 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+try:
+    import ue_queue
+finally:
+    sys.path.pop(0)
+
 MAP = "/Game/WLG_Dusk/Maps/L_"
 MODES = {
     "1": "Баланс      | тени, один отскок до 20 м",
@@ -393,6 +399,14 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
 
 def run(n, mode, size, window=None, render_height=720, *, low_latency=False, editor=False,
         needles=False, legacy_needles=False, ue_only=False, story=False, editor_python=False):
+    with ue_queue.turn("Editor" if editor else "Display-" + mode):
+        return _run(n, mode, size, window, render_height, low_latency=low_latency,
+                    editor=editor, needles=needles, legacy_needles=legacy_needles,
+                    ue_only=ue_only, story=story, editor_python=editor_python)
+
+
+def _run(n, mode, size, window, render_height, *, low_latency, editor,
+         needles, legacy_needles, ue_only, story, editor_python):
     check(not story or mode == "9", "Карта Story доступна в режиме 9.")
     check(not ue_only or (editor and mode == "9" and not needles and not legacy_needles),
           "Для сравнения в редакторе используйте --editor --ue-only без параметров хвои.")
@@ -460,7 +474,11 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         else:
             print(f"Рендер  F6 — 50%   F7 — 75%   F8 — 100%   F10 — исходные {scale:g}%")
             print("Смотрите RenderRes в stat unit. Alt+Enter меняет режим окна.")
-            print("R — к крыльцу. B — замер 180 кадров. Дождитесь записи CSV перед выходом через Esc.")
+            if story:
+                print("Esc или P — пауза. В меню L меняет язык, Enter сохраняет, Q открывает подтверждение выхода.")
+                print("B — замер 180 кадров. Перед выходом дождитесь записи CSV.")
+            else:
+                print("R — к крыльцу. B — замер 180 кадров. Дождитесь записи CSV перед выходом через Esc.")
         if not raster:
             print("Дождитесь переключения на NVIDIA (WLG_SWITCH).")
         if mode == "4" or temporal or needles:
@@ -475,7 +493,7 @@ def run(n, mode, size, window=None, render_height=720, *, low_latency=False, edi
         try:
             rc = proc.wait()
         except KeyboardInterrupt:
-            print("Закройте окно игры через Esc. Ожидаю завершения UE.")
+            print("Закройте окно игры. Ожидаю завершения UE.")
             rc = proc.wait()
     captures = {}
     status = last_state(n, log, captures=captures)

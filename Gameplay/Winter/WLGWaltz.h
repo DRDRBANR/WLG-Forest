@@ -1,4 +1,6 @@
 #pragma once
+#include "WLGContact.h"
+#include "WLGKeyHelpers.h"
 
 #include "CoreMinimal.h"
 #include "WLGLastDoor.h"
@@ -13,21 +15,31 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
 
 // LS_Lights. One origin in the snow, shared by the descending guests, their
 // partners and the ribbons. Looking over a shoulder never turns the path.
 class FWLGWaltz
 {
-    using FMesh = TWeakObjectPtr<UStaticMeshComponent>;
+    using FMesh = TWeakObjectPtr<UMeshComponent>;
     using FBatch = UInstancedStaticMeshComponent;
     static constexpr int32 Pairs=24, Guests=96, Segments=56, Trail=5, Wisps=26;
-    static constexpr double End=10.4;
+    static constexpr int32 Solo=2;
+    static constexpr double PullBack=6.48, WideAt=10.62, End=14.36;
     TWeakObjectPtr<AActor> Rig;
     TWeakObjectPtr<APlayerController> Viewer;
     TWeakObjectPtr<APawn> Walker;
     TWeakObjectPtr<ACameraActor> Camera;
     FMesh Partners[Pairs][2];
+    FWLGKeyHelpers Leads;
+    FTransform Launch[3];
+    TArray<FTransform> StillPose;
+    TArray<int32> WingBones;
+    int32 ChestBone=INDEX_NONE;
+    FVector FillStart=FVector::ZeroVector;
+    WLGContact::FStream Avoid[Pairs];
+    bool Animated=false;
     TWeakObjectPtr<FBatch> Hearts[2], Threads[2];
     TWeakObjectPtr<UPointLightComponent> Lamps[2];
     TArray<FTransform> Points[2], Trails[2];
@@ -75,6 +87,99 @@ class FWLGWaltz
         return C;
     }
 
+    // The guests use their own violet palette on the moving Gold skeleton.
+    // Share three running poses so corresponding palms are exactly as far
+    // apart on both partners, with no extra animation clocks for the crowd.
+    using FPalette=TArray<UMaterialInterface*>;
+    FPalette VioletMaterials(USkeletalMeshComponent* Source,UStaticMesh* Violet)
+    {
+        FPalette Result;
+        for (int32 J=0; J<Source->GetNumMaterials(); ++J)
+        {
+            auto* Original=Source->GetMaterial(J);
+            if (!Original) { Result.Add(nullptr); continue; }
+            const FString Slot=Original->GetName().Replace(TEXT("_Gold_"),TEXT("_Violet_"));
+            const int32 Index=Violet->GetMaterialIndex(FName(*Slot));
+            auto* Dye=Index==INDEX_NONE ? nullptr : Violet->GetMaterial(Index);
+            if (!Dye) { Result.Add(Original); continue; }
+            // Keep the skeletal shader permutation and borrow just the
+            // palette and textures from the static violet guest.
+            auto* M=UMaterialInstanceDynamic::Create(Original,Rig.Get());
+            M->CopyMaterialUniformParameters(Dye);
+            if (Slot.EndsWith(TEXT("_Iris")))
+                M->SetVectorParameterValue(TEXT("EmissiveFactor"),FLinearColor(.025f,.012f,.065f));
+            Result.Add(M);
+        }
+        return Result;
+    }
+
+    USkeletalMeshComponent* Dancer(USkeletalMeshComponent* Source,const FPalette* Palette)
+    {
+        AActor* Owner=Rig.Get();
+        auto* C=NewObject<USkeletalMeshComponent>(Owner,NAME_None,RF_Transient);
+        Owner->AddInstanceComponent(C);
+        C->SetupAttachment(Owner->GetRootComponent());
+        C->SetMobility(EComponentMobility::Movable);
+        C->SetCanEverAffectNavigation(false);
+        C->SetGenerateOverlapEvents(false);
+        C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        C->SetCastShadow(false);
+        C->SetVisibleInRayTracing(false);
+        C->SetSkinnedAssetAndUpdate(Source->GetSkeletalMeshAsset());
+        if (Palette)
+            for (int32 J=0; J<Palette->Num(); ++J) C->SetMaterial(J,(*Palette)[J]);
+        C->SetVisibility(false);
+        C->RegisterComponent();
+        C->SetLeaderPoseComponent(Source);
+        return C;
+    }
+
+    // Tow has a good two-handed reach at 0.12 s, but its alternating
+    // knees and hip shift belong to the sled. Keep only the live wing
+    // motion, relative to the chest, once the dancers join hands.
+    void PrepareTurn()
+    {
+        auto* C=Leads.Wings[0].Get();
+        ChestBone=C->GetBoneIndex(TEXT("Chest"));
+        if (ChestBone==INDEX_NONE) return;
+        for (auto& Wing:Leads.Wings)
+        {
+            // Sample these three leaders synchronously in Dance. A parallel
+            // skeletal tick would swap out the single pose while it is in use.
+            Wing->SetComponentTickEnabled(false);
+            Wing->SetComponentSpaceTransformsDoubleBuffering(false);
+        }
+        const float Time=C->GetPosition();
+        C->SetPosition(.12f,false);
+        C->TickAnimation(0.f,false);
+        C->RefreshBoneTransforms();
+        StillPose=C->GetComponentSpaceTransforms();
+        C->SetPosition(Time,false);
+        C->TickAnimation(0.f,false);
+        C->RefreshBoneTransforms();
+        for (int32 J=0; J<StillPose.Num(); ++J)
+            if (C->GetBoneName(J).ToString().StartsWith(TEXT("Fin"))) WingBones.Add(J);
+    }
+
+    void Steady(USkeletalMeshComponent* C,double Dt) const
+    {
+        if (ChestBone==INDEX_NONE) return;
+        C->TickAnimation(float(Dt),false);
+        C->RefreshBoneTransforms();
+        const double Blend=Ease(1.05,2.52,Clock);
+        if (Blend<=0. || !StillPose.IsValidIndex(ChestBone)) return;
+        auto& Pose=C->GetEditableComponentSpaceTransforms();
+        if (Pose.Num()!=StillPose.Num()) return;
+        const FTransform Chest=Pose[ChestBone];
+        for (int32 J=0; J<Pose.Num(); ++J)
+        {
+            const FTransform Target=WingBones.Contains(J)
+                ? Pose[J].GetRelativeTransform(Chest)*StillPose[ChestBone] : StillPose[J];
+            Pose[J].BlendWith(Target,Blend);
+        }
+        C->MarkRenderDynamicDataDirty();
+    }
+
     void Build(APawn* Pawn, const FVector& Door)
     {
         UWorld* World=Pawn->GetWorld();
@@ -117,10 +222,28 @@ class FWLGWaltz
         if (Tail) Threads[0]=Part<FBatch>(Sphere,Tail);
         if (VioletGlow) Hearts[1]=Part<FBatch>(Sphere,VioletGlow);
         if (VioletTail) Threads[1]=Part<FBatch>(Sphere,VioletTail);
+        Animated=Leads.Rig.IsValid() && Guest;
+        for (auto& Wing:Leads.Wings)
+            Animated=Animated && Wing.IsValid() && Wing->DoesSocketExist(TEXT("FX_Contact_L")) &&
+                Wing->DoesSocketExist(TEXT("FX_Contact_R"));
+        if (Animated) PrepareTurn();
+        const FPalette Violet=Animated ? VioletMaterials(Leads.Wings[0].Get(),Guest) : FPalette{};
         for (int32 I=0; I<Pairs; ++I)
         {
-            Partners[I][0]=Part(Gold);
-            Partners[I][1]=Part(Guest);
+            if (I<3 && Leads.Rig.IsValid()) Partners[I][0]=Leads.Wings[I].Get();
+            if (Animated)
+            {
+                auto* Source=Leads.Wings[I%3].Get();
+                if (I>=3) Partners[I][0]=Dancer(Source,nullptr);
+                Partners[I][1]=Dancer(Source,&Violet);
+                for (int32 K=0; K<2; ++K)
+                    Partners[I][K]->ComponentTags.Add(FName(*FString::Printf(TEXT("WLG_Dance_%d_%d"),I,K)));
+            }
+            else
+            {
+                if (!Partners[I][0].IsValid()) Partners[I][0]=Part(Gold);
+                Partners[I][1]=Part(Guest);
+            }
         }
         for (int32 I=0; I<2; ++I)
         {
@@ -147,7 +270,7 @@ class FWLGWaltz
         return FMath::Lerp(Snow[I],Snow[I+1],S-I);
     }
 
-    static void Place(UStaticMeshComponent* C,FVector P,FQuat Q,FVector Scale)
+    static void Place(UMeshComponent* C,FVector P,FQuat Q,FVector Scale)
     {
         if (!C) return;
         const bool Show=Scale.Y>.0001;
@@ -189,6 +312,36 @@ class FWLGWaltz
         }
     }
 
+    double ContactTime(int32 I) const
+    {
+        if (I<3 && Leads.Rig.IsValid()) return 3.+.19*I;
+        return 4.3+.7*(I+.55+.27*FMath::Sin(I*.38))/Pairs+.13*(I%4);
+    }
+
+    // Keep each of the three figures readable against the snow until its
+    // partner arrives. The pair then carries its orbit onto the usual lane.
+    void Rendezvous(int32 I,double Time,const FVector& Lane,FVector (&Pos)[2]) const
+    {
+        const double Side=I==0 ? -1. : 1.;
+        const double T=FMath::Max(0.,Time);
+        const double Join=FMath::SmoothStep(0.,ContactTime(I),T);
+        // Stay in the foreground through the wide shot. The near lane is
+        // below the crane, so only settle there as the camera comes down.
+        const double Spread=Ease(8.5,End,T);
+        const double S=FMath::Max(0.,T-ContactTime(I)-.10);
+        const double Spin=(S-.38*(1.-FMath::Exp(-S/.38)))*(1.47-.11*I)-.07;
+        const double A=FMath::Cos(Spin), B=FMath::Sin(Spin);
+        const FVector Orbit=(Ahead*B+Right*(Side*A))*30.;
+        const FVector Meet=Path(404.+32.*I)+Right*(I==Solo ? 3. : Side*114.)+
+            FVector::UpVector*(I==Solo ? 344. : 266.-18.*I);
+        const FVector Centre=FMath::Lerp(Meet,Lane,Spread);
+        const FVector Chest=Launch[I].TransformPosition(FVector(0.,0.,Leads.Height*.5));
+        const double Arc=FMath::Sin(UE_DOUBLE_PI*Join);
+        Pos[0]=FMath::Lerp(Chest,Centre-Orbit,Join)+
+            (Right*(Side*12.)+FVector::UpVector*(I==2 ? 19. : 7.))*Arc;
+        Pos[1]=Centre+Orbit+(Ahead*54.+Right*(Side*32.)+FVector::UpVector*176.)*(1.-Join);
+    }
+
     // The pair shares a centre, but each couple has a slightly different
     // tempo, bank, stride and starting side. The two partners stay opposite
     // each other even when the wind lifts the whole figure over the path.
@@ -199,7 +352,7 @@ class FWLGWaltz
         const double U=(I+.55+.27*FMath::Sin(I*.38))/Pairs;
         const double Start=Time-.7*U-.13*(I%4);
         const double Join=FMath::SmoothStep(1.6,4.3,Start);
-        const double Settle=FMath::SmoothStep(4.32+.36*FMath::Sin(Seed),7.8+.43*FMath::Sin(Seed*1.73),Start);
+        const double Settle=FMath::SmoothStep(7.05+.36*FMath::Sin(Seed),10.57+.43*FMath::Sin(Seed*1.73),Start);
         const double Beat=Start*(UE_DOUBLE_PI/(1.88+.21*FMath::Sin(Seed*.72)))-U*4.4;
         const double Angle=Side*(Beat-.21*FMath::Sin(2.*Beat))+Seed;
         const double Radius=31.+6.*FMath::Sin(Beat)+10.*(1.-Settle);
@@ -216,6 +369,11 @@ class FWLGWaltz
         const double Lift=13.*FMath::Sin(Drift+.33*Beat)-11.*FMath::Cos(2.*Beat);
         const FVector Centre=Path(D)+Right*(Side*Lane+12.*FMath::Sin(Seed+.6*Drift))+
             Ahead*(17.*FMath::Sin(Beat*.5))+FVector::UpVector*(Z+Lift);
+        if (I<3 && Leads.Rig.IsValid())
+        {
+            Rendezvous(I,Time,Centre,Pos);
+            return;
+        }
         const FVector Orbit=Ahead*(Radius*FMath::Cos(Angle))+
             Right*(Radius*(.8+.16*FMath::Cos(Drift))*FMath::Sin(Angle))+
             FVector::UpVector*(Radius*(.35+.24*FMath::Sin(Drift))*FMath::Sin(Angle+.9));
@@ -233,35 +391,106 @@ class FWLGWaltz
         Pos[1]=FMath::Lerp(Guest,Pos[1],Join)-Arc*16.;
     }
 
-    void Dance(const FVector& Eye)
+    double Portrait() const
     {
+        return Animated && !Direct ? Ease(1.64,3.98,Clock)*(1.-Ease(PullBack,WideAt,Clock)) : 0.;
+    }
+
+    // Orient both palm lines along the same axis. Reversing the second
+    // actor about the local vertical pairs the left hand with the right.
+    struct FHands
+    {
+        FVector Mid=FVector::ZeroVector;
+        FQuat Align=FQuat::Identity;
+        void Read(USkeletalMeshComponent* C)
+        {
+            const FVector L=C->GetSocketTransform(TEXT("FX_Contact_L"),RTS_Component).GetLocation();
+            const FVector R=C->GetSocketTransform(TEXT("FX_Contact_R"),RTS_Component).GetLocation();
+            Mid=(L+R)*.5;
+            const FVector Across=R.Y>L.Y ? R-L : L-R;
+            Align=FRotationMatrix::MakeFromYZ(Across,FVector::UpVector).ToQuat().Inverse();
+        }
+    };
+
+    void Dance(const FVector& Eye,APawn* Pawn,double Dt)
+    {
+        FHands Grips[3];
+        if (Animated)
+            for (int32 I=0; I<3; ++I)
+            {
+                auto* C=Leads.Wings[I].Get();
+                C->SetPlayRate(float((1.09+.07*I)*(1.-.49*Portrait())));
+                Steady(C,Dt);
+                Grips[I].Read(C);
+            }
+        FVector Follow=FVector::ZeroVector;
         for (int32 I=0; I<Pairs; ++I)
         {
+            const bool Front=I<3 && Leads.Rig.IsValid();
             // Fixed seconds, not frames. The crossed paths remain suspended
             // in the snow while a pair slowly turns away from Denis.
             FVector P[Trail+1][2];
             for (int32 J=0; J<=Trail; ++J) Duet(I,Clock-.128*J,P[J]);
+            const double Touch=ContactTime(I);
+            const double Hold=Animated ? Ease(Touch-1.09,Touch,Clock) : 0.;
+            const FVector Centre=(P[0][0]+P[0][1])*.5;
+            const FVector Pivot=Avoid[I].Divert(Centre,Pawn->GetActorLocation(),Pawn->GetVelocity(),
+                Pawn->GetActorRightVector(),Dt,2*I,Clock<=Dt);
+            const double Accent=Front ? Ease(.46,2.52,Clock)*(1.-Ease(WideAt,End,Clock)) : 0.;
+            const double Scale=(10.8+.77*(I%3))*(1.+.16*Accent);
+            const double Near=Playing() ? 1. : FMath::SmoothStep(49.,147.,FVector::Dist(Pivot,Eye));
+            const FHands& Hands=Grips[I%3];
+            const FRotator Heading=(P[0][1]-P[0][0]).Rotation();
+            const FQuat Frame=FRotator(0.,Heading.Yaw,0.).Quaternion();
             for (int32 K=0; K<2; ++K)
             {
                 const double Timing=Clock-.13*(I%4)-.7*(I+.55)/Pairs;
-                const double Arrive=FMath::SmoothStep(0.,.86,Timing-(K ? 0. : 1.23));
+                const bool Helper=Front && K==0;
+                const double Arrive=Helper ? 1. : Front ? Ease(.12,1.43,Timing) :
+                    FMath::SmoothStep(0.,.86,Timing-(K ? 0. : 1.23))*
+                    (Leads.Rig.IsValid() ? Ease(2.42,4.55,Timing) : 1.);
                 const double T=Clock*3.1+I+K*UE_DOUBLE_PI;
-                const FVector At=P[0][K];
-                const double Range=FVector::Dist(At,Eye);
-                const double Weight=Arrive*FMath::SmoothStep(49.,147.,Range);
-                const double Size=(10.8+.77*(I%3))*Weight;
-                FRotator R=(P[0][1-K]-At).Rotation();
+                const double Weight=FMath::Lerp(Arrive,1.,Hold)*Near;
+                const double Size=Scale*Weight;
+                FRotator R=K ? FRotator(-Heading.Pitch,Heading.Yaw+180.,0.) : Heading;
                 R.Pitch=FMath::Clamp(R.Pitch,-14.,16.)+6.*FMath::Sin(T);
                 R.Roll=13.*FMath::Cos(T*.81);
-                const FQuat Q=R.Quaternion();
-                Place(Partners[I][K].Get(),At-Q.GetUpVector()*Size,Q,FVector(Size));
+                const FQuat Fly=Helper ? FQuat::Slerp(Launch[I].GetRotation(),R.Quaternion(),
+                                                      Ease(.86,2.88,Clock)) : R.Quaternion();
+                // The joined pair turns only about the vertical through the palms.
+                const FQuat Clasp=Frame*FRotator(1.,K ? 180. : 0.,0.).Quaternion()*Hands.Align;
+                const FQuat Q=FQuat::Slerp(Fly,Clasp,Hold);
+                const double Height=(Animated || Helper) ? Leads.Height*.5 : 1.;
+                const FVector Origin=FMath::Lerp(P[0][K]+Avoid[I].Applied-Q.GetUpVector()*(Height*Size),
+                    Pivot-Q.RotateVector(Hands.Mid*Size),Hold);
+                Place(Partners[I][K].Get(),Origin,Q,FVector(Size));
+                const FVector At=Origin+Q.GetUpVector()*(Height*Size);
+                if (Helper) Follow+=At/3.;
+                const double Range=FVector::Dist(At,Eye);
                 const FVector Halo=At+(At-Eye).GetSafeNormal()*31.;
                 const double Pulse=1.+.085*FMath::Sin(T*.63);
                 const double Diameter=.17+.18*FMath::SmoothStep(255.,740.,Range);
-                Points[K].Emplace(FQuat::Identity,Halo,FVector(FMath::Max(.00001,Diameter*Pulse*Weight)));
-                for (int32 J=0; J<Trail; ++J)
-                    Stroke(K,P[J][K],P[J+1][K],5.9*Weight*(1.-double(J)/Trail),Eye,false);
+                const double Shine=(Helper ? Weight*Ease(0.,.79,Clock)*(1.+.22*Accent) : Weight)*
+                    (1.-.7*Portrait());
+                Points[K].Emplace(FQuat::Identity,Halo,FVector(FMath::Max(.00001,Diameter*Pulse*Shine)));
+                FVector Last=At;
+                for (int32 J=1; J<=Trail; ++J)
+                {
+                    const FVector Mid=(P[J][0]+P[J][1])*.5;
+                    const double Joined=Animated ? Ease(Touch-1.09,Touch,Clock-.128*J) : 0.;
+                    const FVector Past=FMath::Lerp(P[J][K],Mid+(P[J][K]-Mid).GetSafeNormal()*(Size*.43),Joined)+
+                        Avoid[I].Applied*(1.-double(J)/Trail);
+                    Stroke(K,Last,Past,5.9*Shine*(1.-double(J-1)/Trail),Eye,false);
+                    Last=Past;
+                }
             }
+        }
+        if (auto* L=Leads.Light.Get(); L && L->Intensity>0.f)
+        {
+            L->SetWorldLocation(FMath::Lerp(FillStart,Follow-Ahead*76.+FVector::UpVector*22.,Ease(0.,1.4,Clock)));
+            L->SetAttenuationRadius(float(236.+90.*Ease(2.65,7.4,Clock)));
+            L->SetIntensity(float((28.+33.*Ease(0.,2.45,Clock)-19.*Ease(3.25,5.9,Clock))*
+                                  (1.-Ease(WideAt,End,Clock))*(1.-.62*Portrait())));
         }
         for (int32 I=0; I<Guests; ++I)
         {
@@ -274,7 +503,9 @@ class FWLGWaltz
                 Ahead*(66.*FMath::Cos(Drift*1.37))+FVector::UpVector*(902.-812.*Life);
             const double Fade=FMath::SmoothStep(.0,.13,Life)*(1.-FMath::SmoothStep(.77,1.,Life))*
                 FMath::SmoothStep(.0,1.5,Clock-.8*U)*(1.-.77*FMath::SmoothStep(4.,8.,Clock));
-            const double Diameter=(.24+.051*(I%7))*(1.+.13*FMath::Cos(1.6*Drift))*Fade;
+            // A mote between the lens and a partner must not engulf the pair.
+            const double Depth=FMath::SmoothStep(142.,492.,FVector::Dist(Eye,P))*(1.-.49*Portrait());
+            const double Diameter=(.24+.051*(I%7))*(1.+.13*FMath::Cos(1.6*Drift))*Fade*Depth;
             Points[1].Emplace(FQuat::Identity,P,FVector(FMath::Max(.00001,Diameter)));
         }
     }
@@ -283,7 +514,7 @@ class FWLGWaltz
     // and scattering to one side as the walker approaches. No repeating rails.
     void Ribbons(const FVector& Eye,const FVector& Foot,double DoorAge)
     {
-        const double Front=Direct ? FMath::SmoothStep(.0,1.9,Clock) : FMath::SmoothStep(4.6,8.35,Clock);
+        const double Front=Direct ? FMath::SmoothStep(.0,1.9,Clock) : FMath::SmoothStep(PullBack+.66,WideAt+.51,Clock);
         const double Reveal=Ease(.0,.91,DoorAge);
         for (int32 I=0; I<Wisps; ++I)
         {
@@ -437,18 +668,39 @@ class FWLGWaltz
         if (!C || PC!=Viewer.Get() || Clock>=End) { Release(); return; }
         FMinimalViewInfo Walk;
         Pawn->CalcCamera(0.f,Walk);
-        // Look up into the descending lights, follow the first pair and
-        // finally crane over the ribbons before coming back to eye level.
-        const double Rise=Ease(.0,2.52,Clock);
-        const double Sweep=Ease(1.83,8.25,Clock);
-        const double Down=Ease(1.5,5.75,Clock);
-        const double Return=Ease(7.46,End-.21,Clock);
-        const FVector Eye=Snow[0]+Ahead*(57.+72.*Sweep)+Right*(-61.+95.*Sweep)+
-            FVector::UpVector*(178.+213.*Ease(3.12,7.79,Clock));
-        const FVector Aim=Path(674.+367.*Sweep)+FVector::UpVector*(470.-249.*Down-123.*Sweep);
-        const FQuat Q=FQuat::Slerp(FirstLook.Quaternion(),(Aim-Eye).Rotation().Quaternion(),Rise);
-        const FVector From=FMath::Lerp(FirstEye,Eye,Rise);
-        const double Fov=FMath::Lerp(FirstFov,79.+6.*Sweep,Rise);
+        // Dolly behind the actual trio. Gradually include their partners
+        // in the framing before opening out over the whole dance.
+        const double Lift=Ease(0.,3.55,Clock), Wide=Ease(PullBack,WideAt,Clock);
+        const double Return=Ease(WideAt+.27,End-.21,Clock);
+        const FVector Close=FirstEye+Ahead*158.-Right*14.+FVector::UpVector*47.;
+        const FVector High=Snow[0]+Ahead*56.+Right*13.+FVector::UpVector*334.;
+        FVector Focus=FVector::ZeroVector, Pair=FVector::ZeroVector;
+        for (int32 I=0; I<3; ++I)
+        {
+            FVector P[2];
+            Duet(I,Clock,P);
+            Focus+=FMath::Lerp(P[0],P[1],.5*Ease(1.,3.2,Clock))/3.;
+            if (I==Solo) Pair=(P[0]+P[1])*.5;
+        }
+        const FVector Aim=Path(753.)+FVector::UpVector*141.;
+        if (!Leads.Rig.IsValid()) Focus=Path(620.)+FVector::UpVector*398.;
+        // Follow the shared pivot, never a bobbing head. Move a little
+        // above the pair as their hands turn end-on to the lens.
+        const double Push=Animated ? Ease(1.58,4.08,Clock) : 0.;
+        const double Arc=Ease(2.85,6.85,Clock);
+        const FVector Dolly=FMath::Lerp(FirstEye,Close,Lift);
+        const FVector Subject=FMath::Lerp(Focus,Pair,Animated ? Ease(1.55,3.54,Clock) : 0.);
+        const FVector Towards=(Subject-Dolly).GetSafeNormal();
+        const double Over=Ease(3.44,5.23,Clock)*(1.-Ease(5.42,6.94,Clock));
+        const FVector Along=(Ahead+Right*(.16-.35*Arc)+FVector::UpVector*
+            (.17-.45*Ease(2.89,5.6,Clock)-.17*Over)).GetSafeNormal();
+        const FQuat View=FQuat::Slerp(Towards.Rotation().Quaternion(),Along.Rotation().Quaternion(),Push);
+        // At the same lens setting, twice the distance halves the pair's screen height.
+        const FVector PortraitEye=Subject-View.GetForwardVector()*FMath::Lerp(FVector::Dist(Subject,Dolly),218.,Push);
+        const FVector From=FMath::Lerp(PortraitEye,High,Wide);
+        const FQuat Track=FQuat::Slerp(FirstLook.Quaternion(),(Subject-From).Rotation().Quaternion(),Ease(0.,1.62,Clock));
+        const FQuat Q=FQuat::Slerp(Track,(Aim-High).Rotation().Quaternion(),Wide);
+        const double Fov=FMath::Lerp(FMath::Lerp(FMath::Lerp(FirstFov,77.,Lift),49.,Push),88.,Wide);
         C->SetActorLocationAndRotation(FMath::Lerp(From,Walk.Location,Return),
             FQuat::Slerp(Q,Walk.Rotation.Quaternion(),Return));
         C->GetCameraComponent()->SetFieldOfView(float(FMath::Lerp(Fov,double(Walk.FOV),Return)));
@@ -457,11 +709,25 @@ class FWLGWaltz
     }
 
 public:
+    void TakeHelpers(FWLGKeyHelpers& Helpers)
+    {
+        for (int32 I=0; I<3; ++I)
+        {
+            auto* C=Helpers.Wings[I].Get();
+            if (!C || !C->IsVisible()) { Helpers.Reset(); return; }
+            Launch[I]=C->GetComponentTransform();
+        }
+        if (auto* L=Helpers.Light.Get()) FillStart=L->GetComponentLocation();
+        Leads=Helpers;
+        Helpers=FWLGKeyHelpers{};
+    }
+
     bool Playing() const { return Viewer.IsValid(); }
 
     void Reset()
     {
         Release();
+        Leads.Reset();
         if (auto* A=Rig.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
         *this=FWLGWaltz{};
     }
@@ -492,7 +758,7 @@ public:
                     Character->GetCharacterMovement()->StopMovementImmediately();
             }
         }
-        if (!Rig.IsValid()) { Release(); return false; }
+        if (!Rig.IsValid()) { Leads.Reset(); Release(); return false; }
         Clock+=FMath::Clamp(double(Dt),0.,.2);
         if (Playing()) Pan(PC,Pawn);
         FVector Eye;
@@ -503,7 +769,7 @@ public:
             Points[K].Reset(Pairs+5*Wisps+(K ? Guests : 0)+68);
             Trails[K].Reset(Pairs*Trail+3*Wisps+32);
         }
-        Dance(Eye);
+        Dance(Eye,Pawn,Dt);
         Ribbons(Eye,Pawn->GetActorLocation(),DoorAge);
         ThresholdLight(Eye,Door,DoorAge);
         for (int32 K=0; K<2; ++K)

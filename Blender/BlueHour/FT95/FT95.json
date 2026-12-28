@@ -11,7 +11,7 @@
         -0.0,
         0.0
       ],
-      "triangles": 13558,
+      "triangles": 15762,
       "slots": [
         "M_Enamel",
         "M_Nickel",
@@ -20,7 +20,8 @@
         "M_Grip",
         "M_Ash",
         "M_Saddle",
-        "M_Badge"
+        "M_Badge",
+        "M_Ivory"
       ]
     },
     {
@@ -116,13 +117,16 @@
         24.2,
         43.9
       ],
-      "triangles": 2958,
+      "triangles": 6964,
       "slots": [
         "M_Jade",
+        "M_Dandelion",
         "M_Ivory",
-        "M_Rose",
+        "M_Graphite",
+        "M_Brass",
         "M_Grip",
-        "M_Graphite"
+        "M_Enamel",
+        "M_Nickel"
       ]
     },
     {
@@ -134,7 +138,7 @@
         4.5,
         6.0
       ],
-      "triangles": 376,
+      "triangles": 424,
       "slots": [
         "M_Brass"
       ]

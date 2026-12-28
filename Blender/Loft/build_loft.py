@@ -1,8 +1,8 @@
-"""Build the prologue room. Requires Python 3 and numpy. Run preview.py in Blender next."""
+"""Build the prologue room. Requires Python 3, numpy and Pillow. Run preview.py in Blender next."""
 from math import sin,cos,pi,tau,sqrt,asin
 import random
 from geometry import Model, HERE
-import architecture, chester, kitchen, library_wall, vanity
+import architecture, chester, kitchen, library_wall, vanity, wlg_sign
 
 QA=HERE.parents[1]/'Local'/'LoftQA'
 
@@ -62,15 +62,7 @@ def media(m):
 
 def decor(m):
     B,T=m.box,m.tube
-    # The WLG neon migrated from the old kitchen onto the south gable.
-    for i in range(81):
-        t=tau*i/80
-        p=(400+52*sin(t)**3,893,292+3*(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)))
-        if i: T('Crimson',prev,p,1.95)
-        prev=p
-    T('Amber',(407,892,292),(427,892,292),1.66)
-    T('Amber',(417,892,282),(417,892,302),1.66)
-    for d in (-1,1): m.ball('Amber',(382+d*6,892,292+d*4),(3.8,3.8,3.8))
+    wlg_sign.make(m)
     # Pier-mounted coat hooks with a scarf and a key dish by the receiver.
     B('Walnut',(656,469,165),(13,126,14),.7)
     for y in range(421,530,24):
@@ -141,7 +133,7 @@ def preview_props(m):
     for i in range(15): T('Graphite',(58,650+i*5,74),(118,650+i*5,74),1.1)
     for i in range(35):
         m.ball('Black',(115-(i*17)%40,717-(i*11)%63,75+i%4),(4.8,3.8,2.8),10)
-    m.ball('Crimson',(104,685,81),(5.5,3.6,2.7))
+    m.ball('Amber',(104,685,81),(5.5,3.6,2.7))
     T('Oak',(25,211,174),(25,211,180),13)
     T('Brass',(25,211,176),(25,211,177),13.3)
     m.ball('Snow',(25,211,180),(10,10,2))
@@ -153,6 +145,7 @@ def preview_props(m):
     m.ball('Glaze',(25,211,191),(15,15,15),36)
 
 def main():
+    wlg_sign.diffuser(HERE/'T_Loft_Flex.png')
     m=Model()
     architecture.make(m)
     architecture.winter_city(m)

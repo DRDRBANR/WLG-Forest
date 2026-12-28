@@ -70,12 +70,46 @@ class FWLGFlyingMitten
         FVector P, N, T;
         FVector2D UV;
         bool Flip;
+        bool Thumb = false;
     };
     struct FSection
     {
         TArray<FVertex> Rest;
         TArray<FVector> P, N;
         TArray<FProcMeshTangent> T;
+
+        // The two pockets can share one material after import. Find the
+        // connected island extending past the palm once, before animation.
+        void MarkThumb(const TArray<int32>& Triangles)
+        {
+            TArray<int32> Parent;
+            // End caps have separate UVs and normals. Weld positions only
+            // in the connectivity table so the shading seams stay intact.
+            TMap<FVector,int32> At;
+            for (int32 I=0; I<Rest.Num(); ++I)
+            {
+                if (const int32* Match=At.Find(Rest[I].P)) Parent.Add(*Match);
+                else { At.Add(Rest[I].P,I); Parent.Add(I); }
+            }
+            auto Root = [&Parent](int32 I)
+            {
+                while (I!=Parent[I])
+                {
+                    Parent[I]=Parent[Parent[I]];
+                    I=Parent[I];
+                }
+                return I;
+            };
+            for (int32 I=0; I<Triangles.Num(); I+=3)
+            {
+                const int32 A=Root(Triangles[I]);
+                Parent[Root(Triangles[I+1])]=A;
+                Parent[Root(Triangles[I+2])]=A;
+            }
+            for (int32 I=0; I<Rest.Num(); ++I)
+                if (FMath::Abs(Rest[I].P.Y)>6.25) Rest[Root(I)].Thumb=true;
+            for (int32 I=0; I<Rest.Num(); ++I) Rest[I].Thumb=Rest[Root(I)].Thumb;
+        }
 
         // On the BlueHour source the upper knots and top snowflake stitch
         // start under the knit. Seat them on the curved face once, so they
@@ -243,6 +277,7 @@ public:
             if (FromAsset)
             {
                 const FName SlotName = Slots[Group];
+                if (SlotName==TEXT("M_WinterKnit")) S.MarkThumb(Triangles);
                 if (SlotName==TEXT("M_Marigold") || SlotName==TEXT("M_Linen"))
                     S.SeatTrim(SlotName==TEXT("M_Marigold"));
             }
@@ -267,6 +302,7 @@ public:
                 S.P.Add(V.Position); S.N.Add(V.Normal); S.T.Add(V.Tangent); Tex.Add(V.UV0);
             }
             for (uint32 V : Pocket->ProcIndexBuffer) Triangles.Add(int32(V));
+            S.MarkThumb(Triangles);
             C->SetMaterial(Index,Knit->GetMaterial(0));
             C->CreateMeshSection(Index,S.P,Triangles,S.N,Tex,{},S.T,false);
         }
@@ -277,50 +313,81 @@ public:
     // Wrist-space axis of the 47 mm grip. Use the very same point in the
     // IK target and the fabric pose, including the peak of a sweep.
     static FVector NetSocket() { return FVector(-6.22,0.,9.85); }
+    static FVector RadioSocket() { return FVector(-7.5,0.,9.85); }
 
 private:
     double HeldCurl=0.;
-    static void WrapHandle(FSection& S,double Amount)
+    bool HeldRadio=false, HeldNet=false;
+    static void WrapHandle(FSection& S,double Amount,bool Radio=false,bool Net=false)
     {
-        // Roll the knit over the far edge. The near thumb opposes the
-        // fingertips. All layers start from Rest, never the previous frame.
-        const FVector Pivot=NetSocket();
+        const FVector Pivot=Radio ? RadioSocket() : NetSocket();
+        const double ThumbBend=Radio ? 1.312 : Net ? 1.30 : 1.16;
+        const double ThumbTurn=Radio ? -.65 : Net ? -1.30 : .265;
         for (int32 I=0;I<S.Rest.Num();++I)
         {
             const FVertex& V=S.Rest[I];
             if (V.P.Z<=FChain::Cuff) continue;
-            // Outside the 5.5 cm palm only the thumb pocket remains.
-            const double Thumb=FMath::Max(FMath::SmoothStep(5.5,7.,V.P.Y),
-                FMath::SmoothStep(3.6,5.75,V.P.Y)*FMath::SmoothStep(.3,3.,-V.P.X));
-            const double Arc=FMath::Max(0.,V.P.Z-Pivot.Z)*(1.-Thumb);
-            // Curvature of the inside fold is set by the leather grip plus
-            // a thin layer of wool. The tip must pass the near edge as well.
-            const double Angle=Arc/2.5;
-            const double Fold=Thumb*FMath::SmoothStep(5.,14.3,V.P.Z);
-            const FQuat Roll(FVector::RightVector,-Amount*Angle);
+            // Oppose the thumb about its base. Translating just its tip
+            // would draw the web straight through the handle.
+            const double Arc=FMath::Max(0.,V.P.Z-Pivot.Z);
+            const double Fold=Amount*FMath::SmoothStep(4.6,7.3,V.P.Z);
+            const double Angle=V.Thumb ? ThumbBend*Fold : Amount*Arc/(Radio ? 3.72 : 2.5);
+            const FQuat Roll(FVector::RightVector,-Angle);
+            const FQuat Oppose(FVector::UpVector,V.Thumb ? ThumbTurn*Fold : 0.);
             FVector P=V.P-Pivot;
-            // The straight distance above the knuckle becomes arc length.
-            // Rotating the unshortened tip would swing it past the handle.
-            P.Z-=Amount*Arc;
-            P.X-=Amount*FMath::SmoothStep(4.,10.,Arc)*1.38;
-            P=Roll.RotateVector(P);
-            P+=FVector(-5.35,-1.65,-6.75)*(Fold*Amount);
-            // Project the inner thumb seam out of the leather handle.
-            const double R=FMath::Sqrt(P.X*P.X+P.Z*P.Z);
-            if (R<2.29 && R>.0001)
+            if (V.Thumb)
             {
-                const double Push=FMath::Lerp(1.,2.29/R,Amount);
+                const FVector Base(-1.,Radio ? -3.4 : 3.4,6.2);
+                P=Base+Oppose.RotateVector(Roll.RotateVector(V.P-Base))-Pivot;
+                if (Radio) P+=FVector(.35,1.56,.18)*Fold;
+                else if (Net)
+                {
+                    // Carry the web around the near edge, then straighten
+                    // the padded tip along the handle, leaving the cuff fixed.
+                    const double U=FMath::SmoothStep(6.25,10.3,V.P.Z);
+                    P+=FVector(-8.93,-2.28,-4.25*(1.-U)+.87*U)*(U*Amount);
+                    const double End=FMath::SmoothStep(10.,14.,V.P.Z);
+                    P+=FVector(.54,0.,-.64)*(End*Amount);
+                }
+                // Clear the near corner before the pad rolls in. Both end
+                // poses stay fixed, including when a pickup is reversed.
+                const double Clear=4.*Amount*(1.-Amount)*FMath::SmoothStep(6.,13.,V.P.Z);
+                P+=FVector(3.2,Radio ? -1. : 1.,-5.8)*Clear;
+            }
+            else
+            {
+                // Roll the finger pocket over the knuckles, thinning the
+                // wool at the tips where it is pressed into the grip.
+                P.Z-=Amount*Arc;
+                const double Tip=FMath::SmoothStep(3.,10.,Arc);
+                P.X-=Amount*Tip*(Radio ? 2.7 : 1.96);
+                P=Roll.RotateVector(P);
+            }
+            // The radio has a flat back with a belt clip, a raised side
+            // switch and a much shallower front. Keep its LCD uncovered.
+            double R;
+            if (Radio)
+            {
+                const double Button=FMath::SmoothStep(1.4,2.1,-P.Y)*(1.-FMath::SmoothStep(5.5,6.,-P.Y));
+                const double Width=P.X>0. ? 3.26+.48*Button : 3.26;
+                const double Depth=P.Z>0. ? 2.24+.84*(1.-FMath::SmoothStep(1.1,2.1,FMath::Abs(P.X))) : 2.49;
+                R=FMath::Max(FMath::Abs(P.X)/Width,FMath::Abs(P.Z)/Depth);
+            }
+            else R=FMath::Sqrt(P.X*P.X+P.Z*P.Z)/(Net && V.Thumb ? 2.44 : 2.36);
+            if (R<1. && R>.0001)
+            {
+                const double Push=FMath::Lerp(1.,1./R,V.Thumb ? FMath::SmoothStep(0.,.20,Amount) : Amount);
                 P.X*=Push;
                 P.Z*=Push;
             }
             S.P[I]=Pivot+P;
-            S.N[I]=Roll.RotateVector(V.N);
-            S.T[I]=FProcMeshTangent(Roll.RotateVector(V.T),V.Flip);
+            S.N[I]=Oppose.RotateVector(Roll.RotateVector(V.N));
+            S.T[I]=FProcMeshTangent(Oppose.RotateVector(Roll.RotateVector(V.T)),V.Flip);
         }
     }
 
 public:
-    void Tick(const FTransform& Cuff, const FTransform& View, double Dt, double OnHand, double Curl=0.)
+    void Tick(const FTransform& Cuff, const FTransform& View, double Dt, double OnHand, double Curl=0.,bool Radio=false,bool Net=false)
     {
         auto* C = Mesh.Get();
         if (!C) return;
@@ -330,7 +397,9 @@ public:
         Chain.Down = View.InverseTransformVectorNoScale(FVector(0.,0.,-1.));
         const double Worn = FMath::Clamp(OnHand,0.,1.);
         const bool Tight = Worn >= 1.;
-        if (Tight && Fitted && Curl==HeldCurl) return;
+        if (Tight && Fitted && Curl==HeldCurl && Radio==HeldRadio && Net==HeldNet) return;
+        HeldRadio=Radio;
+        HeldNet=Net;
         HeldCurl=Curl;
         const double Scale = FMath::Abs(Cuff.GetScale3D().Z);
         if (Scale < .001) { Started=false; return; }
@@ -363,7 +432,7 @@ public:
         {
             auto& S = Sections[I];
             Skin(S,Frame,Tight);
-            if (Tight && Curl>0.) WrapHandle(S,Curl);
+            if (Tight && Curl>0.) WrapHandle(S,Curl,Radio,Net);
             C->UpdateMeshSection(I,S.P,S.N,{},{},S.T);
         }
     }

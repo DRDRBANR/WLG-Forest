@@ -11,7 +11,7 @@ if errorlevel 1 goto failed
 if /i "%~1"=="build" exit /b 0
 echo WASD or arrows: move. Mouse: look. Shift: brisk walk. R: porch. Esc: quit.
 rem Read GameDefaultMap and GlobalDefaultGameMode from the validated Local/Walk config.
-start "" "%WLG_UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" -game -windowed -ResX=1600 -ResY=900 -dx11
+"%WLG_PY%" -I -B -u "%~dp0..\ue_queue.py" -- "%WLG_UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" -game -windowed -ResX=1600 -ResY=900 -dx11
 if errorlevel 1 goto failed
 exit /b 0
 :failed

@@ -10,6 +10,58 @@ HERE = Path(__file__).resolve().parent
 
 
 class FlightTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
+    def test_sled_windup(self):
+        header = (HERE / "WLGSwarm.h").read_text(encoding="utf-8")
+        spring = header[header.index("    struct FWindup"):header.index("    } Spring;")]
+        compile_run = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
+        compile_run(r"""
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+constexpr double UE_DOUBLE_PI=3.141592653589793;
+namespace FMath {
+    double Sin(double x){return sin(x);}
+    double Cos(double x){return cos(x);}
+    double Exp(double x){return exp(x);}
+    double Fmod(double x,double m){return fmod(x,m);}
+    double Square(double x){return x*x;}
+    double Min(double a,double b){return std::min(a,b);}
+    double SmoothStep(double a,double b,double x) {
+        const double t=std::clamp((x-a)/(b-a),0.,1.);
+        return t*t*(3.-2.*t);
+    }
+}
+""" + spring + r"""
+};
+int main(){
+    for(int fps : {24,30,60,144}) {
+        FWindup s;
+        const double dt=1./fps;
+        for(int i=0;i<fps;++i) s.Advance(3.,dt,false);
+        assert(s.Turn==0. && s.Height==0.);
+        double top=0., turns=0.;
+        for(int i=0;i<2*fps;++i){
+            const double last=s.Turn;
+            s.Advance(600.,dt,false);
+            turns+=fmod(360.+s.Turn-last,360.);
+            top=std::max(top,s.Height);
+            assert(s.Height>=0. && s.Height<=2.021);
+            assert(s.Height>=11.5*abs(sin(s.Pitch*UE_DOUBLE_PI/180.)));
+        }
+        assert(top>1.92 && turns>555. && turns<600.);
+        for(int i=0;i<fps/2;++i) s.Advance(0.,dt,false);
+        const double turn=s.Turn;
+        s.Advance(0.,dt,false);
+        assert(s.Height==0. && s.Pitch==0. && turn==s.Turn);
+        s.Advance(120.,dt,false);
+        const double angle=s.Turn;
+        s.Advance(99999.,dt,true);
+        assert(s.Height==0. && s.Turn==angle && s.Drive==0.);
+    }
+}
+""")
+
     def test_animated_cast(self):
         manifest = json.loads((HERE / "StoryAssets.json").read_bytes())
         content = HERE.parents[1] / "Unreal/Content"

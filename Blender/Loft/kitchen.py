@@ -79,10 +79,53 @@ def _panel(m, x, y, z, width, height, handle=None):
     m.tube('Brass', (x - 8, y - 4, pos), (x + 8, y - 4, pos), .93, n=8)
 
 
+def _cabinet(m):
+    # Leave a pocket beneath the stone cutout. The solid cabinet top used
+    # to be visible through the bottom of the sink at exactly z=87.
+    frames = [(215, 591, 840.5, 899.5, 9), (215, 591, 840.5, 899.5, 87),
+              (279, 351, 844, 884, 87), (279, 351, 844, 884, 69)]
+    verts = [(x, y, z) for l, r, a, b, z in frames
+             for x, y in ((l, a), (r, a), (r, b), (l, b))]
+    faces = [(3, 2, 1, 0), (12, 13, 14, 15)]
+    for k in (0, 4, 8):
+        for i in range(4):
+            j = (i + 1) % 4
+            faces.append((k+i, k+j, k+4+j, k+4+i))
+    m.mesh('Walnut', verts, faces, smooth=False)
+
+
+def _sink(m):
+    # One pressed sheet. The lip covers even the chamfered corners of
+    # the 68 x 36 cm opening. Each ring shares its edge with the next.
+    profile = [(36, 20, 3.5, 91.6), (36, 20, 3.5, 92.55),
+               (35.55, 19.55, 3.3, 93), (33, 17, 4, 93), (32.3, 16.3, 4, 92.4),
+               (31, 15, 4.5, 76), (30.4, 14.4, 4, 74.4), (29, 13, 3, 73.6)]
+    verts, faces = [], []
+    for w, d, radius, z in profile:
+        for corner, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            for step in range(7):
+                angle = (corner + step / 6) * pi / 2
+                verts.append((315 + sx*(w-radius) + radius*cos(angle),
+                              864 + sy*(d-radius) + radius*sin(angle), z))
+    n = len(verts) // len(profile)
+    last = len(verts) - n
+    for k in range(0, last, n):
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((k+i, k+j, k+n+j, k+n+i))
+    faces.append(tuple(range(last, last+n)))
+    m.mesh('Steel', verts, faces, smooth=False)
+    m.tube('Graphite', (321, 866, 73.4), (321, 866, 73.84), 4, n=32)
+    m.tube('Steel', (321, 866, 73.75), (321, 866, 74.05), 3.35, n=32)
+    for i in range(8):
+        x, y = 321 + 2.2*cos(i*tau/8), 866 + 2.2*sin(i*tau/8)
+        m.tube('Graphite', (x, y, 74), (x, y, 74.14), .48, n=8)
+
+
 def _wall(m):
     box, tube = m.box, m.tube
     box('Walnut', (403, 872, 5), (373, 55, 10))
-    box('Walnut', (403, 870, 48), (376, 59, 78))
+    _cabinet(m)
     for h in (216, 590):
         box('Honey', (h, 869, 48), (2, 60, 78))
     for x, width in ((244, 56), (294, 41.5), (336.5, 41.5), (389.5, 62),
@@ -99,12 +142,7 @@ def _wall(m):
     for y, depth in ((840.5, 11), (891, 18)):
         box('Stone', (315, y, 89.5), (68, depth, 5), .4)
     box('Stone', (403, 898, 97), (378, 4, 10), .55)
-    box('Steel', (315, 864, 86), (68, 36, 2))
-    for sign in (-1, 1):
-        box('Steel', (315, 864 + sign * 18, 89.5), (70, 2.7, 7))
-        box('Steel', (315 + sign * 33.4, 864, 89.5), (2.8, 35, 7))
-    tube('Graphite', (321, 866, 87), (321, 866, 87.3), 4)
-    tube('Steel', (321, 866, 87.2), (321, 866, 87.6), 2.8)
+    _sink(m)
     for i in range(7):
         box('Steel', (245, 848 + i * 5, 92.4), (43, 1.6, .9), .36)
     tube('Brass', (315, 888, 92), (315, 888, 103), 3.2)

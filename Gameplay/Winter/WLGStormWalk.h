@@ -1,6 +1,8 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGBlizzard.h"
+#include "WLGKeyHelpers.h"
 #include "WLGFoley.h"
 #include "WLGStream.h"
 #include "GameFramework/Character.h"
@@ -13,11 +15,13 @@
 struct FWLGStormWalk
 {
     FWLGBlizzard Progress;
+    FWLGKeyHelpers Helpers;
     TWeakObjectPtr<APlayerController> Held;
     TWeakObjectPtr<UCharacterMovementComponent> Boots;
     FWLGFoley Breath[2];
+    TWeakObjectPtr<UAudioComponent> WindTrack;
     FVector Previous=FVector::ZeroVector, Clearing=FVector::ZeroVector;
-    double Clock=0., SnowVeil=0., Step=0., NextWind=0., Pulse=0.;
+    double Clock=0., SnowVeil=0., Step=0., NextWind=0.;
     float Speed=0.f;
     int32 Gust=0, Footfall=0;
     bool Ending=false, Turning=false;
@@ -56,6 +60,7 @@ struct FWLGStormWalk
     {
         Unlock();
         RestoreSpeed();
+        Helpers.Reset();
         for (auto& Sound:Breath) Sound.Reset();
         *this=FWLGStormWalk{};
     }
@@ -76,10 +81,16 @@ struct FWLGStormWalk
     {
         Clock+=Dt;
         for (auto& Sound:Breath) Sound.Tick(Dt);
+        if (!Wind && WindTrack.IsValid())
+        {
+            WindTrack->FadeOut(1.f,0.f);
+            WindTrack.Reset();
+        }
         if (Wind && Clock>=NextWind)
         {
-            Breath[Gust%2].Wind(World,Gust);
-            NextWind=Clock+5.97;
+            WindTrack=WLGRecordings::Play(World,TEXT("FX_Wind_01"),WLGSoundMix::Effects);
+            if (!WindTrack.IsValid()) Breath[Gust%2].Wind(World,Gust);
+            NextWind=Clock+(WindTrack.IsValid() ? 35.82 : 5.97);
             ++Gust;
         }
     }
@@ -90,7 +101,7 @@ struct FWLGStormWalk
         if (Step>=Length)
         {
             Step=FMath::Fmod(Step,Length);
-            Breath[0].Boot(Pawn->GetWorld(),++Footfall);
+            if (!WLGRecordings::Foot(Pawn->GetWorld(),true,false)) Breath[0].Boot(Pawn->GetWorld(),++Footfall);
         }
     }
 
@@ -163,13 +174,43 @@ struct FWLGStormWalk
     {
         Lock(PC);
         Progress.Arm(PC->IsInputKeyDown(EKeys::E));
+        Helpers.Prepare(PC->GetWorld());
     }
 
     bool Join(APlayerController* PC, float Dt)
     {
         const bool Down=PC->IsInputKeyDown(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::E);
-        Pulse=Down && !Progress.Held ? 1. : FMath::Max(0.,Pulse-6.*Dt);
-        if (!Progress.Press(Dt,Down)) return false;
+        UWorld* W=PC->GetWorld();
+        const int Taps=Progress.Attempts;
+        const double Joint=Progress.Joint;
+        const double Assist=Progress.Assist, Strain=Progress.Strain, Broken=Progress.Broken;
+        const bool Joined=Progress.Press(Dt,Down);
+        if (Progress.Attempts!=Taps)
+        {
+            Breath[0].FrozenTap(W,Progress.Attempts);
+            UE_LOG(LogTemp,Verbose,TEXT("WLG_STORM ice tap=%d joint=%.2f frost=%.2f"),
+                   Progress.Attempts,Progress.Joint,Progress.Frost());
+        }
+        if (Assist==0. && Progress.Assist>0.)
+            UE_LOG(LogTemp,Display,TEXT("WLG_STORM ice helpers t=%.3f"),Progress.Age);
+        if (Joint>0. && Progress.Joint==0.)
+            UE_LOG(LogTemp,Display,TEXT("WLG_STORM ice refrozen t=%.3f"),Progress.Age);
+        if (Strain==0. && Progress.Strain>0.)
+        {
+            Breath[0].IceStrain(W);
+            UE_LOG(LogTemp,Display,TEXT("WLG_STORM ice strain t=%.3f"),Progress.Age);
+        }
+        if (Broken==0. && Progress.Broken>0.)
+        {
+            Breath[0].IceBreak(W);
+            UE_LOG(LogTemp,Display,TEXT("WLG_STORM ice broken t=%.3f"),Progress.Age);
+        }
+        if (!Joined)
+        {
+            Helpers.Push(PC,Progress);
+            return false;
+        }
+        // The waltz takes the live helpers on this same tick.
         Unlock();
         return true;
     }
@@ -184,30 +225,6 @@ struct FWLGStormWalk
 
     void Prompt(UCanvas* C) const
     {
-        using namespace WLGStream;
-        const double X=C->SizeX*.5, H=C->SizeY, Y=.763*H;
-        const double S=FMath::Min(H/900.,C->SizeX/850.);
-        const auto Point=[&](double A,double B){ return FVector2D(X+A*S,Y+B*S); };
-        const FLinearColor Gold(1.f,.594f,.122f), Purple(.705f,.36f,1.f);
-        const FLinearColor Dim(.128f,.135f,.207f);
-        const double P=Progress.Charge/FWLGBlizzard::Taps;
-        C->K2_DrawTexture(nullptr,Point(-247.,-57.),{494.*S,129.*S},{0.,0.},{1.,1.},
-                          FLinearColor(.005f,.008f,.026f,.84f),BLEND_Translucent);
-        Text(C,TEXT("Объединить чаты"),Point(0.,-27.),32.*S,435.*S,Snow);
-        for (int Side: {-1,1})
-        {
-            const auto Color=Side<0 ? Gold : Purple;
-            for (int J=0; J<6; ++J)
-            {
-                const double Start=Side*(222.-31.*J);
-                const double U=FMath::Clamp(6.*P-J,0.,1.);
-                C->K2_DrawLine(Point(Start,13.),Point(Start-Side*26.,13.),float(7.*S),Dim);
-                if (U>0.) C->K2_DrawLine(Point(Start,13.),Point(Start-Side*26.*U,13.),float(7.*S),Color);
-            }
-        }
-        const double R=19.+3.*Pulse;
-        Box(C,X-R*S,Y+(13.-R)*S,R*2.*S,R*2.*S,Snow);
-        Text(C,TEXT("E"),Point(0.,13.),(28.+3.*Pulse)*S,38.*S,Ink);
-        Text(C,TEXT("Быстро нажимай E"),Point(0.,51.),19.*S,400.*S,Snow);
+        FWLGFrozenKey(C->SizeX,C->SizeY,Progress).Draw(C);
     }
 };

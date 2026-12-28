@@ -1,5 +1,6 @@
 #pragma once
 
+
 #include "WLGFoley.h"
 
 // A single 24 kHz voice keeps the two splashes, the shouts and the runner
@@ -103,6 +104,7 @@ namespace WLGRaidDSP
     struct FRenderer
     {
         FVoice Voice;
+        bool Recorded=false;
         FSplash First,Second;
         FNoise Noise{0x3371ac1u};
         FBand Low,Wood,Mid,High;
@@ -189,7 +191,7 @@ namespace WLGRaidDSP
                 *Gust*(2.5f*L+1.1f*W+.67f*M+.29f*H);
             const float Landing=2.3f*Clunk(T-20.95f,75.f,1.4f*L+.6f*W)+Clunk(T-21.14f,123.f,W)
                 +Gate(T,20.95f,22.07f,.02f,1.03f)*(1.77f*W+1.14f*M+.92f*H);
-            return Voice.Shout(I)+Duck*(Siren(T)+.87f*Steps+.78f*Boards+Falling)+(.48f+.52f*Duck)*Flare
+            return (Recorded ? 0.f : Voice.Shout(I))+Duck*(Siren(T)+.87f*Steps+.78f*Boards+Falling)+(.48f+.52f*Duck)*Flare
                 +.89f*Splash+.76f*Lift+.73f*Wind+Landing;
         }
 
@@ -221,7 +223,7 @@ public:
         Previous=-1;
     }
 
-    void Tick(UWorld* W,double Time)
+    void Tick(UWorld* W,double Time,bool HasVoices=false)
     {
         constexpr int Hz=WLGRaidDSP::Rate, EndSample=WLGRaidDSP::Length;
         if (!W || W->bIsTearingDown || !W->bAllowAudioPlayback || !(Time>=0. && Time<23.))
@@ -237,6 +239,7 @@ public:
         if (Start)
         {
             Mix.Cursor=Now;
+            Mix.Recorded=HasVoices;
             auto* NewWave=NewObject<USoundWaveProcedural>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
             NewWave->SetSampleRate(Hz);
             NewWave->NumChannels=1;
@@ -256,6 +259,7 @@ public:
             if (auto* C=UGameplayStatics::SpawnSound2D(W,Stream,1.f,1.f,0.f,nullptr,false,true))
             {
                 C->StopDelayed(Stream->Duration+.06f);
+                WLGSoundMix::Track(C,WLGSoundMix::Effects);
                 Source=C;
             }
         }

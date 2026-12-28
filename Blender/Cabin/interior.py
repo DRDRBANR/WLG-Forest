@@ -7,7 +7,6 @@ BLOCKS = [
     ((-320,182.5,118),(168,281,236),0),
     ((-336,-110,65),(96,106,130),0),
     ((-376,-258,94),(55,136,188),0),
-    ((-354,-20,31),(94,66,62),0),
     ((44,-302,47),(206,73,94),0),
     ((-96,-292,29),(55,55,58),0),
     ((345,272,95),(109,125,190),0),
@@ -186,19 +185,6 @@ def _stove(m,rng):
     arc=[(-317,-137+12*cos(i*pi/14),128+19*sin(i*pi/14)) for i in range(15)]
     for i,(p,q) in enumerate(zip(arc,arc[1:])):
         t('Black' if 3<=i<=10 else 'Steel',p,q,1.6,7)
-    # Split birch with bark, pale end grain, growth rings and a plain steel rack.
-    for x in (-386,-330):
-        for y in (-50,10): b('Graphite',(x,y,32),(3,3,63),.4)
-        b('Graphite',(x,-20,3),(3,63,5),.5)
-    for j in range(4):
-        for i in range(4-j%2):
-            y=-41+i*14+7*(j%2)
-            z=11+12.5*j
-            x=-321+rng.random()*8
-            t('Bark',(-398,y,z),(x,y,z),7.05)
-            t('Oak',(x,y,z),(x+.6,y,z),6.4)
-            t('Ochre',(x+.6,y,z),(x+.9,y,z),4)
-            t('Honey',(x+.9,y,z),(x+1,y,z),3.7)
 
 
 def _books(m,rng):
@@ -306,10 +292,22 @@ def _winter_gear(m):
     for i in range(4): b('Teal' if i%2 else 'Wine',(127,319,22+5*i),(35,25,4.8),.6,yaw=i*3)
 
 
+def advance_grain(m,count):
+    # Model.mesh draws two offsets and a flip per atlas surface. Keep
+    # the grain on the remaining furniture exactly where it was.
+    for _ in range(count):
+        m.rng.random()
+        m.rng.random()
+        m.rng.randrange(2)
+
+
 def make(m):
     rng=Random(1701)
     _washroom(m)
     _stove(m,rng)
+    # Keep the existing bookshelf layout after removing the 14 birch logs.
+    advance_grain(m,14*2)
+    for _ in range(14): rng.random()
     _books(m,rng)
     _bench(m)
     _winter_gear(m)

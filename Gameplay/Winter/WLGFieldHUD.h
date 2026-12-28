@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGFieldKit.h"
+#include "WLGHuntPanel.h"
 #include "WLGStream.h"
 
 struct FWLGMillTask
@@ -10,6 +11,30 @@ struct FWLGMillTask
     bool Picks=false;
 };
 
+// The trail can be completed by going around the tree. That must not spend
+// Denis's line before he actually gets close to the folded rack.
+struct FWLGDryerCue
+{
+    static constexpr double RadiusCm=590.;
+    static bool Near(double DistanceSq) { return DistanceSq<RadiusCm*RadiusCm; }
+    double Left=0.;
+    bool Said=false;
+
+    bool Tick(double Dt,double DistanceSq,bool CanSpeak)
+    {
+        if (Dt<=0.) return false;
+        if (Said)
+        {
+            Left=Left>Dt ? Left-Dt : 0.;
+            return false;
+        }
+        if (!CanSpeak || !Near(DistanceSq)) return false;
+        Said=true;
+        Left=2.65;
+        return true;
+    }
+};
+
 // The hunt has its own dialogue and animated title. Other chapters use
 // this compact card; collecting a tool is independent of holding it.
 struct FWLGFieldHUD
@@ -18,8 +43,9 @@ struct FWLGFieldHUD
     EPage Page=EPage::Hidden;
     int Checks=0, Line=0, RedLine=0, GoldLine=0;
     int Speaker=-1;
-    double Age=0., Voice=0., Next=0.;
+    double Voice=0., Next=0.;
     bool HasClimbed=false, PassedRack=false, HasPicks=false;
+    FWLGDryerCue Dryer;
 
     bool Tick(const FWLGPrologue& Flow, const FWLGFieldKit& Kit, double Dt,
               bool Hide, bool Joined, bool NearDoor, bool PastHunt, bool Talk, FWLGMillTask Mill={})
@@ -54,10 +80,8 @@ struct FWLGFieldHUD
                 Mask=PastHunt ? 1 : ((HasClimbed ? 1 : 0) | (PassedRack ? 2 : 0) | (Flow.HasNet ? 4 : 0));
             }
         }
-        if (Page!=Want || Checks!=Mask) Age=0.;
         Page=Want;
         Checks=Mask;
-        Age+=Dt;
         Voice=FMath::Max(0.,Voice-Dt);
         if (!Talk || !Kit.Busy() || Kit.Choice!=FWLGFieldKit::EChoice::None)
         {
@@ -113,8 +137,8 @@ struct FWLGFieldHUD
         switch (Page)
         {
         case EPage::Fire:
-            Title=TEXT("Камин погас"); Rows[0]=TEXT("Проверить корзину с дровами");
-            Rows[1]=TEXT("Вернуться к стриму"); break;
+            Title=TEXT("Последняя веточка"); Rows[0]=TEXT("Взять веточку из корзины");
+            Rows[1]=TEXT("Предупредить чат"); break;
         case EPage::Threshold:
             Title=TEXT("За дровами"); Rows[0]=TEXT("Взять рацию у выхода");
             Rows[1]=TEXT("Открыть дверь"); Rows[2]=TEXT("Переступить порог"); break;
@@ -135,40 +159,41 @@ struct FWLGFieldHUD
             Title=TEXT("Пора домой"); Rows[0]=TEXT("Погрузить дрова на сани");
             Rows[1]=TEXT("Идти за огоньками"); break;
         case EPage::Home:
-            Title=TEXT("Вместе домой"); Rows[0]=TEXT("Подойти к двери"); Rows[1]=TEXT("Войти в дом"); break;
+            Title=TEXT("Вместе домой"); Rows[0]=TEXT("Подойти к двери"); Rows[1]=TEXT("Открыть дверь"); break;
         default: return;
         }
-        const int Mask=Page==EPage::Lake ? 1 : Checks;
-        const double K=FMath::Min(C->SizeX/950.,C->SizeY/800.);
-        const double Slide=1.-FMath::SmoothStep(0.,.34,Age);
-        const FFieldPainter P{C,K,(32.-411.*Slide)*K,72.*K};
-        const int N=Rows[2] ? 3 : 2;
-        const bool Full=Expand || Age<7.;
+        Panel(C,Title,Rows,Rows[2] ? 3 : 2,Checks,Expand);
+    }
+
+    static void Single(UCanvas* C,const TCHAR* Title,const TCHAR* Goal)
+    {
+        const TCHAR* Rows[]={Goal};
+        Panel(C,Title,Rows,1,0,false);
+    }
+
+    static void Panel(UCanvas* C,const TCHAR* Title,const TCHAR* const* Rows,int N,int Mask,bool Expand)
+    {
+        const WLGHuntPanel::FTaskCorner Corner(C->SizeX,C->SizeY);
+        const FFieldPainter P{C,Corner.K,Corner.X,Corner.Y};
+        const double Height=56.+(Expand ? 21.*(N-1) : 0.);
+        P.Box(0,0,Corner.Width,Height,Corner.Back);
+        P.Box(0,0,2,Height,Gold);
+        P.Text(Title,13,16,18,N>1 ? 199 : 244,Paper);
         int Focus=0;
         while (Focus<N-1 && (Mask&(1<<Focus))) ++Focus;
-        const double Height=76.+(Full ? N : 1)*29.;
-        P.Box(0,0,367,Height,Dark);
-        P.Box(0,0,3,Height,Gold);
-        P.Text(TEXT("ЗАДАНИЕ"),18,17,13,212,Gold);
-        P.Text(Title,18,42,23,330,Paper);
-        P.Rule(18,60,350,60,1,LineInk);
+        if (N>1) P.Text(FString::Printf(TEXT("%d / %d"),Focus+1,N),239,16,13,42,Gold,true);
         for (int I=0; I<N; ++I)
         {
-            if (!Full && I!=Focus) continue;
-            const double Y=81.+(Full ? I*29. : 0.);
+            if (!Expand && I!=Focus) continue;
+            const double Y=40.+(Expand ? I*21. : 0.);
             const bool Done=(Mask&(1<<I))!=0;
-            const uint32 Tone=Done ? Mint : I==Focus ? Gold : Muted;
-            for (int J=0; J<16; ++J)
-            {
-                const double A=UE_PI*J/8., B=UE_PI*(J+1)/8.;
-                P.Rule(26.+8.*FMath::Cos(A),Y+8.*FMath::Sin(A),26.+8.*FMath::Cos(B),Y+8.*FMath::Sin(B),1.45,Tone);
-            }
             if (Done)
             {
-                P.Rule(22,Y,25,Y+3.,2.,Mint);
-                P.Rule(25,Y+3.,30,Y-3.,2.,Mint);
+                P.Rule(13,Y,16,Y+3.,1.7,Mint);
+                P.Rule(16,Y+3.,22,Y-4.,1.7,Mint);
             }
-            P.Text(Rows[I],45,Y,17.5,304,Done ? Muted : Paper);
+            else P.Box(15,Y-2.5,5,5,I==Focus ? Gold : Muted);
+            P.Text(Rows[I],29,Y,15.5,229,!Done && I==Focus ? Paper : Muted);
         }
     }
 

@@ -1,4 +1,6 @@
 #pragma once
+#include "WLGRecordings.h"
+#include "WLGContact.h"
 
 #include "CoreMinimal.h"
 #include "Camera/CameraActor.h"
@@ -241,6 +243,7 @@ public:
         Room=Frame;
         Door=Leaf;
         Figure=C;
+        WLGContact::Box(C,{0.,0.,85.},{21.,22.,85.});
         Rest=C->BoneSpaceTransforms;
         Axes.Reset();
         for (int I=0;I<Rest.Num();++I)
@@ -292,7 +295,7 @@ public:
         }
         if (!Beat.Playing() && !Event.Finish) return;
         if (Event.Open) Sound.Open(W);
-        if (Event.Line>=0) Sound.Line(W,Event.Line);
+        if (Event.Line>=0 && !WLGRecordings::Say(W,44+Event.Line)) Sound.Line(W,Event.Line);
         if (Event.Keys)
         {
             Sound.Keys(W);

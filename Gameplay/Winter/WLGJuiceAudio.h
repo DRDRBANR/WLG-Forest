@@ -122,7 +122,7 @@ class FWLGJuiceAudio
     }
 
     template<class FRender>
-    static void Play(UWorld* W,FSource& Slot,int Ms,FRender Render)
+    void Play(UWorld* W,FSource& Slot,int Ms,FRender Render)
     {
         if (!Audible(W)) return;
         const int Count=Ms*WLGJuiceDSP::SamplesPerMs;
@@ -139,6 +139,7 @@ class FWLGJuiceAudio
         if (auto* C=UGameplayStatics::SpawnSound2D(W,Wave,1.f,1.f,0.f,nullptr,false,true))
         {
             C->StopDelayed(Wave->Duration+.06f);
+            WLGSoundMix::Track(C,&Slot==&Voice ? WLGSoundMix::Voice : WLGSoundMix::Effects);
             Slot=C;
         }
     }
@@ -159,7 +160,10 @@ public:
         // Optional user-supplied SoundWave. Nothing is loaded in its absence.
         if (FPackageName::DoesPackageExist(TEXT("/Game/WLG_Story/Audio/S_JuiceDoor")))
             if (auto* Track=LoadObject<USoundWave>(nullptr,TEXT("/Game/WLG_Story/Audio/S_JuiceDoor.S_JuiceDoor")))
+            {
                 Music=UGameplayStatics::SpawnSound2D(W,Track,.18f,1.f,0.f,nullptr,false,true);
+                WLGSoundMix::Track(Music.Get(),WLGSoundMix::Music,.18f);
+            }
     }
 
     void Line(UWorld* W,int Index)

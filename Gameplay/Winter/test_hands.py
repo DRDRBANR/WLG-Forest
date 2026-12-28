@@ -103,8 +103,11 @@ class HandsTest(unittest.TestCase):
             relative = list(placed(jar,(-3+2.6*sway,0,1.4*sway,-4,-13,91-162),(-5.1,0,16.1)))
             for d,x,y in project(relative,(82,0,0,0,0,0),0,21/9):
                 self.assertTrue(d>10. and 0.<x<1. and 0.<y<1.)
-        self.assertIn('if (!Ready || !Shown || !Glove || !Glove->IsVisible()) return false;', HEADER)
-        self.assertIn('TransformPosition(FVector(-2.4,0.,8.35))',HEADER)
+        twig = HEADER.split('void HoldTwig(')[1].split('void TakePicks(')[0]
+        self.assertIn('Reach>0. && !Shown && !Right.Covered',twig)
+        self.assertIn('!Right.BareHand.IsValid()',twig)
+        self.assertIn('!Right.Palm.IsValid()',twig)
+        self.assertIn('Pose.RotateVector(FVector(-3.9,0.,10.5))',twig)
         self.assertIn('Belt(Feet,HasNet);',HEADER)
         self.assertIn('Pin->SetVisibility(HasPegs)',HEADER)
 
@@ -170,6 +173,35 @@ namespace FMath {
 struct Model {
 // ARM
 // SOLVER
+    void CheckOverhand() {
+        // Recreate the net frame with the thumb side along the handle.
+        // Validate the arm lengths and wrist throughout a moving swing.
+        const double deg=UE_DOUBLE_PI/180.;
+        for(bool covered:{false,true}) for(int frame=0;frame<=300;++frame) {
+            double sec=.75*frame/300.,t=frame*UE_DOUBLE_PI/90.;
+            const auto net=Gear(false,0.,sec);
+            const double p=net.r.p*deg,y=net.r.y*deg,r=net.r.r*deg;
+            const FVector x{cos(p)*cos(y),cos(p)*sin(y),sin(p)};
+            const FVector side{sin(r)*sin(p)*cos(y)-cos(r)*sin(y),
+                               sin(r)*sin(p)*sin(y)+cos(r)*cos(y),-sin(r)*cos(p)};
+            const FVector shaft=FVector::CrossProduct(x,side);
+            const FVector back=x*cos(NetRoll(sec))+side*sin(NetRoll(sec));
+            const FVector fingers=FVector::CrossProduct(back,shaft);
+            const FVector shoulder=FVector{-8.,23.,-21.}+NetShoulderOffset(SwingWeight(sec));
+            const auto seat=net.v+FVector{.8*sin(t),.55*sin(t),.56*cos(2*t)+.45*sin(t)};
+            const auto center=seat-shaft*(covered ? 3.8 : 3.3);
+            const auto offset=fingers*(covered ? 9.85 : 8.39)-back*(covered ? 6.22 : 4.85);
+            const auto thumb=back*(covered ? -2.41 : -1.87)+fingers*(covered ? -3.47 : -3.20);
+            assert(thumb.Z>2.2);
+            assert(FVector::DotProduct(FVector::CrossProduct(fingers,back),shaft)>.999);
+            FVector w=center-offset,aim=fingers,e;
+            SolveArm(1.,shoulder,w,e,aim,0.,1.);
+            assert((w+offset-center).Size()<1.e-6);
+            assert(std::abs((e-shoulder).Size()-34.)<1.e-6);
+            assert(std::abs((w-e).Size()-31.)<1.e-6);
+            assert(FVector::DotProduct((w-e).GetSafeNormal(),fingers)>cos(32.*deg));
+        }
+    }
     void CheckReach() {
         // Simulate picks at eye, shelf and floor height. Frame the whole
         // chain together, including the two extremes of the viewing pitch.
@@ -229,7 +261,11 @@ struct Model {
                 FBone base[4];
                 Solve(d,side,0.,0.,0.,base);
                 FBone j[4];
-                Solve(d,side,LastGrip,0.,std::max(0.,(frame-20)/4.),j);
+                Solve(d,side,LastGrip,0.,std::max(0.,(frame-20)/4.),j,false,side>0.);
+                if(d==4 && side>0. && frame>=20) {
+                    auto tip=(j[3].End-j[2].End).GetSafeNormal();
+                    assert(tip.Y>.99 && j[3].End.Z<5.6 && j[3].End.Y>6.);
+                }
                 for(int i=1;i<=3;i++)
                     assert(std::abs((j[i].End-j[i-1].End).Size()-Pattern[d].Length[i-1])<1e-8);
                 Skin(d,j);
@@ -267,6 +303,25 @@ struct Model {
                 }
             }
         }
+        // The small branch runs along wrist Y, between the bare finger pads.
+        // Sample each digit on the actual deformed mesh throughout the curl.
+        for(int frame=0;frame<=30;++frame) {
+            LastGrip=frame/30.;
+            for(int d=0;d<5;++d) {
+                FBone j[4];
+                Solve(d,1.,LastGrip,.85,0.,j,true);
+                for(int i=1;i<=3;++i)
+                    assert(std::abs((j[i].End-j[i-1].End).Size()-Pattern[d].Length[i-1])<1e-8);
+                Skin(d,j);
+                double gap=100.;
+                for(int k=d*Rows*Columns;k<(d+1)*Rows*Columns;++k)
+                    for(auto& strip:Strip) {
+                        const auto p=strip.P[k];
+                        gap=std::min(gap,std::hypot(p.X+3.9,p.Z-10.5)-.75);
+                    }
+                if(frame==30) assert(std::abs(gap)<.06);
+            }
+        }
     }
 };
 int main() {
@@ -275,6 +330,7 @@ int main() {
         std::cout<<p.r.p<<' '<<p.r.y<<' '<<p.r.r<<' '<<p.v.X<<' '<<p.v.Y<<' '<<p.v.Z<<'\n';
     }
     Model().CheckReach();
+    Model().CheckOverhand();
     Model().Check();
 }
 """
@@ -307,13 +363,18 @@ int main() {
                 radius = min(math.hypot(x+4.85,z-8.39) for x,y,z in points)
                 self.assertGreater(radius, 2.2, digit)
                 self.assertLess(radius, 2.48, digit)
-                local = [(x+4.85,8.39-z,y+13.5) for x,y,z in points]
+                angle = math.radians(40)
+                c,s = math.cos(angle),math.sin(angle)
+                local = [(c*(x+4.85)+s*(z-8.39),s*(x+4.85)-c*(z-8.39),10.2+y)
+                         for x,y,z in points]
             else:
                 # The four fingers hold the back, the thumb opposes on the speaker side.
                 local = [(8.35-z,x+6.1,5-y) for x,y,z in points]
                 self.assertTrue(touches_radio(local), digit)
                 if digit==4:
                     self.assertLess(max(z for x,y,z in points if x < -5.5), 6.25)
+                    # The supporting thumb sits on the grille below the LCD.
+                    self.assertLess(max(z for x,y,z in local if x>2.35 and abs(y)<2.06), 8.26)
                 else:
                     self.assertGreater(min(z for x,y,z in points if x < -4.7), 10.37)
             for depth,u,v in project(local,poses[side>0],13.5 if side>0 else 5,21/9):
@@ -367,8 +428,11 @@ int main() {
         # sweep across the face of the net would fail the dot-product test.
         ring = [(0.,0.,80.6),(1.,0.,80.6)]
         arc = [list(placed(ring,p,(0.,0.,13.5))) for p in poses[4:]]
-        self.assertGreater(arc[0][0][2],25)
-        self.assertLess(arc[-1][0][2],-24)
+        self.assertGreater(arc[0][0][2],30)
+        self.assertLess(arc[-1][0][2],-30)
+        self.assertGreater(poses[4][5]-poses[-1][5],9.)
+        for center, normal in arc:
+            self.assertLess(normal[2]-center[2],-.83)
         for (start,normal),(end,_) in zip(arc,arc[1:]):
             dot = sum((x-a)*(b-a) for a,x,b in zip(start,normal,end))
             self.assertGreater(dot/math.dist(start,end),.998)

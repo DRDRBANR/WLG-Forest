@@ -1,6 +1,9 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGHomeGuests.h"
+#include "WLGFieldHUD.h"
+#include "WLGHoliday.h"
 #include "WLGFoley.h"
 #include "WLGStream.h"
 #include "Camera/CameraActor.h"
@@ -14,9 +17,12 @@
 // starts the sled arrival. Walking to Ira starts a separate dialogue clock.
 class FWLGHomeFinale
 {
-    enum class EBeat { Ready, Arrival, Waiting, Conversation, Together };
+    enum class EBeat { Ready, Arrival, Waiting, Conversation, Evening, Together };
     EBeat Beat=EBeat::Ready;
     FWLGHomeGuests Guests;
+    FWLGHoliday Holiday;
+    bool Backdrop=false;
+    int32 ShotIndex=-1;
     FWLGFoley Voice;
     TWeakObjectPtr<APlayerController> Viewer;
     TWeakObjectPtr<APawn> Walker;
@@ -124,7 +130,6 @@ class FWLGHomeFinale
         const double Question=FMath::SmoothStep(4.5,6.6,T);
         const double Pan=FMath::SmoothStep(7.98,10.36,T);
         const double Dolly=FMath::SmoothStep(10.24,14.31,T);
-        const double Back=FMath::SmoothStep(14.55,16.42,T);
 
         // Arc around her instead of interpolating through her head if
         // Denis walked up on the kitchen side. Stay inside the stove aisle.
@@ -143,25 +148,70 @@ class FWLGHomeFinale
         FQuat Look=FQuat::Slerp(Portrait,Wide,Pan);
         double Field=FMath::Lerp(Fov,55.-6.*Question,Settle);
         Field=FMath::Lerp(Field,80.+6.*Dolly,Pan);
-        if (Back>0.)
-        {
-            PC->SetControlRotation((Floor+Group-Pawn->GetPawnViewLocation()).Rotation());
-            FMinimalViewInfo Final;
-            Pawn->CalcCamera(0.f,Final);
-            Eye=FMath::Lerp(Eye,Final.Location-Floor,Back);
-            Look=FQuat::Slerp(Look,Final.Rotation.Quaternion(),Back);
-            Field=FMath::Lerp(Field,double(Final.FOV),Back);
-        }
+        PC->SetControlRotation((Floor+Group-Pawn->GetPawnViewLocation()).Rotation());
         Cam->SetActorLocationAndRotation(Floor+Eye,Look);
         Cam->GetCameraComponent()->SetFieldOfView(float(Field));
     }
 
+    void Montage(APlayerController* PC,AActor* Cat)
+    {
+        auto* Cam=Camera.Get();
+        if (!Cam || PC->GetViewTarget()!=Cam) return;
+        int32 W=0,H=0;
+        PC->GetViewportSize(W,H);
+        const double Aspect=W>0 && H>0 ? double(W)/H : 16./9.;
+        FVector Eye,Aim;
+        double Field;
+        int32 Index;
+        if (T<FWLGHoliday::Black)
+        {
+            Guests.Evening(T,Cat);
+            struct FShot { double Until; FVector From,To,StartAim,EndAim; double First,Last; };
+            static const FShot Reel[]={
+                {6.8,{134,-360,155},{175,-330,144},{156,-99,121},{156,-99,121},58.,52.},
+                {13.2,{146,342,112},{188,317,103},{175,151,88},{175,153,94},67.,64.},
+                {18.5,{275,-285,104},{319,-252,85},{412,-235,82},{423,-235,78},69.,62.},
+                {20.9,{389,339,164},{373,341,157},{216,51,100},{238,28,101},79.,77.},
+                {24.,{279,84,132},{346,135,131},{400,233,114},{397,230,128},55.,40.}
+            };
+            Index=0;
+            while (Index+1<int32(UE_ARRAY_COUNT(Reel)) && T>=Reel[Index].Until) ++Index;
+            const auto& S=Reel[Index];
+            const double U=FMath::SmoothStep(Index==0 ? 0. : Reel[Index-1].Until,S.Until,T);
+            Eye=FMath::Lerp(S.From,S.To,U);
+            Aim=FMath::Lerp(S.StartAim,S.EndAim,U);
+            Aim.Z-=3.5*FMath::SmoothStep(24.,25.7,T);
+            Field=FMath::Lerp(S.First,S.Last,U);
+            if (Aspect>16./9.) Field=FMath::RadiansToDegrees(2.*FMath::Atan(
+                FMath::Tan(FMath::DegreesToRadians(Field*.5))*Aspect*9./16.));
+        }
+        else
+        {
+            Index=5;
+            Eye=FWLGHomeGuests::Theatre();
+            Aim=Eye+FVector::ForwardVector;
+            Field=90.;
+            Backdrop=Guests.Fly(T-FWLGHoliday::Black,Aspect);
+        }
+        Cam->SetActorLocationAndRotation(FWLGHomeGuests::Floor()+Eye,(Aim-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(float(Field));
+        if (auto* Manager=PC->PlayerCameraManager.Get())
+        {
+            if (ShotIndex!=Index) Manager->SetGameCameraCutThisFrame();
+            Manager->UpdateCamera(0.f);
+        }
+        ShotIndex=Index;
+    }
+
 public:
-    bool Playing() const { return Beat==EBeat::Arrival || Beat==EBeat::Conversation; }
+    bool Playing() const { return Beat==EBeat::Arrival || Beat==EBeat::Conversation || Beat==EBeat::Evening; }
+    double EveningTime() const { return Beat==EBeat::Evening ? T : -1.; }
+    void Pause(bool Paused) { Holiday.Pause(Paused); }
 
     void Reset()
     {
         Release();
+        Holiday.Stop();
         Voice.Reset();
         Guests.Reset();
         *this=FWLGHomeFinale{};
@@ -176,7 +226,7 @@ public:
         Guests.Build(Pawn);
     }
 
-    void Tick(APlayerController* PC,APawn* Pawn,float Dt,bool Cuts)
+    void Tick(APlayerController* PC,APawn* Pawn,float Dt,bool Cuts,AActor* Cat=nullptr)
     {
         if (Dt<=0.f || !IsValid(PC) || !IsValid(Pawn)) return;
         Prepare(PC,Pawn);
@@ -205,6 +255,7 @@ public:
             P.Z>0. && P.Z<190. && FVector::DistSquared2D(P,FWLGHomeGuests::Host())<=159.*159.)
         {
             Beat=EBeat::Conversation;
+            WLGRecordings::Play(W,TEXT("MX_Home_Full"),WLGSoundMix::Music);
             UE_LOG(LogTemp,Display,TEXT("WLG_HOME conversation at %s"),*Pawn->GetActorLocation().ToString());
             TakeView(PC,Pawn,Cuts);
         }
@@ -213,18 +264,50 @@ public:
             const double Last=T;
             T+=Dt;
             auto Cross=[&](double At){return Last<At && T>=At;};
-            if (Cross(.64)) Voice.Murmur(W,2.38f,8);
-            if (Cross(3.21)) Voice.Murmur(W,2.42f,9);
-            if (Cross(6.23)) Voice.Question(W);
+            if (Cross(.64) && !WLGRecordings::Say(W,57)) Voice.Murmur(W,2.38f,8);
+            if (Cross(3.21) && !WLGRecordings::Say(W,58)) Voice.Murmur(W,2.42f,9);
+            if (Cross(6.23) && !WLGRecordings::Say(W,59)) Voice.Question(W);
             if (Cross(9.63)) Voice.Chime(W);
             if (Locked && (!Camera.IsValid() || PC->GetViewTarget()!=Camera.Get())) Release();
             Shot(PC,Pawn);
+            if (T>=15.45 && Locked)
+            {
+                Beat=EBeat::Evening;
+                T=0.;
+                if (WLGRecordings::Bank().Music.IsValid())
+                {
+                    Holiday.Scene=W;
+                    Holiday.Room=WLGRecordings::Bank().Music;
+                }
+                else Holiday.Start(W);
+                Montage(PC,Cat);
+                UE_LOG(LogTemp,Display,TEXT("WLG_HOME evening begin"));
+                return;
+            }
             if (T>=16.47)
             {
-                Release();
                 Beat=EBeat::Together;
-                UE_LOG(LogTemp,Display,TEXT("WLG_HOME together control returned"));
             }
+        }
+        else if (Beat==EBeat::Evening)
+        {
+            const double Last=T;
+            T+=Dt;
+            Holiday.Tick(Last,T);
+            if (T<FWLGHoliday::End && Camera.IsValid() && PC->GetViewTarget()==Camera.Get())
+            {
+                Montage(PC,Cat);
+                return;
+            }
+            // Trade the seated actors for their walking-room poses under
+            // black. This also restores the cat, colliders and original pawn.
+            Holiday.Stop();
+            Guests.Reset();
+            Guests.Build(Pawn);
+            Release();
+            Beat=EBeat::Together;
+            T=17.;
+            UE_LOG(LogTemp,Display,TEXT("WLG_HOME together control returned"));
         }
         else if (Beat==EBeat::Together) T+=Dt;
         Guests.Tick(Pawn,Clock,T);
@@ -234,8 +317,11 @@ public:
     {
         if (!Canvas) return;
         const double W=Canvas->SizeX,H=Canvas->SizeY;
+        if (Beat==EBeat::Evening) { FWLGHoliday::Draw(Canvas,T,Backdrop); return; }
+        if (Beat==EBeat::Together && ShotIndex>=0 && T<18.) FWLGHoliday::Shade(Canvas,1.-FMath::SmoothStep(17.,18.,T));
+        if (Beat==EBeat::Conversation && Locked) FWLGHoliday::Shade(Canvas,FMath::SmoothStep(14.43,15.4,T));
         if (Beat==EBeat::Waiting && Clock>1.5)
-            WLGStream::Text(Canvas,TEXT("Подойди к Ире"),{W*.5,H*.83},H*.036,W*.83,WLGStream::Snow,true,true);
+            FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Подойди к Ире"));
         if (Beat!=EBeat::Conversation) return;
         const TCHAR* Text=nullptr;
         if (T>=.52 && T<3.12) Text=TEXT("Ир, меня чуть утки не подстрелили!");

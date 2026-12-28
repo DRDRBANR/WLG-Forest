@@ -33,13 +33,35 @@ class MeshTest(unittest.TestCase):
             # Offline smoke test. check_story.py verifies the specific flag in Unreal.
             self.assertIn(b"bOverride_UsageFlags", (path / f"{name}.uasset").read_bytes(), (prop, name))
 
+    def test_travelling_sled(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = MODULE["prepare_sled"](Path(temp))
+            self.assertEqual({name: row[3:] for name, row in jobs.items()},
+                             {"FT95_Frame": (26394, 12), "FT95_Hare": (6964, 8), "FT95_Key": (424, 1)})
+            # Feet at z=0, wind-up shaft through the local origin, along UE Y.
+            self.assertAlmostEqual(jobs["FT95_Hare"][1][2], 0., places=4)
+            self.assertTrue(all(a < 0 < b for a,b in zip(*jobs["FT95_Key"][1:3])))
+            for key, (path, lo, hi, count, slots) in jobs.items():
+                doc, data = MODULE["_read"](path)
+                primitives = doc["meshes"][0]["primitives"]
+                used = {i for p in primitives for i in [*p["attributes"].values(), p["indices"]]}
+                self.assertEqual(used, set(range(len(doc["accessors"]))))
+                self.assertEqual(sum(doc["accessors"][p["indices"]]["count"] for p in primitives), count*3)
+                self.assertEqual({p["material"] for p in primitives}, set(range(slots)))
+                self.assertTrue(all(len(stream(doc, data, i)) == v["byteLength"]
+                                    for i,v in enumerate(doc["bufferViews"])))
+                names = {m["name"] for m in doc["materials"]}
+                self.assertEqual("M_Dandelion" in names, key == "FT95_Hare")
+                if key == "FT95_Key":
+                    self.assertEqual(names, {"M_Brass"})
+
     def test_entire_catalogue(self):
         source = MODULE["SOURCE"]
         rows = MODULE["catalogue"]()
         with tempfile.TemporaryDirectory() as temp:
             jobs = MODULE["prepare"](Path(temp))
             self.assertEqual(len(jobs), 62)
-            self.assertEqual(sum(job[3] for job in jobs.values()), 480920)
+            self.assertEqual(sum(job[3] for job in jobs.values()), 487178)
             self.assertEqual(sum(job[4] for job in jobs.values()), 414)
             for key, (path, lo, hi, triangles, slots) in jobs.items():
                 with self.subTest(key=key):

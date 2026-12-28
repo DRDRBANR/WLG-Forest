@@ -88,7 +88,8 @@ class FWLGPortal
     }
 
 public:
-    bool Build(UWorld* World, UStaticMesh* Portal, UStaticMesh* Hearth, const FVector& Position)
+    bool Build(UWorld* World, UStaticMesh* Portal, UStaticMesh* Hearth, const FVector& Position,
+               double SillHeight=0.)
     {
         if (!Hearth) return false;
         UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -117,6 +118,10 @@ public:
         };
         // Cooked levels may omit source mesh descriptions.
         auto* Wood = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmWalnut")));
+        // The initial doorway remains visible in the snow after the loft
+        // vanishes. Extend the trim down to grade, clear of the walking plane.
+        if (SillHeight>0.)
+            Piece(Frame.Get(),Cube,{0.,0.,-.5*SillHeight-.55},{.245,1.228,.01*(SillHeight+.9)},Wood);
         if (!Trim)
         {
             for (double S : {-1.,1.}) Piece(Frame.Get(),Cube,{0.,S*55.6,108.6},{.215,.112,2.172},Wood);

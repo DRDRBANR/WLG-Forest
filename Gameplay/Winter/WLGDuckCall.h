@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGRecordings.h"
 
 #include "WLGRangerVoice.h"
 #include "Camera/CameraComponent.h"
@@ -90,12 +91,18 @@ public:
     {
         if (!IsValid(Pawn) || Turn>=3) return;
         SinceBlow=0.;
-        Sound.Call(Pawn->GetWorld(),Turn++);
+        if (!WLGRecordings::Fx(Pawn->GetWorld(),TEXT("DuckCall"),3)) Sound.Call(Pawn->GetWorld(),Turn);
+        ++Turn;
     }
 
     void Answer(APawn* Pawn,const FVector& Source)
     {
-        if (IsValid(Pawn) && Turn>0) Sound.Call(Pawn->GetWorld(),Turn-1,&Source);
+        if (IsValid(Pawn) && Turn>0)
+        {
+            constexpr const TCHAR* Replies[]={TEXT("VO_41a"),TEXT("VO_41b"),TEXT("VO_41c")};
+            if (!WLGRecordings::Play(Pawn->GetWorld(),Replies[Turn-1],WLGSoundMix::Voice,false,&Source))
+                Sound.Call(Pawn->GetWorld(),Turn-1,&Source);
+        }
     }
 
     void Tick(APawn* Pawn,float Dt)

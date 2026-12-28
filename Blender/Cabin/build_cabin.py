@@ -11,6 +11,8 @@ import interior
 QA=HERE.parents[1]/'Local/CabinQA'
 rng=random.Random(3107)
 SURFACE.update({
+    # Keep the original embers and porch berries independent of the loft neon.
+    'Crimson':('f84226',.28,0,(1.,.075,.012)),
     'Timber':('b99677',.86), 'Sapwood':('d9b990',.75), 'Heartwood':('95724d',.87),
     'Resin':('785039',.78), 'Sash':('284949',.53), 'Ice':('c3d6e0',.29,.15),
     'Powder':('e4edf5',.84), 'Needles':('184337',.75), 'Frost':('acc3d4',.85),
@@ -226,12 +228,7 @@ def porch(m):
             leaf=(451+rng.uniform(-3,4),y+rng.uniform(-11,11),z+rng.uniform(-10,6))
             T('Needles' if j%2 else 'Leaf',last,leaf,2.1,5)
         if k%4==0: m.ball('Crimson' if k%8 else 'Amber',(454,y,z-3),(2.7,2.7,2.7),10)
-    # Split firewood under shelter at the left of the steps.
-    for row in range(5):
-        for j in range(5-row//2):
-            x=460+17*j+row%2*8
-            log(m,(x,-216,row*14+8),(x,-165,row*14+8),8.35,'Timber',True,10)
-    for y in (-219,-162): B('Rafter',(498,y,4),(109,7,8),.4)
+    interior.advance_grain(m,2)  # Former porch skids.
 
 def make():
     m=Model()

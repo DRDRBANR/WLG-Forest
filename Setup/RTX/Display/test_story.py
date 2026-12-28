@@ -43,7 +43,9 @@ class StoryTest(unittest.TestCase):
         self.assertIn('SM_WLG_CabinDoor', models)
         self.assertIn('WLG_Story/Cast/Juice/SK_WLG_Juice/SkeletalMeshes/SK_WLG_Juice.uasset',names)
         self.assertIn('WLG_Story/Props/Cabin/SM_WLG_Cabin/Textures/T_Cabin_Timber.uasset',names)
-        self.assertEqual(len(set(models) - parts - {'SM_WLG_Loft','SM_WLG_Cabin','SM_WLG_CabinDoor'}), 62)
+        articulated = {'SM_WLG_FT95_Frame','SM_WLG_FT95_Hare','SM_WLG_FT95_Key'}
+        self.assertTrue(articulated <= set(models))
+        self.assertEqual(len(set(models) - parts - articulated - {'SM_WLG_Loft','SM_WLG_Cabin','SM_WLG_CabinDoor'}), 62)
         for texture in ('Brick','Grain','Dusk'):
             self.assertIn(f'WLG_Story/Props/Loft/SM_WLG_Loft/Textures/T_Loft_{texture}.uasset',names)
         story.install(n, self.project)

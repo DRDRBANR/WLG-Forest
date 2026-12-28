@@ -1,4 +1,5 @@
 #pragma once
+#include "WLGContact.h"
 
 #include "CoreMinimal.h"
 #include "Components/PointLightComponent.h"
@@ -224,6 +225,7 @@ public:
         Yaw=(Stop-Start).Rotation().Yaw;
         Ground(Pawn);
         Owner->SetActorTransform(FTransform(FRotator(0.,Yaw,0.),P,FVector(1.47)));
+        WLGContact::Box(Root,{0.,0.,18.},{15.,12.,18.});
         for (int32 I=0;I<Count;++I)
         {
             auto* C=NewObject<UProceduralMeshComponent>(Owner,NAME_None,RF_Transient);
@@ -262,6 +264,32 @@ public:
             FVector(1.,15.,19.).GetSafeNormal());
         Joint[Right]->SetRelativeRotation(FQuat::Slerp(FQuat::Identity,Up,Wave*(.86+.14*Beat)));
         if (!Rig) Joint[Right]->SetVisibility(Wave>.18);
+    }
+
+    // At home the feet stay on the cushion. Return the moving point on the
+    // pompom, so the hand follows a nod even on the static cooked fallback.
+    FVector Perch(const FVector& At,double T,double Stroke)
+    {
+        P=At;
+        const FTransform Seat(FRotator(0.,111.,0.),At,FVector(1.05));
+        FQuat Nod=FQuat::Identity;
+        if (auto* A=Bird.Get())
+        {
+            A->SetActorTransform(Seat);
+            Joint[Right]->SetRelativeRotation(FRotator::ZeroRotator);
+            if (Rig)
+            {
+                Nod=FRotator(3.-6.*Stroke,8.+12.*FMath::Sin(1.32*T),3.*FMath::Sin(1.9*T)).Quaternion();
+                Joint[Head]->SetRelativeRotation(Nod);
+            }
+            else
+            {
+                Joint[Left]->SetVisibility(false);
+                Joint[Right]->SetVisibility(false);
+            }
+        }
+        const FVector Tuft(1.6+2.6*Stroke,0.,42.8-.95*Stroke*Stroke);
+        return Seat.TransformPosition(Pivot(Head)+Nod.RotateVector(Tuft-Pivot(Head)));
     }
 
     void Tick(APawn* Pawn,float Dt,bool Alarm,bool Carrying)

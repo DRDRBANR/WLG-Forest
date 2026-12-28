@@ -7,6 +7,20 @@ namespace WLGHuntPanel
 {
     constexpr unsigned Ink=0x101715f4, Edge=0x77847890, Gold=0xeac17fff, Cream=0xf5f2e7ff,
         Muted=0xb7bcb2ff, Paper=0xedd3a0ff, Dark=0x171d1bff, Alarm=0xff9865ff, Green=0xb7d4a0ff;
+    // Dialogues keep their own bottom-centred layout. All objectives use
+    // the same safe inset and translucent backing, even on ultrawide screens.
+    struct FTaskCorner
+    {
+        static constexpr double Width=270.;
+        static constexpr unsigned Back=0x0d18249a;
+        double K,X,Y;
+        FTaskCorner(double W,double H)
+        {
+            K=W/920. < H/720. ? W/920. : H/720.;
+            X=W-(Width+18.)*K;
+            Y=18.*K;
+        }
+    };
     struct FLayout
     {
         double W, H, K, X, Y;
@@ -55,16 +69,18 @@ namespace WLGHuntPanel
     {
         using S = FWLGHunt::EStep;
         if (L.K<=0. || Q.Step==S::Waiting || Q.Step==S::Done || Q.Step==S::Approach) return;
-        const double K=L.K;
+        const FTaskCorner Corner(L.W,L.H);
+        const double K=Corner.K;
         if (Q.Lesson())
         {
             if (Q.Step==S::Bait && !Q.CanCatch()) return;
             const bool Dialogue=Q.Step==S::Question || Q.Step==S::Yes || Q.Step==S::Invite;
             const bool Wide=Q.Step==S::Invite;
-            const double Width=(Wide ? 686. : Dialogue ? 446. : 393.)*K;
-            const double Height=(Wide ? 104. : Dialogue ? 81. : 69.)*K;
-            const double X=Dialogue ? (L.W-Width)*.5 : 32.*K;
-            const double Y=Dialogue ? L.H-Height-104.*K : 66.*K;
+            const bool Tip=Q.Step==S::Practice && Q.Age<7.f;
+            const double Width=(Wide ? 686. : Dialogue ? 446. : Corner.Width)*K;
+            const double Height=(Wide ? 104. : Dialogue ? 81. : Tip ? 77. : 56.)*K;
+            const double X=Dialogue ? (L.W-Width)*.5 : Corner.X;
+            const double Y=Dialogue ? L.H-Height-104.*K : Corner.Y;
             const bool Red=Dialogue && Q.Step!=S::Yes;
             const unsigned Accent=Red ? Alarm : Gold;
             const TCHAR* Head=Red ? TEXT("КРАСНЫЙ ЧАТЕРС") : Dialogue ? TEXT("ДЕНИС") :
@@ -76,20 +92,29 @@ namespace WLGHuntPanel
                 Q.Step==S::Lead ? TEXT("Иди за красным к объявлению на дереве") :
                 Q.Step==S::Bait ? TEXT("[ ЛКМ ]   Поймать чатерса") :
                 TEXT("[ E ]   Крякнуть, когда будешь готов");
-            P.Rect(X,Y,Width,Height,Ink);
-            P.Rect(X,Y,3.*K,Height,Accent);
-            P.Label(Head,X+18.*K,Y+18.*K,15.*K,Width-34.*K,Accent,false);
-            P.Label(Line,X+18.*K,Y+(Dialogue ? 49. : 45.)*K,(Dialogue ? 24. : 19.)*K,Width-34.*K,Cream,false);
-            if (Wide) P.Label(TEXT("ты же не в Тарков играешь!"),X+18.*K,Y+78.*K,24.*K,Width-34.*K,Cream,false);
-            if (Q.Step==S::Practice && Q.Age<7.f)
-                P.Label(TEXT("ЛКМ   Поймать золотого чатерса"),X+14.*K,Y+Height+21.*K,18.*K,Width,Cream,false,true);
+            if (Dialogue)
+            {
+                P.Rect(X,Y,Width,Height,Ink);
+                P.Rect(X,Y,3.*K,Height,Accent);
+                P.Label(Head,X+18.*K,Y+18.*K,15.*K,Width-34.*K,Accent,false);
+                P.Label(Line,X+18.*K,Y+49.*K,24.*K,Width-34.*K,Cream,false);
+                if (Wide) P.Label(TEXT("ты же не в Тарков играешь!"),X+18.*K,Y+78.*K,24.*K,Width-34.*K,Cream,false);
+            }
+            else
+            {
+                P.Rect(X,Y,Width,Height,Corner.Back);
+                P.Rect(X,Y,2.*K,Height,Accent);
+                P.Label(Head,X+13.*K,Y+16.*K,17.*K,244.*K,Accent,false);
+                P.Label(Line,X+13.*K,Y+40.*K,15.5*K,244.*K,Cream,false);
+                if (Tip) P.Label(TEXT("ЛКМ   Поймать золотого чатерса"),X+13.*K,Y+61.*K,15.*K,244.*K,Gold,false);
+            }
             return;
         }
         const bool Choice=Q.Step==S::Choose;
         const bool Two=Q.Step==S::Mill || Q.Step==S::Warning;
         const int Height=Choice ? 204 : Two ? 120 : 93;
-        const double X=Q.Talking() ? L.X : 34.*K;
-        const double Y=Q.Talking() ? L.Y+(204-Height)*K : 75.*K;
+        const double X=Q.Talking() ? L.X : Corner.X;
+        const double Y=Q.Talking() ? L.Y+(204-Height)*K : Corner.Y;
         auto Box=[&](double A,double B,double W,double H,unsigned C) {
             P.Rect(X+A*K,Y+B*K,W*K,H*K,C);
         };
@@ -149,13 +174,12 @@ namespace WLGHuntPanel
         const bool Ambush=Q.Pursuit() || Carry || Safe || Q.Step==S::Ride;
         const bool Run=Ambush && !Safe;
         const unsigned Accent=Safe ? Green : Run ? Alarm : Gold;
-        const double TaskHeight=Q.Calling() ? 147. : 116.;
-        Box(0,0,369,TaskHeight,Ink);
-        Box(0,0,4,TaskHeight,Accent);
-        TextAt(Safe ? TEXT("ЗАДАНИЕ ВЫПОЛНЕНО") : TEXT("ЕГЕРЬ   /   ЗАДАНИЕ"),19,19,15,309,Accent);
+        const double TaskHeight=Q.Calling() ? 77. : 56.;
+        Box(0,0,Corner.Width,TaskHeight,Corner.Back);
+        Box(0,0,2,TaskHeight,Accent);
         // Keep the entire line intact. Only the ink changes in the ambush.
-        const double TitleX=X+19*K, TitleH=26*K;
-        P.Label(TEXT("Охота на уток"),TitleX,Y+47*K,TitleH,330*K,Cream,false);
+        const double TitleX=X+13*K, TitleH=18*K;
+        P.Label(TEXT("Охота на уток"),TitleX,Y+16*K,TitleH,244*K,Cream,false);
         if (Ambush)
         {
             constexpr unsigned Red=0xff4a39ff;
@@ -163,29 +187,28 @@ namespace WLGHuntPanel
             const double Right=P.PrefixEnd(TEXT("Охота на"),TitleX,TitleH);
             const double T=Q.Step==S::Reversal ? Q.Age/.34 : 2.;
             const double A=T<1. ? T : 1., B=T<1. ? 0. : T<2. ? T-1. : 1.;
-            if (A>0.) P.Rule(Left,Y+54*K,Left+(Right-Left)*A,Y+(54-12*A)*K,3.8*K,Red);
-            if (B>0.) P.Rule(Right,Y+52*K,Right-(Right-Left)*B,Y+(52-8*B)*K,2.4*K,Red);
+            if (A>0.) P.Rule(Left,Y+21*K,Left+(Right-Left)*A,Y+(21-9*A)*K,2.7*K,Red);
+            if (B>0.) P.Rule(Right,Y+20*K,Right-(Right-Left)*B,Y+(20-6*B)*K,1.9*K,Red);
         }
-        Box(19,66,330,1,Edge);
-        constexpr double Ring[][2]={{0,-8},{5.7,-5.7},{8,0},{5.7,5.7},{0,8},
-                                    {-5.7,5.7},{-8,0},{-5.7,-5.7},{0,-8}};
-        for (int J=0;J<8;++J)
-            Stroke(28+Ring[J][0],90+Ring[J][1],28+Ring[J+1][0],90+Ring[J+1][1],1.7,Accent);
         if (Safe)
         {
-            Stroke(24,90,27,93,2,Green);
-            Stroke(27,93,32,87,2,Green);
+            Stroke(13,40,16,43,1.7,Green);
+            Stroke(16,43,22,36,1.7,Green);
+            TextAt(TEXT("ЗАДАНИЕ ВЫПОЛНЕНО"),29,40,15,229,Green);
         }
-        TextAt(Safe ? TEXT("Ушли от погони!") :
-            Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),47,90,Run ? 28 : 20,308,Run ? Alarm : Cream);
+        else
+        {
+            Box(15,37.5,5,5,Accent);
+            TextAt(Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),29,40,Run ? 21 : 15.5,229,Run ? Alarm : Cream);
+        }
         if (Q.Step==S::Search)
         {
-            Box(47,111,25,23,Gold);
-            TextAt(TEXT("E"),59.5,122,17,20,Dark,true);
-            TextAt(Q.Calls ? TEXT("Крякнуть ещё раз") : TEXT("Крякнуть в манок"),82,122,18,252,Gold);
+            Box(29,53,18,16,Gold);
+            TextAt(TEXT("E"),38,61,13,16,Dark,true);
+            TextAt(Q.Calls ? TEXT("Крякнуть ещё раз") : TEXT("Крякнуть в манок"),54,61,15,204,Gold);
         }
         else if (Q.Calling())
-            TextAt(Q.Step==S::Listen ? TEXT("Прислушайся…") : TEXT("Иди на голос утки"),47,122,18,287,Gold);
+            TextAt(Q.Step==S::Listen ? TEXT("Прислушайся…") : TEXT("Иди на голос утки"),29,61,15,229,Gold);
         if (Carry)
             P.Label(TEXT("Чатерсы   •   ты не правильно играешь. Денис!!!"),
                     L.W*.5,L.H-85*K,25*K,785*K,Cream,true,true);

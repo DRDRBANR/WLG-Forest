@@ -19,10 +19,24 @@ def build():
     output=project/'Saved'/SOURCE.name
     args=STORY['flatten'](SOURCE,output)
     mesh=STORY['_import']({'Loft':(output,*args)})['Loft']
+    # Check the imported material instances as well as the GLB. A lost
+    # emissive-strength extension makes the neon look like painted plastic.
+    doc,_=STORY['_read'](SOURCE)
+    editor=ue.MaterialEditingLibrary
+    for slot in ('M_Loft_Crimson','M_Loft_Opal'):
+        mat=lib.load_asset(folder+'/SM_WLG_Loft/Materials/'+slot)
+        spec,=[m for m in doc['materials'] if m['name']==slot]
+        rgb=spec['emissiveFactor']
+        strength=spec['extensions']['KHR_materials_emissive_strength']['emissiveStrength']
+        color=editor.get_material_instance_vector_parameter_value(mat,'EmissiveFactor')
+        power=editor.get_material_instance_scalar_parameter_value(mat,'EmissiveStrength')
+        ue.log(f'WLG_NEON {slot} rgb={color} strength={power}')
+        if any(abs(a*power-b*strength)>.001 for a,b in zip((color.r,color.g,color.b),rgb)):
+            raise RuntimeError('Incorrect HDR emission for '+slot)
     assets=[lib.load_asset(name) for name in lib.list_assets(folder,True,False)]
     textures=[a for a in assets if isinstance(a,ue.Texture2D)]
-    if len(textures)!=3:
-        raise RuntimeError('Brick, grain or dusk textures missing')
+    if {t.get_name() for t in textures}!={'T_Loft_'+name for name in ('Brick','Grain','Dusk','Flex')}:
+        raise RuntimeError('Brick, grain, dusk or neon diffuser textures missing')
     for texture in textures:
         texture.set_editor_property('power_of_two_mode',ue.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
         if not lib.save_loaded_asset(texture, False):

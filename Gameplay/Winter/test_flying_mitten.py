@@ -40,6 +40,8 @@ ADAPTER = r"""
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <tuple>
 #include <vector>
 using int32 = int;
 struct FVector {
@@ -65,15 +67,22 @@ struct FQuat {
     FVector Axis;
     double Angle;
     FVector RotateVector(FVector p) const {
-        assert(Axis.Y==1.);
         double c=std::cos(Angle), s=std::sin(Angle);
-        return {p.X*c+p.Z*s,p.Y,p.Z*c-p.X*s};
+        return p*c + FVector::CrossProduct(Axis,p)*s + Axis*((1.-c)*FVector::DotProduct(Axis,p));
     }
 };
 using FVector2D = FVector;
 struct FTransform { FVector InverseTransformPosition(FVector p) const { return {p.Y,p.Z,p.X}; } };
 struct FProcMeshTangent { FVector Axis; bool Flip; };
 template<class T> void Swap(T& a,T& b){std::swap(a,b);}
+template<class K,class V> struct TMap {
+    std::map<std::tuple<double,double,double>,V> entries;
+    void Add(K k,V v){ entries.emplace(std::make_tuple(k.X,k.Y,k.Z),v); }
+    const V* Find(K k) const {
+        auto it=entries.find({k.X,k.Y,k.Z});
+        return it==entries.end() ? nullptr : &it->second;
+    }
+};
 template<class T> struct TArray : std::vector<T> {
     int Num() const { return int(this->size()); }
     int Add(T x) { this->push_back(x); return Num()-1; }
@@ -126,6 +135,8 @@ int main() {
         }
         TArray<int> out;
         for(int i=0;i<m;i+=3) { int a,b,d; input>>a>>b>>d; s.Triangle(out,a,b,d); }
+        s.MarkThumb(out);
+        for(const auto& vertex:s.Rest) assert(vertex.Thumb==(panels%4==3));
         if(trim) s.SeatTrim(trim==2);
         assert(out.Num()>=m && out.Num()<16*m);
         s.P.resize(s.Rest.Num()); s.N.resize(s.Rest.Num()); s.T.resize(s.Rest.Num());
@@ -146,7 +157,7 @@ int main() {
             // The net is held in the right mitten (catalogue MittenL).
             const FVector socket=cloth.NetSocket();
             for(double curl:{.3,.7,1.,1.}) {
-                cloth.WrapHandle(s,curl);
+                cloth.WrapHandle(s,curl,false,true);
                 for(int i=0;i<s.Rest.Num();++i) {
                     auto rest=s.Rest[i].P;
                     auto offset=s.P[i]-socket;
@@ -154,13 +165,31 @@ int main() {
                     if(curl==1.) {
                         assert(std::hypot(offset.X,offset.Z)>2.28);
                         if(rest.Z>19.9) assert(offset.X<-1.7 && offset.Z<-2.);
-                        if(rest.Y>7. && rest.Z>12.8) assert(offset.Z<0.);
+                        if(s.Rest[i].Thumb && rest.Z>13.8) {
+                            assert(offset.Y>8.5 && offset.Y<10.25);
+                            assert(offset.X<0. && offset.Z<0.);
+                        }
                     }
                 }
             }
-            cloth.Skin(s,frame,true);
-            for(int i=0;i<s.Rest.Num();++i) assert((s.P[i]-s.Rest[i].P).Size()<1.e-7);
         }
+        else {
+            // The radio sits between the back pocket and opposing thumb.
+            for(double curl:{.3,.5,.75,1.,1.}) {
+                cloth.WrapHandle(s,curl,true);
+                for(int i=0;i<s.Rest.Num();++i) {
+                    const auto rest=s.Rest[i].P;
+                    const auto offset=s.P[i]-cloth.RadioSocket();
+                    if(rest.Z<=c.Cuff) assert((rest-s.P[i]).Size()<1.e-7);
+                    if(curl!=1.) continue;
+                    if(rest.Z>19.9) assert(offset.X<-3.2 && offset.Z>1.3);
+                    if(s.Rest[i].Thumb && rest.Z>13.) assert(offset.Z<-2.4);
+                    if(std::abs(offset.X)<2.06 && offset.Z<-2.35) assert(offset.Y>-3.26);
+                }
+            }
+        }
+        cloth.Skin(s,frame,true);
+        for(int i=0;i<s.Rest.Num();++i) assert((s.P[i]-s.Rest[i].P).Size()<1.e-7);
         ++panels;
     }
     assert(panels==8);
