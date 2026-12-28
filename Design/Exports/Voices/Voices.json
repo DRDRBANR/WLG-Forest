@@ -398,6 +398,38 @@
       "spatial": "2D"
     },
     {
+      "number": 12,
+      "label": "12b",
+      "key": "Found",
+      "voice": "Денис",
+      "role": "Денис",
+      "text": "Ах, вот где она!",
+      "scene": "LS_Dryer",
+      "shot": 2,
+      "title": "Опушка, варежки и сани",
+      "trigger": "Первый подход к сложенной сушилке на подъёме после встречи с чатерсами",
+      "state": "Dryer.Found",
+      "offset_ms": 0,
+      "window_ms": 2450,
+      "duration": 1.22,
+      "at": 55.14,
+      "kind": "speech",
+      "group": "story",
+      "style": "wonder",
+      "source": [
+        "https://github.com/DRDRBANR/WLG-Forest/blob/a81bc8e12e2c49c0e79d06008eeaad5cc6d034d4/Gameplay/Winter/WLGEntrance.h#L271-L286",
+        "https://github.com/DRDRBANR/WLG-Forest/blob/a81bc8e12e2c49c0e79d06008eeaad5cc6d034d4/Gameplay/Winter/WLGPrologue.h#L41",
+        "https://github.com/DRDRBANR/WLG-Forest/blob/d1c85e722a5e773f62f11768baa9d09bb8e92a38/Gameplay/Winter/WLGWinter.h#L574-L578"
+      ],
+      "id": "VO_12b_Denis_Found",
+      "file": "Design/Exports/LS_Dryer/Audio/VO_12b_Denis_Found.wav",
+      "peak_db": -10.71,
+      "rms_db": -24.22,
+      "binding": "Один раз с субтитром у сушилки. Не дублировать Murmur и не запускать в Meeting",
+      "loop": false,
+      "spatial": "2D"
+    },
+    {
       "number": 13,
       "label": "13",
       "key": "Hello",
