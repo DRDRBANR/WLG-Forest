@@ -1,0 +1,780 @@
+{
+  "id": "EmberViolet",
+  "source": "09_Flight/EmberViolet.glb",
+  "size_cm": [
+    0.74917,
+    1.92091,
+    2.0144
+  ],
+  "vertices": 14483,
+  "triangles": 21294,
+  "removed_islands": {
+    "flare": 6,
+    "orbit": 5,
+    "wing": 34
+  },
+  "bones": {
+    "Root": {
+      "parent": null,
+      "position_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "group": "Controls"
+    },
+    "Float": {
+      "parent": "Root",
+      "position_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "group": "Controls"
+    },
+    "Pelvis": {
+      "parent": "Float",
+      "position_cm": [
+        -0.01594037562608719,
+        0.0,
+        0.716090738773346
+      ],
+      "group": "Body"
+    },
+    "Spine": {
+      "parent": "Pelvis",
+      "position_cm": [
+        -0.011035644449293613,
+        0.0,
+        0.8092806339263916
+      ],
+      "group": "Body"
+    },
+    "Chest": {
+      "parent": "Spine",
+      "position_cm": [
+        -0.0030654568690806627,
+        0.0,
+        0.9318988919258118
+      ],
+      "group": "Body"
+    },
+    "Neck": {
+      "parent": "Chest",
+      "position_cm": [
+        0.006744005251675844,
+        0.0,
+        1.0851716995239258
+      ],
+      "group": "Body"
+    },
+    "Head": {
+      "parent": "Neck",
+      "position_cm": [
+        0.017028000205755234,
+        0.0,
+        1.1446599960327148
+      ],
+      "group": "Body"
+    },
+    "Flame": {
+      "parent": "Head",
+      "position_cm": [
+        0.0,
+        0.0,
+        1.5879067182540894
+      ],
+      "group": "Hair"
+    },
+    "FlameTip": {
+      "parent": "Flame",
+      "position_cm": [
+        -0.049047309905290604,
+        0.0,
+        1.7779649496078491
+      ],
+      "group": "Hair"
+    },
+    "Mouth": {
+      "parent": "Head",
+      "position_cm": [
+        0.2912184000015259,
+        0.0,
+        1.26603364944458
+      ],
+      "group": "Face"
+    },
+    "Clavicle_R": {
+      "parent": "Chest",
+      "position_cm": [
+        0.0024523655883967876,
+        -0.012261827476322651,
+        1.0514516830444336
+      ],
+      "group": "Arms"
+    },
+    "Arm_R": {
+      "parent": "Clavicle_R",
+      "position_cm": [
+        0.007567999884486198,
+        -0.10784400254487991,
+        1.0472220182418823
+      ],
+      "group": "Arms"
+    },
+    "Forearm_R": {
+      "parent": "Arm_R",
+      "position_cm": [
+        0.005675999913364649,
+        -0.31407201290130615,
+        0.9630280137062073
+      ],
+      "group": "Arms"
+    },
+    "Hand_R": {
+      "parent": "Forearm_R",
+      "position_cm": [
+        0.042569998651742935,
+        -0.480567991733551,
+        0.816398024559021
+      ],
+      "group": "Arms"
+    },
+    "Thumb_01_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.04462999850511551,
+        -0.5040755271911621,
+        0.8274505138397217
+      ],
+      "group": "Fingers"
+    },
+    "Thumb_02_R": {
+      "parent": "Thumb_01_R",
+      "position_cm": [
+        0.061826251447200775,
+        -0.5254467725753784,
+        0.8343030214309692
+      ],
+      "group": "Fingers"
+    },
+    "Thumb_03_R": {
+      "parent": "Thumb_02_R",
+      "position_cm": [
+        0.07339750230312347,
+        -0.5483067631721497,
+        0.8368480205535889
+      ],
+      "group": "Fingers"
+    },
+    "Index_01_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.05180571228265762,
+        -0.5386922955513,
+        0.8140622973442078
+      ],
+      "group": "Fingers"
+    },
+    "Index_02_R": {
+      "parent": "Index_01_R",
+      "position_cm": [
+        0.06710285693407059,
+        -0.5516594052314758,
+        0.8138365745544434
+      ],
+      "group": "Fingers"
+    },
+    "Index_03_R": {
+      "parent": "Index_02_R",
+      "position_cm": [
+        0.07812999933958054,
+        -0.57611083984375,
+        0.8093479871749878
+      ],
+      "group": "Fingers"
+    },
+    "Middle_01_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.0521257147192955,
+        -0.5318179726600647,
+        0.7985479831695557
+      ],
+      "group": "Fingers"
+    },
+    "Middle_02_R": {
+      "parent": "Middle_01_R",
+      "position_cm": [
+        0.06801857054233551,
+        -0.5449565649032593,
+        0.7938137054443359
+      ],
+      "group": "Fingers"
+    },
+    "Middle_03_R": {
+      "parent": "Middle_02_R",
+      "position_cm": [
+        0.07991000264883041,
+        -0.5691437125205994,
+        0.7820137143135071
+      ],
+      "group": "Fingers"
+    },
+    "Ring_01_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.05187428742647171,
+        -0.5228837132453918,
+        0.7837894558906555
+      ],
+      "group": "Fingers"
+    },
+    "Ring_02_R": {
+      "parent": "Ring_01_R",
+      "position_cm": [
+        0.0673014298081398,
+        -0.5319780111312866,
+        0.7752265930175781
+      ],
+      "group": "Fingers"
+    },
+    "Ring_03_R": {
+      "parent": "Ring_02_R",
+      "position_cm": [
+        0.0784471407532692,
+        -0.5518394112586975,
+        0.7611280083656311
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_01_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.052077144384384155,
+        -0.5132937431335449,
+        0.7703422904014587
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_02_R": {
+      "parent": "Pinky_01_R",
+      "position_cm": [
+        0.06546714156866074,
+        -0.5180680155754089,
+        0.7603322863578796
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_03_R": {
+      "parent": "Pinky_02_R",
+      "position_cm": [
+        0.07538857311010361,
+        -0.5305323004722595,
+        0.7434508800506592
+      ],
+      "group": "Fingers"
+    },
+    "Thigh_R": {
+      "parent": "Pelvis",
+      "position_cm": [
+        -0.016081999987363815,
+        -0.05344900116324425,
+        0.7161219716072083
+      ],
+      "group": "Legs"
+    },
+    "Shin_R": {
+      "parent": "Thigh_R",
+      "position_cm": [
+        0.009460000321269035,
+        -0.07568000257015228,
+        0.407725989818573
+      ],
+      "group": "Legs"
+    },
+    "Foot_R": {
+      "parent": "Shin_R",
+      "position_cm": [
+        -0.03977888822555542,
+        -0.11727888882160187,
+        0.08909600228071213
+      ],
+      "group": "Legs"
+    },
+    "Toe_R": {
+      "parent": "Foot_R",
+      "position_cm": [
+        0.03622298315167427,
+        -0.16746850311756134,
+        0.050181541591882706
+      ],
+      "group": "Legs"
+    },
+    "Eye_R": {
+      "parent": "Head",
+      "position_cm": [
+        0.28957679867744446,
+        -0.112574003636837,
+        1.4010260105133057
+      ],
+      "group": "Face"
+    },
+    "Lid_R": {
+      "parent": "Head",
+      "position_cm": [
+        0.2869279980659485,
+        -0.112574003636837,
+        1.4010260105133057
+      ],
+      "group": "Face"
+    },
+    "Flare_R": {
+      "parent": "Head",
+      "position_cm": [
+        -0.009460000321269035,
+        -0.23082399368286133,
+        1.4502179622650146
+      ],
+      "group": "Hair"
+    },
+    "Smile_R": {
+      "parent": "Mouth",
+      "position_cm": [
+        0.2863136827945709,
+        -0.043529488146305084,
+        1.2801347970962524
+      ],
+      "group": "Face"
+    },
+    "Fin_R": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.0510840006172657,
+        -0.06054399907588959,
+        1.0273560285568237
+      ],
+      "group": "Wings"
+    },
+    "FinMid_R": {
+      "parent": "Fin_R",
+      "position_cm": [
+        -0.20161229372024536,
+        -0.40553799271583557,
+        1.3829970359802246
+      ],
+      "group": "Wings"
+    },
+    "FinTip_R": {
+      "parent": "FinMid_R",
+      "position_cm": [
+        -0.332842081785202,
+        -0.7063019871711731,
+        1.6930429935455322
+      ],
+      "group": "Wings"
+    },
+    "FinLower_R": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.0510840006172657,
+        -0.06054399907588959,
+        1.0273560285568237
+      ],
+      "group": "Wings"
+    },
+    "FinLowerMid_R": {
+      "parent": "FinLower_R",
+      "position_cm": [
+        -0.14959019422531128,
+        -0.38241881132125854,
+        0.8233547806739807
+      ],
+      "group": "Wings"
+    },
+    "FinLowerTip_R": {
+      "parent": "FinLowerMid_R",
+      "position_cm": [
+        -0.23546738922595978,
+        -0.6630275845527649,
+        0.6455076336860657
+      ],
+      "group": "Wings"
+    },
+    "Clavicle_L": {
+      "parent": "Chest",
+      "position_cm": [
+        0.0024523655883967876,
+        0.012261827476322651,
+        1.0514516830444336
+      ],
+      "group": "Arms"
+    },
+    "Arm_L": {
+      "parent": "Clavicle_L",
+      "position_cm": [
+        0.007567999884486198,
+        0.10784400254487991,
+        1.0472220182418823
+      ],
+      "group": "Arms"
+    },
+    "Forearm_L": {
+      "parent": "Arm_L",
+      "position_cm": [
+        0.055814001709222794,
+        0.2904219925403595,
+        0.9261339902877808
+      ],
+      "group": "Arms"
+    },
+    "Hand_L": {
+      "parent": "Forearm_L",
+      "position_cm": [
+        0.09743800014257431,
+        0.49759599566459656,
+        0.8873479962348938
+      ],
+      "group": "Arms"
+    },
+    "Thumb_01_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.09951049834489822,
+        0.5119797587394714,
+        0.9089779853820801
+      ],
+      "group": "Fingers"
+    },
+    "Thumb_02_L": {
+      "parent": "Thumb_01_L",
+      "position_cm": [
+        0.11671925336122513,
+        0.5267034769058228,
+        0.9259080290794373
+      ],
+      "group": "Fingers"
+    },
+    "Thumb_03_L": {
+      "parent": "Thumb_02_L",
+      "position_cm": [
+        0.12830300629138947,
+        0.5449322462081909,
+        0.9399204850196838
+      ],
+      "group": "Fingers"
+    },
+    "Index_01_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.10649514198303223,
+        0.54898601770401,
+        0.9162093997001648
+      ],
+      "group": "Fingers"
+    },
+    "Index_02_L": {
+      "parent": "Index_01_L",
+      "position_cm": [
+        0.12097228318452835,
+        0.564258873462677,
+        0.9254765510559082
+      ],
+      "group": "Fingers"
+    },
+    "Index_03_L": {
+      "parent": "Index_02_L",
+      "position_cm": [
+        0.12972800433635712,
+        0.5908445715904236,
+        0.9366137385368347
+      ],
+      "group": "Fingers"
+    },
+    "Middle_01_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.10684371739625931,
+        0.5512703061103821,
+        0.8988208770751953
+      ],
+      "group": "Fingers"
+    },
+    "Middle_02_L": {
+      "parent": "Middle_01_L",
+      "position_cm": [
+        0.12198514491319656,
+        0.5668188333511353,
+        0.9020137190818787
+      ],
+      "group": "Fingers"
+    },
+    "Middle_03_L": {
+      "parent": "Middle_02_L",
+      "position_cm": [
+        0.13166800141334534,
+        0.5981088876724243,
+        0.9047451615333557
+      ],
+      "group": "Fingers"
+    },
+    "Ring_01_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.10656514018774033,
+        0.551200270652771,
+        0.8810380101203918
+      ],
+      "group": "Fingers"
+    },
+    "Ring_02_L": {
+      "parent": "Ring_01_L",
+      "position_cm": [
+        0.12120514363050461,
+        0.5652274489402771,
+        0.8777922987937927
+      ],
+      "group": "Fingers"
+    },
+    "Ring_03_L": {
+      "parent": "Ring_02_L",
+      "position_cm": [
+        0.130075141787529,
+        0.5956045985221863,
+        0.8750008344650269
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_01_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.10672514140605927,
+        0.5498645901679993,
+        0.8640808463096619
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_02_L": {
+      "parent": "Pinky_01_L",
+      "position_cm": [
+        0.1192808598279953,
+        0.5567031502723694,
+        0.8581565618515015
+      ],
+      "group": "Fingers"
+    },
+    "Pinky_03_L": {
+      "parent": "Pinky_02_L",
+      "position_cm": [
+        0.12682513892650604,
+        0.5841702818870544,
+        0.8447937369346619
+      ],
+      "group": "Fingers"
+    },
+    "Thigh_L": {
+      "parent": "Pelvis",
+      "position_cm": [
+        -0.016081999987363815,
+        0.05344900116324425,
+        0.7161219716072083
+      ],
+      "group": "Legs"
+    },
+    "Shin_L": {
+      "parent": "Thigh_L",
+      "position_cm": [
+        0.11068200320005417,
+        0.14095400273799896,
+        0.438944011926651
+      ],
+      "group": "Legs"
+    },
+    "Foot_L": {
+      "parent": "Shin_L",
+      "position_cm": [
+        -0.1150224432349205,
+        0.230796217918396,
+        0.2311706691980362
+      ],
+      "group": "Legs"
+    },
+    "Toe_L": {
+      "parent": "Foot_L",
+      "position_cm": [
+        -0.039597708731889725,
+        0.2791116237640381,
+        0.19161927700042725
+      ],
+      "group": "Legs"
+    },
+    "Eye_L": {
+      "parent": "Head",
+      "position_cm": [
+        0.28957679867744446,
+        0.112574003636837,
+        1.4010260105133057
+      ],
+      "group": "Face"
+    },
+    "Lid_L": {
+      "parent": "Head",
+      "position_cm": [
+        0.2869279980659485,
+        0.112574003636837,
+        1.4010260105133057
+      ],
+      "group": "Face"
+    },
+    "Flare_L": {
+      "parent": "Head",
+      "position_cm": [
+        -0.009460000321269035,
+        0.23082399368286133,
+        1.4502179622650146
+      ],
+      "group": "Hair"
+    },
+    "Smile_L": {
+      "parent": "Mouth",
+      "position_cm": [
+        0.2863136827945709,
+        0.043529488146305084,
+        1.2801347970962524
+      ],
+      "group": "Face"
+    },
+    "Fin_L": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.0510840006172657,
+        0.06054399907588959,
+        1.0273560285568237
+      ],
+      "group": "Wings"
+    },
+    "FinMid_L": {
+      "parent": "Fin_L",
+      "position_cm": [
+        -0.20161229372024536,
+        0.40553799271583557,
+        1.3829970359802246
+      ],
+      "group": "Wings"
+    },
+    "FinTip_L": {
+      "parent": "FinMid_L",
+      "position_cm": [
+        -0.332842081785202,
+        0.7063019871711731,
+        1.6930429935455322
+      ],
+      "group": "Wings"
+    },
+    "FinLower_L": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.0510840006172657,
+        0.06054399907588959,
+        1.0273560285568237
+      ],
+      "group": "Wings"
+    },
+    "FinLowerMid_L": {
+      "parent": "FinLower_L",
+      "position_cm": [
+        -0.14959019422531128,
+        0.38241881132125854,
+        0.8233547806739807
+      ],
+      "group": "Wings"
+    },
+    "FinLowerTip_L": {
+      "parent": "FinLowerMid_L",
+      "position_cm": [
+        -0.23546738922595978,
+        0.6630275845527649,
+        0.6455076336860657
+      ],
+      "group": "Wings"
+    },
+    "FX_Glow": {
+      "parent": "Chest",
+      "position_cm": [
+        0.09895160049200058,
+        0.0,
+        0.9743800163269043
+      ],
+      "group": "FX"
+    },
+    "FX_Sparkles": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.042916394770145416,
+        0.0,
+        0.9993389248847961
+      ],
+      "group": "FX"
+    },
+    "FX_Tow": {
+      "parent": "Chest",
+      "position_cm": [
+        -0.10851717740297318,
+        0.0,
+        0.967458188533783
+      ],
+      "group": "FX"
+    },
+    "FX_Knock": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.08061856776475906,
+        -0.5788508653640747,
+        0.8086737394332886
+      ],
+      "group": "FX"
+    },
+    "FX_Pin": {
+      "parent": "Chest",
+      "position_cm": [
+        0.10385633260011673,
+        0.0,
+        0.9725407361984253
+      ],
+      "group": "FX"
+    },
+    "FX_Contact_R": {
+      "parent": "Hand_R",
+      "position_cm": [
+        0.08250857144594193,
+        -0.5718222856521606,
+        0.7804322838783264
+      ],
+      "group": "FX"
+    },
+    "FX_Contact_L": {
+      "parent": "Hand_L",
+      "position_cm": [
+        0.1338965743780136,
+        0.5989431738853455,
+        0.905716598033905
+      ],
+      "group": "FX"
+    },
+    "FX_Flyer": {
+      "parent": "Chest",
+      "position_cm": [
+        0.08613933622837067,
+        0.0,
+        0.8534845113754272
+      ],
+      "group": "FX"
+    }
+  },
+  "actions": {
+    "Hover_EmberViolet": 98,
+    "Gesture_EmberViolet": 100,
+    "Tow_EmberViolet": 75,
+    "Guide_EmberViolet": 100
+  }
+}

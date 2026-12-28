@@ -1,0 +1,2 @@
+/Review/*.html filter=lfs diff=lfs merge=lfs -text
+/Review/*.webp filter=lfs diff=lfs merge=lfs -text
