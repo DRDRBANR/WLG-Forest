@@ -43,7 +43,8 @@ struct FWLGFieldHUD
     EPage Page=EPage::Hidden;
     int Checks=0, Line=0, RedLine=0, GoldLine=0;
     int Speaker=-1;
-    double Voice=0., Next=0.;
+    double Voice=0., Next=0., Changed=2.;
+    int JustDone=0;
     bool HasClimbed=false, PassedRack=false, HasPicks=false;
     FWLGDryerCue Dryer;
 
@@ -80,6 +81,12 @@ struct FWLGFieldHUD
                 Mask=PastHunt ? 1 : ((HasClimbed ? 1 : 0) | (PassedRack ? 2 : 0) | (Flow.HasNet ? 4 : 0));
             }
         }
+        if (Page!=Want || Checks!=Mask)
+        {
+            JustDone=Page==Want ? Mask&~Checks : 0;
+            Changed=0.;
+        }
+        else if (Changed<2.) Changed+=Dt;
         Page=Want;
         Checks=Mask;
         Voice=FMath::Max(0.,Voice-Dt);
@@ -162,25 +169,36 @@ struct FWLGFieldHUD
             Title=TEXT("Вместе домой"); Rows[0]=TEXT("Подойти к двери"); Rows[1]=TEXT("Открыть дверь"); break;
         default: return;
         }
-        Panel(C,Title,Rows,Rows[2] ? 3 : 2,Checks,Expand);
+        Panel(C,Title,Rows,Rows[2] ? 3 : 2,Checks,Expand,Changed,JustDone);
     }
 
-    static void Single(UCanvas* C,const TCHAR* Title,const TCHAR* Goal)
+    static void Single(UCanvas* C,const TCHAR* Title,const TCHAR* Goal,double Age)
     {
         const TCHAR* Rows[]={Goal};
-        Panel(C,Title,Rows,1,0,false);
+        Panel(C,Title,Rows,1,0,false,Age,0);
     }
 
-    static void Panel(UCanvas* C,const TCHAR* Title,const TCHAR* const* Rows,int N,int Mask,bool Expand)
+    static void Panel(UCanvas* C,const TCHAR* Title,const TCHAR* const* Rows,int N,int Mask,bool Expand,double Age,int DoneNow)
     {
-        const WLGHuntPanel::FTaskCorner Corner(C->SizeX,C->SizeY);
+        WLGHuntPanel::FTaskCorner Corner(C->SizeX,C->SizeY);
+        Corner.Notify(Age);
         const FFieldPainter P{C,Corner.K,Corner.X,Corner.Y};
         const double Height=56.+(Expand ? 21.*(N-1) : 0.);
         P.Box(0,0,Corner.Width,Height,Corner.Back);
-        P.Box(0,0,2,Height,Gold);
+        const bool Confirm=DoneNow && Age<1.05;
+        const uint32 Accent=Confirm ? Mint : Gold;
+        P.Box(0,0,2,Height,Accent);
+        const double Flash=1.-WLGHuntPanel::Ease(.18,1.05,Age);
+        if (Flash>0.)
+        {
+            P.Box(0,0,Corner.Width,Height,(Accent&0xffffff00u)|uint32(37.*Flash));
+            P.Box(0,0,Corner.Width,2.*Flash,(Accent&0xffffff00u)|uint32(230.*Flash));
+        }
         P.Text(Title,13,16,18,N>1 ? 199 : 244,Paper);
         int Focus=0;
         while (Focus<N-1 && (Mask&(1<<Focus))) ++Focus;
+        if (Confirm && !Expand)
+            for (int I=0; I<N; ++I) if (DoneNow&(1<<I)) { Focus=I; break; }
         if (N>1) P.Text(FString::Printf(TEXT("%d / %d"),Focus+1,N),239,16,13,42,Gold,true);
         for (int I=0; I<N; ++I)
         {
@@ -189,11 +207,16 @@ struct FWLGFieldHUD
             const bool Done=(Mask&(1<<I))!=0;
             if (Done)
             {
-                P.Rule(13,Y,16,Y+3.,1.7,Mint);
-                P.Rule(16,Y+3.,22,Y-4.,1.7,Mint);
+                const bool Recent=Confirm && (DoneNow&(1<<I));
+                const double A=Recent ? WLGHuntPanel::Ease(0.,.16,Age) : 1.;
+                const double B=Recent ? WLGHuntPanel::Ease(.14,.37,Age) : 1.;
+                if (A>0.) P.Rule(13,Y,13+3*A,Y+3.*A,2.,Mint);
+                if (B>0.) P.Rule(16,Y+3.,16+6*B,Y+3.-7.*B,2.,Mint);
             }
             else P.Box(15,Y-2.5,5,5,I==Focus ? Gold : Muted);
-            P.Text(Rows[I],29,Y,15.5,229,!Done && I==Focus ? Paper : Muted);
+            const double Slide=!Expand && DoneNow && !Confirm ? 7.*(1.-WLGHuntPanel::Ease(1.05,1.34,Age)) : 0.;
+            P.Text(Rows[I],29,Y+Slide,15.5,229,Confirm && (DoneNow&(1<<I)) ? Mint :
+                   !Done && I==Focus ? Paper : Muted);
         }
     }
 

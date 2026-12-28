@@ -152,7 +152,7 @@ template<class T> using TArray = std::vector<T>;
 template<class T> using TWeakObjectPtr = T*;
 struct FRotator { double p,y,r; };
 struct FTransform { FRotator r; FVector v; };
-namespace FMath { double SmoothStep(double,double,double); }
+namespace FMath { double SmoothStep(double,double,double); double Sin(double); double Cos(double); }
 static double SwingWeight(double);
 // GEAR
 struct UProceduralMeshComponent;
@@ -177,7 +177,7 @@ struct Model {
         // Recreate the net frame with the thumb side along the handle.
         // Validate the arm lengths and wrist throughout a moving swing.
         const double deg=UE_DOUBLE_PI/180.;
-        for(bool covered:{false,true}) for(int frame=0;frame<=300;++frame) {
+        for(int frame=0;frame<=300;++frame) {
             double sec=.75*frame/300.,t=frame*UE_DOUBLE_PI/90.;
             const auto net=Gear(false,0.,sec);
             const double p=net.r.p*deg,y=net.r.y*deg,r=net.r.r*deg;
@@ -188,18 +188,18 @@ struct Model {
             const FVector back=x*cos(NetRoll(sec))+side*sin(NetRoll(sec));
             const FVector fingers=FVector::CrossProduct(back,shaft);
             const FVector shoulder=FVector{-8.,23.,-21.}+NetShoulderOffset(SwingWeight(sec));
-            const auto seat=net.v+FVector{.8*sin(t),.55*sin(t),.56*cos(2*t)+.45*sin(t)};
-            const auto center=seat-shaft*(covered ? 3.8 : 3.3);
-            const auto offset=fingers*(covered ? 9.85 : 8.39)-back*(covered ? 6.22 : 4.85);
-            const auto thumb=back*(covered ? -2.41 : -1.87)+fingers*(covered ? -3.47 : -3.20);
-            assert(thumb.Z>2.2);
+            const auto seat=net.v+FVector{.8*sin(t),.55*sin(t),.56*cos(2*t)+.45*sin(t)}*(1.-SwingWeight(sec));
+            const double cant=56.*deg;
+            const auto palm=fingers*cos(cant)+shaft*sin(cant);
+            const auto offset=palm*8.39-back*4.85;
+            assert(back.Y>.71);
             assert(FVector::DotProduct(FVector::CrossProduct(fingers,back),shaft)>.999);
-            FVector w=center-offset,aim=fingers,e;
+            FVector w=seat-offset,aim=palm,e;
             SolveArm(1.,shoulder,w,e,aim,0.,1.);
-            assert((w+offset-center).Size()<1.e-6);
+            assert((w+offset-seat).Size()<1.e-6);
             assert(std::abs((e-shoulder).Size()-34.)<1.e-6);
             assert(std::abs((w-e).Size()-31.)<1.e-6);
-            assert(FVector::DotProduct((w-e).GetSafeNormal(),fingers)>cos(32.*deg));
+            assert(FVector::DotProduct((w-e).GetSafeNormal(),palm)>cos(19.*deg));
         }
     }
     void CheckReach() {
@@ -264,7 +264,7 @@ struct Model {
                 Solve(d,side,LastGrip,0.,std::max(0.,(frame-20)/4.),j,false,side>0.);
                 if(d==4 && side>0. && frame>=20) {
                     auto tip=(j[3].End-j[2].End).GetSafeNormal();
-                    assert(tip.Y>.99 && j[3].End.Z<5.6 && j[3].End.Y>6.);
+                    assert(tip.X<-.74 && tip.Y<0. && j[3].End.X< -7. && j[3].End.Y<4.);
                 }
                 for(int i=1;i<=3;i++)
                     assert(std::abs((j[i].End-j[i-1].End).Size()-Pattern[d].Length[i-1])<1e-8);
@@ -363,9 +363,9 @@ int main() {
                 radius = min(math.hypot(x+4.85,z-8.39) for x,y,z in points)
                 self.assertGreater(radius, 2.2, digit)
                 self.assertLess(radius, 2.48, digit)
-                angle = math.radians(40)
+                angle = math.radians(49)
                 c,s = math.cos(angle),math.sin(angle)
-                local = [(c*(x+4.85)+s*(z-8.39),s*(x+4.85)-c*(z-8.39),10.2+y)
+                local = [(c*(x+4.85)+s*(z-8.39),s*(x+4.85)-c*(z-8.39),10.5+y)
                          for x,y,z in points]
             else:
                 # The four fingers hold the back, the thumb opposes on the speaker side.
@@ -377,7 +377,7 @@ int main() {
                     self.assertLess(max(z for x,y,z in local if x>2.35 and abs(y)<2.06), 8.26)
                 else:
                     self.assertGreater(min(z for x,y,z in points if x < -4.7), 10.37)
-            for depth,u,v in project(local,poses[side>0],13.5 if side>0 else 5,21/9):
+            for depth,u,v in project(local,poses[side>0],10.5 if side>0 else 5,21/9):
                 self.assertTrue(depth>10. and 0.<u<1. and 0.<v<1., (side,digit,u,v))
 
     @unittest.skipUnless(CLANG or MSVC, "requires C++20")
@@ -394,6 +394,7 @@ constexpr double UE_DOUBLE_PI = 3.141592653589793;
 namespace FMath {
     double Clamp(double x,double a,double b) { return std::clamp(x,a,b); }
     double Sin(double x) { return std::sin(x); }
+    double Cos(double x) { return std::cos(x); }
     double Square(double x) { return x*x; }
     double SmoothStep(double a,double b,double x) {
         const double t=Clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t);
@@ -427,18 +428,18 @@ int main() {
         # The rim must descend *along* the opening normal (+X). A lateral
         # sweep across the face of the net would fail the dot-product test.
         ring = [(0.,0.,80.6),(1.,0.,80.6)]
-        arc = [list(placed(ring,p,(0.,0.,13.5))) for p in poses[4:]]
+        arc = [list(placed(ring,p,(0.,0.,10.5))) for p in poses[4:]]
         self.assertGreater(arc[0][0][2],30)
-        self.assertLess(arc[-1][0][2],-30)
+        self.assertLess(arc[-1][0][2],-23)
         self.assertGreater(poses[4][5]-poses[-1][5],9.)
         for center, normal in arc:
-            self.assertLess(normal[2]-center[2],-.83)
+            self.assertLess(normal[2]-center[2],-.77)
         for (start,normal),(end,_) in zip(arc,arc[1:]):
             dot = sum((x-a)*(b-a) for a,x,b in zip(start,normal,end))
             self.assertGreater(dot/math.dist(start,end),.998)
         for i, pose in enumerate(poses[:4]):
             for ratio in [16/9, 21/9]:
-                projected = list(project(radio if i<2 else net, pose, 5 if i<2 else 13.5, ratio))
+                projected = list(project(radio if i<2 else net, pose, 5 if i<2 else 10.5, ratio))
                 self.assertGreater(min(p[0] for p in projected), 10.)
                 inside = sum(0 < x < 1 and 0 < y < 1 for _, x, y in projected)
                 self.assertGreater(inside / len(projected), .88, (i, ratio))

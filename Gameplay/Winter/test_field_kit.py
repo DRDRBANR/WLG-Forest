@@ -26,6 +26,11 @@ int main(){
     auto tick=[&](){return h.Tick(flow,k,1./60.,false,false,false,false,true);};
     k.Net=k.HasNet=true;
     for(int i=0;i<500;++i) assert(!tick() && h.Voice==0.);
+    h.HasClimbed=true;
+    tick();
+    assert(h.Changed==0. && h.JustDone==1);
+    for(int i=0;i<80;i++) tick();
+    assert(h.Changed>1.05);
     k.Target=38; k.Red=true;
     int count=0;
     for(int i=0;i<2400;++i) if(tick()){
@@ -49,7 +54,21 @@ int main(){
         run = runpy.run_path(str(HERE/"test_hands.py"))["run_cpp"]
         run('#include "' + (HERE/'WLGForestLimits.h').as_posix() + '"\n' + r"""
 #include <cassert>
+#include <initializer_list>
 int main() {
+    for(double dt : {1./24,1./60,1./120}) {
+        FWLGTowPace team;
+        for(int i=0;i<100;++i) assert(team.Step(460+i%30,dt)==0.);
+        double gap=670.;
+        for(int i=0;i<5/dt;++i) {
+            const double move=team.Step(gap,dt);
+            assert(move>=0. && move<=665.*dt);
+            gap-=move;
+        }
+        assert(gap>=370. && gap<=371. && team.Direction==0);
+        assert(team.Step(-100.,dt)==0. && team.Step(-670.,dt)<0.);
+        assert(team.Step(20.,dt)==0.);
+    }
     FWLGForestLimits map;
     assert(map.Follows(800.*800.,false));
     assert(map.Follows(1000.*1000.,true));

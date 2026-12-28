@@ -424,6 +424,7 @@ public:
         const WLGHuntPanel::FLayout L(C->SizeX,C->SizeY);
         FPainter Painter{C};
         WLGHuntPanel::Paint(Painter,L,Quest);
+        if (Quest.Step==S::Reversal) return true;
         FVector Goal;
         if (Objective(Goal) && Walker.IsValid())
         {

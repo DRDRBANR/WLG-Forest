@@ -323,14 +323,18 @@ class FWLGHands
         if (Radio)
             return FTransform(FRotator(-12.-10.*Raise,195.+7.*Raise,-5.+3.*Raise),
                               FVector(45.-4.*Raise,-17.+7.*Raise,-11.+7.*Raise));
-        // The rim lies in the local YZ plane. Rotate about its Y axis:
-        // the opening (+X) is tangent to the descending arc, bag trailing.
+        // Pivot the grip and ring on one radius. Differentiating the
+        // shaft (-sin pitch, 0, cos pitch) for decreasing pitch gives
+        // the opening normal (+X). Wind-up and recovery cannot catch.
         const double Lift=SwingWeight(Time);
         const double Cut=FMath::SmoothStep(.16,.42,Time);
-        // Advance the wrist slightly as it drops 10 cm. Together with the
-        // shaft this keeps the rim travelling along its own opening normal.
-        return FTransform(FRotator(-67.+Lift*(10.-48.*Cut),27.-35.*Lift,4.-4.*Lift),
-                          FVector(46.+Lift*(-1.+Cut*(5.9-4.2*Cut)),19.-9.5*Lift,-8.5+Lift*(4.-10.*Cut)));
+        const double A=(51.+48.*Cut)*UE_DOUBLE_PI/180.;
+        const double Yaw=-6.*UE_DOUBLE_PI/180.;
+        const double Reach=19.*FMath::Sin(A);
+        return FTransform(FRotator(-65.+Lift*(14.-48.*Cut),16.-22.*Lift,0.),
+                          FVector(46.+Lift*(31.+Reach*FMath::Cos(Yaw)-46.),
+                                  24.+Lift*(12.+Reach*FMath::Sin(Yaw)-24.),
+                                  -10.+Lift*(19.*FMath::Cos(A))));
     }
 
     static double SwingWeight(double Time)
@@ -421,7 +425,8 @@ class FWLGHands
         const FVector Axis = Delta.GetSafeNormal();
         Wrist = Shoulder+Axis*Span;
         const FVector CarryPole = Sign<0. ? FVector(0.,-.74,-.67) : FVector(0.,.95,-.31);
-        const FVector Pole = FMath::Lerp(CarryPole,FVector(0.,Sign*.56,-.83),Open).GetSafeNormal();
+        const FVector RelaxedPole = FMath::Lerp(CarryPole,FVector(0.,Sign*.56,-.83),Open);
+        const FVector Pole=FMath::Lerp(RelaxedPole,FVector(0.,1.,-.045),Overhand).GetSafeNormal();
         FVector Bend = Pole-(Axis+FVector::ForwardVector)*(FVector::DotProduct(Axis,Pole)/(1.+Axis.X));
         if (Overhand>0.)
         {
@@ -445,17 +450,15 @@ class FWLGHands
         }
     }
 
-    // Rotate around the handle, leaving hand +Y (the thumb side) pointing
-    // towards the hoop. Let the elbow follow the descending wrist.
+    // Back of the right hand faces out, thumb above the shaft.
     static double NetRoll(double Time)
     {
-        const double Finish=SwingWeight(Time)*FMath::SmoothStep(.16,.42,Time);
-        return (40.-13.*Finish)*UE_DOUBLE_PI/180.;
+        return (49.+5.*SwingWeight(Time))*UE_DOUBLE_PI/180.;
     }
 
     static FVector NetShoulderOffset(double Cutting)
     {
-        return FVector(5.+12.*Cutting,2.+9.*Cutting,5.*Cutting);
+        return FVector(-9.+3.*Cutting,-2.+Cutting,-3.+14.*Cutting);
     }
 
     void Arm(FSide& Side, double Sign, const FTransform& View, const FTransform& Body, bool Held, bool HasPegs)
@@ -472,10 +475,11 @@ class FWLGHands
         const double Lift = Raise*(1.-Raise)*4.;
         const double Strum = FMath::Sin(Step*UE_DOUBLE_PI)*Pace*Sign;
         const double Breath = .45*FMath::Sin(Clock*2.);
-        const FVector Bob(.8*Strum,.55*Strum,Breath+.56*Pace*FMath::Cos(Step*UE_DOUBLE_PI*2.));
+        const FVector Bob=FVector(.8*Strum,.55*Strum,Breath+.56*Pace*FMath::Cos(Step*UE_DOUBLE_PI*2.))*
+                          (Radio ? 1. : 1.-SwingWeight(SweepTime));
         FTransform Item = Gear(Radio, Inspect, SweepTime);
         FVector Grip = Item.GetTranslation() + Bob;
-        const FVector Socket = Radio ? FVector(0.,0.,5.) : FVector(0.,0.,13.5);
+        const FVector Socket = Radio ? FVector(0.,0.,5.) : FVector(0.,0.,HasPegs ? 13.5 : 10.5);
         double Scale = 1.;
         FQuat StartRotation = Item.GetRotation();
         if (Held && !Side.FromWorld)
@@ -516,13 +520,18 @@ class FWLGHands
         FQuat Align = FRotationMatrix::MakeFromXY(
             Radio ? FVector(0.,1.,0.) : FVector::ForwardVector,FVector(0.,0.,Sign)).ToQuat();
         const bool HoldingNet=Held && !Radio && !HasPegs;
-        if (HoldingNet) Align=FQuat(FVector::UpVector,NetRoll(SweepTime))*Align;
+        if (HoldingNet)
+        {
+            Align=FQuat(FVector::UpVector,NetRoll(SweepTime))*Align;
+            if (Side.Covered) Align=Align*FQuat(FVector::ForwardVector,-FWLGFlyingMitten::Cant());
+        }
         const FQuat Grasp = Item.GetRotation()*Align;
         // Centre the fist on the leather with the thumb resting along its
         // final winding, below the brass collar at 19.9 cm from the butt.
         const FVector SocketInHand = Radio ?
             (Side.Covered ? FWLGFlyingMitten::RadioSocket() : FVector(-6.1,0.,8.35)) :
-            (Side.Covered ? FWLGFlyingMitten::NetSocket()+FVector(0.,3.8,0.) : FVector(-4.85,3.3,8.39));
+            (HoldingNet && Side.Covered ? FWLGFlyingMitten::SaberSocket() :
+            Side.Covered ? FWLGFlyingMitten::NetSocket()+FVector(0.,3.8,0.) : FVector(-4.85,0.,8.39));
         const FVector HeldWrist = Grip-Grasp.RotateVector(SocketInHand);
         const double Shiver = Heat*FMath::Sin(Clock*15.+Sign)*.48;
         const FVector AtFire(39.+Shiver,Sign*(13.5+1.6*FMath::Sin(Clock*2.)), -14.5+Breath+Shiver);
@@ -806,8 +815,16 @@ public:
             auto* Fabric = NewObject<UProceduralMeshComponent>(Pawn,NAME_None,RF_Transient);
             // BlueHour names the mittens as viewed in the catalogue. In
             // wrist space the right thumb sits at +Y (the MittenL mesh).
-            if (Side->Cloth.Build(Fabric,IsLeft ? R : L,KnitPalm.Get(),PatternCopy,Pocket))
+            if (Side->Cloth.Build(Fabric,IsLeft ? R : L,KnitPalm.Get(),PatternCopy,Pocket,!IsLeft))
             {
+                if (!IsLeft && Side->BareHand.IsValid())
+                {
+                    Side->Fingers.Wear(Red);
+                    Side->Fingers.Pose(1.,1.,0.,0.,false,false,false,true);
+                    Side->Cloth.FitNet(Side->BareHand->GetProcMeshSection(3),FWLGGlove::ThumbStart());
+                    Side->Fingers.Wear(nullptr);
+                    Side->Fingers.Pose(1.,0.,.75,0.);
+                }
                 Side->Delivery = Fabric;
                 Fabric->ComponentTags.Add(TEXT("WLG_WornMitten"));
                 Attach(Fabric,Pawn->GetRootComponent(),true);

@@ -244,7 +244,7 @@ class FWLGWinter
         WalkView.Draw(Canvas,Viewer.Get());
         if (Phase==EPhase::Whiteout)
         {
-            if (!Blizzard.Ending) FWLGFieldHUD::Single(Canvas,TEXT("Метель"),TEXT("Продолжай идти"));
+            if (!Blizzard.Ending) FWLGFieldHUD::Single(Canvas,TEXT("Метель"),TEXT("Продолжай идти"),Time);
             FWLGStormWalk::Fade(Canvas,Blizzard.SnowVeil,false);
             return;
         }
@@ -257,7 +257,7 @@ class FWLGWinter
         if (Phase==EPhase::Link)
         {
             Blizzard.Prompt(Canvas);
-            FWLGFieldHUD::Single(Canvas,TEXT("Метель"),TEXT("Объединить чаты"));
+            FWLGFieldHUD::Single(Canvas,TEXT("Метель"),TEXT("Объединить чаты"),Time);
             return;
         }
         if (Phase==EPhase::Panorama) return;
@@ -282,7 +282,7 @@ class FWLGWinter
         }
         if (Phase==EPhase::Opening)
         {
-            if (Time>1.25f) FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Войти вместе с роем"));
+            if (Time>1.25f) FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Войти вместе с роем"),Time-1.25);
             return;
         }
         const bool Hunting=Phase==EPhase::Walk && !Entrance.Kit().Busy() && Hunt.Draw(Canvas);
@@ -389,6 +389,7 @@ class FWLGWinter
             if (Time>=4.86f && Time-Dt<4.86f) Reply.Portal(World);
             Guides.Enter(Pawn,Dt);
             Finale.Tick(PC,Pawn,Dt,Cuts,Entrance.CatAtHome());
+            if (Finale.Finished()) Menu.AfterCredits(PC);
             return;
         }
         // The gale only fades as Denis steps through the lit threshold.

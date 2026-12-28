@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGSettings.h"
+#include "Kismet/GameplayStatics.h"
 #include "WLGStream.h"
 
 // The same local coordinates are used for drawing, focus and mouse hits.
@@ -13,6 +14,7 @@ class FWLGMenu
     EModal Modal=EModal::None;
     int Tab=0,Focus=0,Drag=-1,Hover=-1;
     double End=0.,SavedUntil=0.,Repeat=0.;
+    bool Ending=false, Leaving=false;
     bool Open=false,HadCursor=false,OwnPause=false,Accept=false,ReturnAfterSave=false,Error=false;
     TArray<FKey> Held;
     FVector2D LastMouse{-1.,-1.};
@@ -29,6 +31,15 @@ class FWLGMenu
         }
         FVector2D At(double U,double V) const {return {X+U*K,Y+V*K};}
     };
+    static constexpr double EndX=386., EndWidth=348., EndHeight=62.;
+    static constexpr double EndY(int I) { return 322.+78.*I; }
+    static int EndHit(double X,double Y)
+    {
+        if (X>=EndX && X<=EndX+EndWidth)
+            for(int I=0;I<2;++I)
+                if (Y>=EndY(I) && Y<=EndY(I)+EndHeight) return I;
+        return -1;
+    }
     int NumRows() const {return Tab==4 ? 4 : 6;}
     int Hit(double X,double Y) const
     {
@@ -182,6 +193,23 @@ class FWLGMenu
     }
 public:
     bool Visible()const {return Open;}
+    void AfterCredits(APlayerController* PC)
+    {
+        if (Ending) return;
+        Show(PC);
+        // Keep the room covered even if the world cannot be paused.
+        if (!Open)
+        {
+            HadCursor=PC->ShouldShowMouseCursor();
+            PC->SetShowMouseCursor(true);
+            PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+            Open=true;
+        }
+        Ending=true;
+        Focus=0;
+        Hover=-1;
+        UE_LOG(LogTemp,Display,TEXT("WLG_MENU credits"));
+    }
     void Bind(APlayerController* PC)
     {
         Viewer=PC;
@@ -193,7 +221,7 @@ public:
         Settings.Release();
         Held.Reset();
         Viewer.Reset();
-        Open=OwnPause=false;
+        Ending=Leaving=Open=OwnPause=false;
         Modal=EModal::None;
     }
     void Tick(UWorld* W,ELevelTick Type,float)
@@ -210,6 +238,36 @@ public:
             Held.Add(K);
             return true;
         };
+        if (Ending)
+        {
+            if (Leaving) return;
+            int32 Width=0,Height=0;
+            PC->GetViewportSize(Width,Height);
+            const FLayout L(Width,Height);
+            double X=0.,Y=0.;
+            const bool Point=PC->GetMousePosition(X,Y);
+            const FVector2D Mouse(X,Y);
+            X=(X-L.X)/L.K; Y=(Y-L.Y)/L.K;
+            const int HitButton=Point ? EndHit(X,Y) : -1;
+            if (HitButton>=0 && !LastMouse.Equals(Mouse,.5)) Focus=HitButton;
+            LastMouse=Mouse;
+            if (Key(EKeys::Tab) || Key(EKeys::Up) || Key(EKeys::Down)) Focus=1-Focus;
+            const int Pick=Key(EKeys::LeftMouseButton) ? HitButton : Key(EKeys::Enter) ? Focus : -1;
+            if (Pick<0) return;
+            Leaving=true;
+            UE_LOG(LogTemp,Display,TEXT("WLG_MENU credits action=%s"),Pick ? TEXT("exit") : TEXT("restart"));
+            if (Pick) UKismetSystemLibrary::QuitGame(PC,PC,EQuitPreference::Quit,false);
+            else
+            {
+                if (OwnPause) PC->SetPause(false);
+                PC->SetShowMouseCursor(false);
+                PC->SetInputMode(FInputModeGameOnly());
+                PC->FlushPressedKeys();
+                const FString Level=UGameplayStatics::GetCurrentLevelName(W,true);
+                UGameplayStatics::OpenLevel(W,FName(*Level),true);
+            }
+            return;
+        }
         const bool Toggle=Key(EKeys::Escape) || Key(EKeys::P);
         if (!Open) {if (Toggle) Show(PC);return;}
         const double Now=FPlatformTime::Seconds();
@@ -394,6 +452,32 @@ public:
         constexpr const TCHAR* En[]={TEXT("Game"),TEXT("Display"),TEXT("Graphics"),TEXT("Effects"),TEXT("Audio")};
         const double Now=FPlatformTime::Seconds();
         auto Shade=[&](uint32 Ink){C->K2_DrawTexture(nullptr,{0,0},{double(C->SizeX),double(C->SizeY)},{0,0},{1,1},P.Color(Ink),BLEND_Translucent);};
+        if (Ending)
+        {
+            Shade(0x07141fff);
+            for (int I=0;I<68;++I)
+            {
+                const double X=22.+(I*379)%1076,Y=16.+(I*173)%578;
+                if (X>290. && X<830. && Y>70. && Y<533.) continue;
+                const double D=1.6+1.1*FMath::Sin(Now*1.35+I);
+                P.Box(X,Y,D,D,I%4 ? 0xb9e8f388 : 0xfad08bd0);
+            }
+            P.Line(403,116,513,116,1.,Stroke);
+            P.Line(607,116,717,116,1.,Stroke);
+            P.Flake(560,116,26,Gold);
+            P.Label(T(TEXT("Я на пять минут"),TEXT("Back in five")),560,206,62,755,White,true);
+            P.Label(T(TEXT("Спасибо, что были с нами!"),TEXT("Thank you for joining us!")),560,262,25,550,Ice,true);
+            for (int I=0;I<2;++I)
+            {
+                const double Y=EndY(I);
+                const bool Active=Focus==I;
+                P.Box(EndX,Y,EndWidth,EndHeight,Active ? Gold : 0x173040ff);
+                P.Label(I ? T(TEXT("Выйти"),TEXT("Quit")) : T(TEXT("Продолжить"),TEXT("Continue")),
+                    560,Y+31,26,318,Active ? Dark : White,true);
+            }
+            P.Label(T(TEXT("«Продолжить» начнёт историю заново"),TEXT("Continue starts the story again")),560,503,18,615,Muted,true);
+            return;
+        }
         Shade(0x030b1a66);
         P.Box(0,8,1120,610,0x040a1240);
         P.Box(0,0,1120,610,0x0a1a26f2);

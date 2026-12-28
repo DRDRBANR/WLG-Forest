@@ -9,6 +9,12 @@ namespace WLGHuntPanel
         Muted=0xb7bcb2ff, Paper=0xedd3a0ff, Dark=0x171d1bff, Alarm=0xff9865ff, Green=0xb7d4a0ff;
     // Dialogues keep their own bottom-centred layout. All objectives use
     // the same safe inset and translucent backing, even on ultrawide screens.
+    inline double Ease(double A,double B,double Age)
+    {
+        const double T=Age<A ? 0. : Age>B ? 1. : (Age-A)/(B-A);
+        return T*T*(3.-2.*T);
+    }
+
     struct FTaskCorner
     {
         static constexpr double Width=270.;
@@ -19,6 +25,22 @@ namespace WLGHuntPanel
             K=W/920. < H/720. ? W/920. : H/720.;
             X=W-(Width+18.)*K;
             Y=18.*K;
+        }
+        // A single short lift on change. Anchor the right edge on all aspects.
+        void Notify(double Age)
+        {
+            const double Pop=Ease(0.,.16,Age)*(1.-Ease(.16,.66,Age));
+            X-=K*(20.*(1.-Ease(0.,.36,Age))+Width*.085*Pop);
+            Y+=K*8.*Pop;
+            K*=1.+.085*Pop;
+        }
+        template<class TPainter>
+        void Flash(TPainter& P,double Age,unsigned Accent) const
+        {
+            const double Pulse=1.-Ease(.18,1.05,Age);
+            if (Pulse<=0.) return;
+            P.Rect(X,Y,Width*K,2.*K*Pulse,(Accent&0xffffff00u)|unsigned(230.*Pulse));
+            P.Rect(X,Y,Width*K,56.*K,(Accent&0xffffff00u)|unsigned(37.*Pulse));
         }
     };
     struct FLayout
@@ -69,7 +91,21 @@ namespace WLGHuntPanel
     {
         using S = FWLGHunt::EStep;
         if (L.K<=0. || Q.Step==S::Waiting || Q.Step==S::Done || Q.Step==S::Approach) return;
-        const FTaskCorner Corner(L.W,L.H);
+        FTaskCorner Corner(L.W,L.H);
+        const bool Reverse=Q.Step==S::Reversal;
+        const double Age=Q.Step==S::Bait ? Q.Age-.5 : Q.Age;
+        const bool Notice=!Q.Talking() && !Reverse && Q.Step!=S::Chase;
+        if (Notice) Corner.Notify(Age);
+        const double Fly=Reverse ? Ease(1.16,FWLGHunt::RevealSeconds,Q.Age) : 1.;
+        const double Centre=1.-Fly;
+        const double WidthNow=Corner.Width-104.*Centre;
+        if (Reverse)
+        {
+            const double Scale=1.+Centre*(1.12+.14*(1.-Ease(.0,.18,Q.Age)));
+            Corner.X=Corner.X*Fly+Centre*(L.W-WidthNow*Corner.K*Scale)*.5;
+            Corner.Y=Corner.Y*Fly+Centre*(L.H-56.*Corner.K*Scale)*.5;
+            Corner.K*=Scale;
+        }
         const double K=Corner.K;
         if (Q.Lesson())
         {
@@ -103,6 +139,7 @@ namespace WLGHuntPanel
             else
             {
                 P.Rect(X,Y,Width,Height,Corner.Back);
+                Corner.Flash(P,Age,Accent);
                 P.Rect(X,Y,2.*K,Height,Accent);
                 P.Label(Head,X+13.*K,Y+16.*K,17.*K,244.*K,Accent,false);
                 P.Label(Line,X+13.*K,Y+40.*K,15.5*K,244.*K,Cream,false);
@@ -175,17 +212,21 @@ namespace WLGHuntPanel
         const bool Run=Ambush && !Safe;
         const unsigned Accent=Safe ? Green : Run ? Alarm : Gold;
         const double TaskHeight=Q.Calling() ? 77. : 56.;
-        Box(0,0,Corner.Width,TaskHeight,Corner.Back);
+        if (Reverse) Box(0,0,WidthNow,TaskHeight,0x07121ee5);
+        else Box(0,0,WidthNow,TaskHeight,Corner.Back);
+        if (Notice) Corner.Flash(P,Age,Accent);
         Box(0,0,2,TaskHeight,Accent);
         // Keep the entire line intact. Only the ink changes in the ambush.
-        const double TitleX=X+13*K, TitleH=18*K;
+        const double TitleH=18*K;
+        const double Offset=Reverse ? (WidthNow-P.PrefixEnd(TEXT("Охота на уток"),0.,TitleH)/K)*.5 : 13.;
+        const double TitleX=X+(13.+(Offset-13.)*Centre)*K;
         P.Label(TEXT("Охота на уток"),TitleX,Y+16*K,TitleH,244*K,Cream,false);
         if (Ambush)
         {
             constexpr unsigned Red=0xff4a39ff;
             const double Left=P.PrefixEnd(TEXT("Охота "),TitleX,TitleH);
             const double Right=P.PrefixEnd(TEXT("Охота на"),TitleX,TitleH);
-            const double T=Q.Step==S::Reversal ? Q.Age/.34 : 2.;
+            const double T=Reverse ? (Q.Age>.20 ? (Q.Age-.20)/.29 : 0.) : 2.;
             const double A=T<1. ? T : 1., B=T<1. ? 0. : T<2. ? T-1. : 1.;
             if (A>0.) P.Rule(Left,Y+21*K,Left+(Right-Left)*A,Y+(21-9*A)*K,2.7*K,Red);
             if (B>0.) P.Rule(Right,Y+20*K,Right-(Right-Left)*B,Y+(20-6*B)*K,1.9*K,Red);
@@ -198,8 +239,9 @@ namespace WLGHuntPanel
         }
         else
         {
-            Box(15,37.5,5,5,Accent);
-            TextAt(Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),29,40,Run ? 21 : 15.5,229,Run ? Alarm : Cream);
+            if (Reverse && Q.Age<.52) return;
+            Box(15+37.*Centre,37.5,5,5,Accent);
+            TextAt(Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),29+35.*Centre,40,Run ? 21 : 15.5,229,Run ? Alarm : Cream);
         }
         if (Q.Step==S::Search)
         {

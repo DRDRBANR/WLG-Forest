@@ -51,9 +51,9 @@ class FWLGGlove
             {50.,68.,42.}, {53.5,73.,43.}, {52.,69.,42.}, {36.5,59.,38.}, {35.,-9.,-18.}
         };
         static constexpr double TwigThumb[] = {51.,4.,-3.}, TwigSpread[] = {44.,-17.,-43.};
-        // Keep the net thumb on the upper winding. The last joint extends
-        // nearly parallel to +Y, unlike the closed fist used for knocking.
-        static constexpr double NetThumb[]={72.,7.,-8.}, NetFan[]={17.,18.,83.};
+        // Oppose the four curled fingers. The thumb crosses the upper
+        // winding and bends toward the index pad instead of pointing out.
+        static constexpr double NetThumb[]={69.,15.,-17.}, NetFan[]={23.,6.,-17.};
         const bool GuidingThumb=Net && Thumb && !Radio && !Twig;
         // The left thumb rests on the speaker grille below the LCD.
         const double ThumbFan[] = {Radio ? -5. : 31.,Radio ? -15. : -8.,Radio ? 4. : -40.};
@@ -437,6 +437,8 @@ public:
                 Wool.T[K] = Thumb.T[J];
             }
     }
+
+    static int32 ThumbStart() { return ShellCount; }
 
     void Wear(UMaterialInterface* Knit)
     {

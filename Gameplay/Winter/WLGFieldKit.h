@@ -31,7 +31,7 @@ struct FWLGFieldKit
     double Ink() const { return Stored ? 1. : Labelling() ? Limit((Resolve-1.88)/1.62) : 0.; }
     static double Limit(double X) { return X<0. ? 0. : X>1. ? 1. : X; }
     static double Ease(double X) { X=Limit(X); return X*X*(3.-2.*X); }
-    bool Window() const { return !Busy() && !Attempted && Swing>=.17 && Swing<=.50; }
+    bool Window() const { return !Busy() && !Attempted && Swing>=.16 && Swing<=.42; }
     bool ShowRadio() const { return !Lowered && HasRadio && (Radio || AutoRadio>0. || Inspect) && !Busy(); }
     bool ShowNet() const { return !Lowered && HasNet && (Net || AutoNet>0. || Pending || Swing<.75) && !Busy(); }
     double Chance(bool IsRed) const

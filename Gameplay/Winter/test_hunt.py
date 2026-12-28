@@ -163,7 +163,7 @@ static void run(int fps, bool cut, int first, bool mouse) {
     CHECK(h.Step==S::Encounter && !h.Calling() && !h.Pursuit() && h.Active());
     timed(S::Reversal,4.f,{.Crossed=true,.AtSled=true,.Watching=true,.Use=true});
     CHECK(h.Step==S::Reversal && h.Active() && h.Pursuit());
-    timed(S::Chase,.76f,{.Crossed=true,.Watching=true});
+    timed(S::Chase,FWLGHunt::RevealSeconds,{.Crossed=true,.Watching=true});
     CHECK(h.Pursuit() && h.Watch==0.f);
 
     // Time alone, an obstructed gaze and a backward sprint must all be safe.
@@ -210,12 +210,14 @@ struct PaintProbe {
     std::string labels;
     double cardX=0,cardY=0,cardWidth=0,cardHeight=0;
     void Rect(double x,double y,double w,double h,unsigned color) {
+        if (color==0x07121ee5) { cardX=x; cardY=y; cardWidth=w; cardHeight=h; }
         if (color==WLGHuntPanel::FTaskCorner::Back) {
             CHECK((color&255)>90 && (color&255)<180 && cardWidth==0);
             cardX=x; cardY=y; cardWidth=w; cardHeight=h;
         }
     }
     double PrefixEnd(const char* txt,double x,double h) {
+        if (std::string(txt)=="Охота на уток") return int(h*6.8+.5);
         CHECK(titles==1 && x==titleX && h==titleH);
         // Simulate scaled, rounded glyph advances instead of a fixed word slot.
         if (std::string(txt)=="Охота ") return start=x+int(h*2.7+.5);
@@ -248,10 +250,15 @@ static void panel() {
     for (S step : {S::Gift,S::Question,S::Yes,S::Invite,S::Lead,S::Bait,S::Practice,
                   S::Search,S::Listen,S::Follow,S::Encounter,S::Reversal,S::Chase,S::Carry,S::Safe,S::Done}) {
         h.Step=step;
-        h.Age=.7f;
+        h.Age=step==S::Reversal ? .94f : 1.20f;
         PaintProbe p;
         WLGHuntPanel::Paint(p,layout,h);
-        if (step!=S::Done && step!=S::Question && step!=S::Yes && step!=S::Invite) {
+        if (step==S::Reversal) {
+            CHECK(std::abs(p.cardX+p.cardWidth*.5-layout.W*.5)<.01);
+            CHECK(std::abs(p.cardY+p.cardHeight*.5-layout.H*.5)<.01);
+            CHECK(p.titleH>36.*layout.K);
+        }
+        else if (step!=S::Done && step!=S::Question && step!=S::Yes && step!=S::Invite) {
             CHECK(p.cardX==layout.W-288*layout.K && p.cardY==18*layout.K);
             CHECK(p.cardWidth==270*layout.K && p.cardHeight<=77*layout.K);
         }
@@ -264,8 +271,11 @@ static void panel() {
         }
         if(step==S::Done) { CHECK(p.labels.empty()); continue; }
         CHECK(p.titles==1 && p.has("Охота на уток|"));
-        CHECK(p.titleX==p.cardX+13*layout.K && p.titleY==p.cardY+16*layout.K);
-        CHECK(p.titleH==18*layout.K && !p.has("НА|"));
+        CHECK(!p.has("НА|"));
+        if (step!=S::Reversal) {
+            CHECK(p.titleX==p.cardX+13*layout.K && p.titleY==p.cardY+16*layout.K);
+            CHECK(p.titleH==18*layout.K);
+        }
         CHECK(p.has("Крякнуть в манок|")==(step==S::Search));
         CHECK(p.has("Прислушайся…|")==(step==S::Listen));
         CHECK(p.has("Иди на голос утки|")==(step==S::Follow));
@@ -278,18 +288,27 @@ static void panel() {
         if (p.strokes) CHECK(p.ink[0]==1. && p.ink[1]==1.);
         if (step==S::Reversal) {
             // No movement of the words, even while the two pen strokes grow.
-            for (float t : {0.f,.17f,.51f}) {
+            for (float t : {.21f,.345f,.635f}) {
                 PaintProbe frame;
                 h.Age=t;
                 WLGHuntPanel::Paint(frame,layout,h);
                 CHECK(frame.titles==1 && frame.titleX==p.titleX && frame.titleY==p.titleY);
                 CHECK(frame.start==p.start && frame.end==p.end && frame.titleH==p.titleH);
-                CHECK(frame.strokes==(t==0.f ? 0 : t<.34f ? 1 : 2));
-                if (frame.strokes) {
+                CHECK(frame.strokes==(t<.49f ? 1 : 2));
+                if (t>.22f) {
                     double fraction=frame.ink[frame.strokes-1];
                     CHECK(fraction>.49 && fraction<.51);
                 }
             }
+            double x=p.cardX,y=p.cardY;
+            for(float t : {1.24f,1.46f,1.75f,FWLGHunt::RevealSeconds}) {
+                PaintProbe frame;
+                h.Age=t;
+                WLGHuntPanel::Paint(frame,layout,h);
+                CHECK(frame.strokes==2 && frame.cardX>x && frame.cardY<y);
+                x=frame.cardX; y=frame.cardY;
+            }
+            CHECK(std::abs(x-layout.W+288.*layout.K)<.01 && std::abs(y-18.*layout.K)<.01);
         }
     }
 }

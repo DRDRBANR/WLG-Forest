@@ -53,6 +53,12 @@ struct Menu {
 """ + inverse + r"""
             assert(Button==expected);
         };
+        for(int i=0;i<2;++i) {
+            auto pos=Layout.At(560.,EndY(i)+31.);
+            const double X=(std::round(pos.X*Scale)-Layout.X)/Layout.K;
+            const double Y=(std::round(pos.Y*Scale)-Layout.Y)/Layout.K;
+            assert(EndHit(X,Y)==i && EndHit(X-180.,Y)==-1 && EndHit(X,Y+39.)==-1);
+        }
         Modal=EModal::None;
         Test(157,489,Resume); Test(157,548,Quit); Test(969,542,Save);
         for(int i=0;i<5;i++) Test(157,161+48*i,i);

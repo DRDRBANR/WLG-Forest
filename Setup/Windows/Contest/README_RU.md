@@ -1,6 +1,6 @@
 # Конкурсная сборка Win64
 
-Игроку достаточно [готового архива](https://github.com/DRDRBANR/WLG-Forest/releases/download/v1.0.0/WLG-Forest-Windows.zip). Распакуйте его и откройте WLGForest.exe.
+Игроку достаточно [готового архива](https://github.com/DRDRBANR/WLG-Forest/releases/latest/download/WLG-Forest-Windows.zip). Распакуйте его и откройте WLGForest.exe.
 
 ## Повторная сборка для разработчика
 

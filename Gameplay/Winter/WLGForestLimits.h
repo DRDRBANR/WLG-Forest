@@ -39,3 +39,27 @@ struct FWLGForestLimits
         return AheadX<=MinX || AheadX>=MaxX || AheadY<=MinY || AheadY>=MaxY;
     }
 };
+
+// Distances are measured between the runners and Denis, in centimetres.
+// A stopped team waits for a new leg. When moving, approach a smaller
+// radius, shedding speed over the final metre without reversing.
+struct FWLGTowPace
+{
+    double Speed=0.;
+    int Direction=0;
+
+    double Step(double Gap,double Dt)
+    {
+        if (Dt<=0.) return 0.;
+        if (!Direction && (Gap>610. || Gap< -610.))
+            Direction=Gap<0. ? -1 : 1;
+        if (!Direction) return 0.;
+        const double Left=Direction*Gap-370.;
+        if (Left<=1.) { *this={}; return 0.; }
+        const double Target=Left>200. ? 665. : 3.325*Left;
+        const double Accel=Target>Speed ? 820. : 1300.;
+        const double Change=Target-Speed;
+        Speed+=Change>Accel*Dt ? Accel*Dt : Change< -Accel*Dt ? -Accel*Dt : Change;
+        return Direction*(Speed*Dt>Left ? Left : Speed*Dt);
+    }
+};

@@ -21,7 +21,7 @@ struct FWLGHunt
 
     S Step = S::Waiting;
     static constexpr float LookSeconds = 3.5f;
-    static constexpr float RevealSeconds = .76f;
+    static constexpr float RevealSeconds = 1.85f;
     static constexpr float ReplyDelay = .85f;
     static constexpr float EncounterSeconds = 4.f;
     static constexpr int CallCount = 3;

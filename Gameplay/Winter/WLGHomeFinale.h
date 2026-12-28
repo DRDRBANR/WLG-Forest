@@ -17,7 +17,7 @@
 // starts the sled arrival. Walking to Ira starts a separate dialogue clock.
 class FWLGHomeFinale
 {
-    enum class EBeat { Ready, Arrival, Waiting, Conversation, Evening, Together };
+    enum class EBeat { Ready, Arrival, Waiting, Conversation, Evening, Finished };
     EBeat Beat=EBeat::Ready;
     FWLGHomeGuests Guests;
     FWLGHoliday Holiday;
@@ -204,7 +204,8 @@ class FWLGHomeFinale
     }
 
 public:
-    bool Playing() const { return Beat==EBeat::Arrival || Beat==EBeat::Conversation || Beat==EBeat::Evening; }
+    bool Finished() const { return Beat==EBeat::Finished; }
+    bool Playing() const { return Finished() || Beat==EBeat::Arrival || Beat==EBeat::Conversation || Beat==EBeat::Evening; }
     double EveningTime() const { return Beat==EBeat::Evening ? T : -1.; }
     void Pause(bool Paused) { Holiday.Pause(Paused); }
 
@@ -286,7 +287,7 @@ public:
             }
             if (T>=16.47)
             {
-                Beat=EBeat::Together;
+                Beat=EBeat::Finished;
             }
         }
         else if (Beat==EBeat::Evening)
@@ -299,17 +300,12 @@ public:
                 Montage(PC,Cat);
                 return;
             }
-            // Trade the seated actors for their walking-room poses under
-            // black. This also restores the cat, colliders and original pawn.
+            // The camera and pawn stay locked until level teardown.
             Holiday.Stop();
-            Guests.Reset();
-            Guests.Build(Pawn);
-            Release();
-            Beat=EBeat::Together;
-            T=17.;
-            UE_LOG(LogTemp,Display,TEXT("WLG_HOME together control returned"));
+            Beat=EBeat::Finished;
+            UE_LOG(LogTemp,Display,TEXT("WLG_HOME credits finished"));
+            return;
         }
-        else if (Beat==EBeat::Together) T+=Dt;
         Guests.Tick(Pawn,Clock,T);
     }
 
@@ -318,10 +314,10 @@ public:
         if (!Canvas) return;
         const double W=Canvas->SizeX,H=Canvas->SizeY;
         if (Beat==EBeat::Evening) { FWLGHoliday::Draw(Canvas,T,Backdrop); return; }
-        if (Beat==EBeat::Together && ShotIndex>=0 && T<18.) FWLGHoliday::Shade(Canvas,1.-FMath::SmoothStep(17.,18.,T));
+        if (Finished()) { FWLGHoliday::Shade(Canvas,1.); return; }
         if (Beat==EBeat::Conversation && Locked) FWLGHoliday::Shade(Canvas,FMath::SmoothStep(14.43,15.4,T));
         if (Beat==EBeat::Waiting && Clock>1.5)
-            FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Подойди к Ире"));
+            FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Подойди к Ире"),Clock-1.5);
         if (Beat!=EBeat::Conversation) return;
         const TCHAR* Text=nullptr;
         if (T>=.52 && T<3.12) Text=TEXT("Ир, меня чуть утки не подстрелили!");

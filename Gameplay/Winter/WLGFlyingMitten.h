@@ -74,7 +74,7 @@ class FWLGFlyingMitten
     };
     struct FSection
     {
-        TArray<FVertex> Rest;
+        TArray<FVertex> Rest, Fist;
         TArray<FVector> P, N;
         TArray<FProcMeshTangent> T;
 
@@ -219,7 +219,7 @@ class FWLGFlyingMitten
 
 public:
     bool Build(UProceduralMeshComponent* C, UStaticMesh* Source, UStaticMesh* Knit,
-               const FMeshDescription& Pattern, const FProcMeshSection* Pocket)
+               const FMeshDescription& Pattern, const FProcMeshSection* Pocket,bool RightHand=false)
     {
         *this = FWLGFlyingMitten{};
         if (!C || !Source) return false;
@@ -229,7 +229,7 @@ public:
         FMeshDescription Imported;
         bool FromAsset = false;
 #if WITH_EDITOR && WITH_EDITORONLY_DATA
-        FromAsset = Source->CloneMeshDescription(0,Imported) && Imported.Triangles().Num()>0;
+        FromAsset = !RightHand && Source->CloneMeshDescription(0,Imported) && Imported.Triangles().Num()>0;
 #endif
         if (!FromAsset && (!Knit || !Pocket || Pocket->ProcVertexBuffer.IsEmpty())) return false;
         const FMeshDescription& M = FromAsset ? Imported : Pattern;
@@ -308,6 +308,59 @@ public:
         }
         Mesh = C;
         return true;
+    }
+
+    // A diagonal grip crosses the palm from the little finger to the
+    // thumb web. Bake the five solved digits once, in the same topology
+    // as the worn mitten. No per-frame reskinning during the stroke.
+    static FVector SaberSocket() { return FVector(-4.85,0.,8.39); }
+    static double Cant() { return 56.*UE_DOUBLE_PI/180.; }
+    void FitNet(const FProcMeshSection* Closed,int32 ThumbStart)
+    {
+        if (!Closed || Sections.IsEmpty() || Closed->ProcVertexBuffer.Num()!=Sections.Last().Rest.Num()) return;
+        const FVector Centre=SaberSocket();
+        for (auto& S : Sections)
+        {
+            S.Fist=S.Rest;
+            for (int32 I=0;I<S.Fist.Num();++I)
+            {
+                auto& V=S.Fist[I];
+                const bool Pocket=&S==&Sections.Last();
+                if (Pocket)
+                {
+                    const auto& D=Closed->ProcVertexBuffer[I];
+                    V.P=D.Position; V.N=D.Normal; V.T=D.Tangent.TangentX;
+                    const double Row=D.UV0.Y;
+                    const bool Thumb=I>=ThumbStart;
+                    V.P+=V.N*(Thumb ? .45 : .48);
+                    if (Thumb)
+                    {
+                        // Set the web into the palm and oppose the rounded
+                        // thumb pad across the shaft above the curled fingers.
+                        const double Web=1.-FMath::SmoothStep(.0,.48,Row);
+                        V.P+=FVector(.28*Web,-1.45-1.6*Web,1.58*Web);
+                    }
+                    else
+                    {
+                        const FQuat Hook(FVector::RightVector,-.98*FMath::SmoothStep(.14,.96,Row));
+                        V.P=Centre+Hook.RotateVector(V.P-Centre);
+                        V.N=Hook.RotateVector(V.N);
+                        V.T=Hook.RotateVector(V.T);
+                    }
+                }
+                // Rotate only the palm and knuckles. The cuff stays seated
+                // on the forearm. Keep the pads tangent to the 47 mm grip.
+                const double U=Pocket ? 1. : FMath::SmoothStep(3.2,8.35,V.P.Z);
+                if (U<=0.) continue;
+                FVector P=V.P-Centre;
+                const double Radius=FMath::Sqrt(P.X*P.X+P.Z*P.Z);
+                if (Radius<2.38 && Radius>.001) { P.X*=2.38/Radius; P.Z*=2.38/Radius; }
+                const FQuat Tilt(FVector::ForwardVector,Cant()*U);
+                V.P=Centre+Tilt.RotateVector(P);
+                V.N=Tilt.RotateVector(V.N);
+                V.T=Tilt.RotateVector(V.T);
+            }
+        }
     }
 
     // Wrist-space axis of the 47 mm grip. Use the very same point in the
@@ -432,7 +485,18 @@ public:
         {
             auto& S = Sections[I];
             Skin(S,Frame,Tight);
-            if (Tight && Curl>0.) WrapHandle(S,Curl,Radio,Net);
+            if (Tight && Curl>0. && Net && S.Fist.Num()==S.Rest.Num())
+            {
+                for (int32 J=0;J<S.Rest.Num();++J)
+                {
+                    const auto& A=S.Rest[J];
+                    const auto& B=S.Fist[J];
+                    S.P[J]=FMath::Lerp(A.P,B.P,Curl);
+                    S.N[J]=FMath::Lerp(A.N,B.N,Curl).GetSafeNormal();
+                    S.T[J]=FProcMeshTangent(FMath::Lerp(A.T,B.T,Curl).GetSafeNormal(),A.Flip);
+                }
+            }
+            else if (Tight && Curl>0.) WrapHandle(S,Curl,Radio,Net);
             C->UpdateMeshSection(I,S.P,S.N,{},{},S.T);
         }
     }

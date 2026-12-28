@@ -85,6 +85,7 @@ class FWLGSwarm
     TWeakObjectPtr<UInstancedStaticMeshComponent> Stars, Ribbons, Powder;
     TArray<FTransform> SnowWake;
     TArray<FTransform> Lights, TailLights;
+    FWLGTowPace RailPace, SnowPace;
     double Travel = 0., Away = 0., Seat = 0., Gather = 0., Reply = 0.;
     bool OnRoad = false, Resting = false, Towing = false, Harnessed = false;
     double Calm = 0., Hook = 0.;
@@ -482,9 +483,7 @@ private:
             if (AtBottom && (Dock || Snap || (On && (Along>Travel+463. || Along<Travel-285.)))) AtBottom=false;
             const bool Park = Dock || ((!On || AtBottom) && Parking>=1.);
             double Goal = FMath::Max(0., Along - 463.);
-            // Walking back to inspect the seat must not send it rolling
-            // backwards at exactly the same pace. Keep its place on the rail.
-            if (!Snap && !Park && Goal<Travel && Along>=Travel-215.) Goal=Travel;
+            if (Start || Snap || Park || !On || AtBottom) RailPace={};
             if (AtBottom) Goal=Travel;
             if (Park)
                 Goal = Road->GetDistanceAlongSplineAtSplineInputKey(
@@ -493,9 +492,10 @@ private:
             // Seed from the closest road point instead of sending the load
             // back to the forest entrance. Normal off-road stops keep braking.
             if (Start || (Snap && On && !Park && !AtBottom)) Travel = Goal;
-            else if (On || Park)
+            else if ((On && !AtBottom) || Park)
             {
-                const double Drive=FMath::Clamp((Goal-Travel)*(1.-FMath::Exp(-5.5*Dt)),-600.*Dt,600.*Dt);
+                const double Drive=Park ? FMath::Clamp((Goal-Travel)*(1.-FMath::Exp(-5.5*Dt)),-600.*Dt,600.*Dt)
+                                        : RailPace.Step(Along-Travel,Dt);
                 // Park may send the sled past Denis during the ranger scene.
                 // Brake on the rail and resume once he steps off its path.
                 Travel += SolidSled ? FWLGForestLimits::Brake(Drive,Along-Travel,SideSquared) : Drive;
@@ -519,19 +519,7 @@ private:
         }
         else
         {
-            // Once the road ends the team may follow Denis across open snow.
-            if (Snap)
-            {
-                const FRotator R(0., Pawn->GetActorRotation().Yaw, 0.);
-                Base = Foot + R.RotateVector(FVector(-420., 191., 0.));
-                Yaw = (Foot - Base).Rotation().Yaw;
-            }
-            const FVector Delta = Foot - Base;
-            if (Delta.Size2D()>453.)
-            {
-                Yaw += FMath::FindDeltaAngleDegrees(Yaw, Delta.Rotation().Yaw)*(1.-FMath::Exp(-6.*Dt));
-                Base += Delta.GetSafeNormal2D()*((Delta.Size2D()-453.)*(1.-FMath::Exp(-7.*Dt)));
-            }
+            TowOnSnow(Pawn,Foot,Dt,Snap);
         }
         if (!Rail) Parking = 0.;
         if (Approach>0. || Parking>0.)
@@ -545,7 +533,7 @@ private:
         Speed = FMath::Lerp(Speed, Start ? 0. : FMath::Min(1.,Motion/(Dt*260.)),1.-FMath::Exp(-5.*Dt));
         Last = Foot;
         if (Parking>=1.) return Berth;
-        if (!Start && Rail && Motion < .001)
+        if (!Start && !Snap && Motion < .001)
         {
             Base = Previous;
             return Sled->GetComponentTransform();
@@ -559,35 +547,35 @@ private:
         return FTransform(FRotator(Slope, Yaw, 0.), Base, FVector(1.32));
     }
 
-    // Outside the marked road the team follows the actual displacement of
-    // the boots. Turning the camera while standing still leaves it in sight.
-    FTransform SnowTow(APawn* Pawn, const FVector& Foot, double Dt, bool Snap)
+    // Leave the runners in world space while Denis circles the team.
+    // The camera is only used to stage the first frame after a teleport.
+    void TowOnSnow(APawn* Pawn,const FVector& Foot,double Dt,bool Snap)
     {
-        const FVector Step=Foot-Last, Previous=Base;
-        const double Travelled=Step.Size2D();
-        double Gap=269.;
         if (Snap)
         {
-            Yaw=Pawn->GetActorRotation().Yaw;
+            SnowPace={};
             Speed=0.;
+            Yaw=Pawn->GetActorRotation().Yaw;
+            Base=Foot+FRotator(0.,Yaw,0.).RotateVector(FVector(-389.,141.,0.));
+            return;
         }
-        else
-        {
-            // Work in polar coordinates about Denis. A reversal sends the
-            // team round his side instead of interpolating through his body.
-            const FVector Draw=Foot-Base;
-            Gap=FMath::Clamp(FMath::Lerp(Draw.Size2D(),Gap,1.-FMath::Exp(-6.5*Dt)),255.,324.);
-            Yaw=Draw.Rotation().Yaw;
-            if (Travelled>.01)
-            {
-                double Turn=FMath::FindDeltaAngleDegrees(Yaw,Step.Rotation().Yaw);
-                if (FMath::Abs(Turn)>179.) Turn=180.;
-                const double Arc=FMath::Min(91.*Dt,Travelled*.92);
-                Yaw+=FMath::Clamp(Turn*(1.-FMath::Exp(-2.1*Dt)),-Arc,Arc);
-            }
-        }
+        const FVector Delta=Foot-Base;
+        const double Distance=Delta.Size2D();
+        const double Step=SnowPace.Step(Distance,Dt);
+        if (Step<=0.) return;
+        const double Turn=FMath::FindDeltaAngleDegrees(Yaw,Delta.Rotation().Yaw);
+        Yaw+=FMath::Clamp(Turn*(1.-FMath::Exp(-4.2*Dt)),-112.*Dt,112.*Dt);
+        // Turn on the spot first when the player walks round behind us.
+        const double Drive=FMath::SmoothStep(0.,.78,FMath::Cos(FMath::DegreesToRadians(Turn)));
+        Base+=FRotator(0.,Yaw,0.).Vector()*(Step*Drive);
+    }
+
+    FTransform SnowTow(APawn* Pawn, const FVector& Foot, double Dt, bool Snap)
+    {
+        const FVector Previous=Base;
+        TowOnSnow(Pawn,Foot,Dt,Snap);
+        const double Gap=FVector::Dist2D(Foot,Base);
         const FVector Ahead=FRotator(0.,Yaw,0.).Vector();
-        Base=Foot-Ahead*Gap;
         const double Front=Surface(Pawn,Base+Ahead*94.);
         const double Rear=Surface(Pawn,Base-Ahead*94.);
         const double Ease=Snap ? 1. : 1.-FMath::Exp(-19.*Dt);
@@ -1503,6 +1491,7 @@ public:
             Base=Descent->Frame.GetLocation();
             Yaw=Descent->Frame.Rotator().Yaw;
             Speed=Descent->Run.Speed();
+            RailPace={};
             Travel=Progress=Descent->Travel;
             // Hand the actual stopped frame to Follow. Keep the runners by
             // the steps until Denis walks back out onto the road.
