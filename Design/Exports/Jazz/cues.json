@@ -1,0 +1,83 @@
+{
+  "base": "d1c85e7",
+  "sample_rate": 48000,
+  "channels": 2,
+  "bits": 16,
+  "cues": {
+    "Loft_Loop": {
+      "path": "Design/Exports/LS_Apartment/Audio/MX_Loft_Loop.wav",
+      "frames": 3840000,
+      "duration_s": 80.0,
+      "lufs": -31.0,
+      "true_peak_dbtp": -13.8,
+      "mode": "loop",
+      "spatialization": "2D",
+      "replace_existing": false
+    },
+    "Home_Full": {
+      "path": "Design/Exports/LS_Home/Audio/MX_Home_Full.wav",
+      "frames": 5184000,
+      "duration_s": 108.0,
+      "lufs": -29.5,
+      "true_peak_dbtp": -13.9,
+      "mode": "one_shot",
+      "spatialization": "2D",
+      "replace_existing": false
+    },
+    "Home_Intro": {
+      "path": "Design/Exports/LS_Home/Audio/MX_Home_Intro.wav",
+      "frames": 760320,
+      "duration_s": 15.84,
+      "lufs": -30.4,
+      "true_peak_dbtp": -15.6,
+      "mode": "once",
+      "spatialization": "2D",
+      "replace_existing": false
+    },
+    "Home_Loop": {
+      "path": "Design/Exports/LS_Home/Audio/MX_Home_Loop.wav",
+      "frames": 1113233,
+      "duration_s": 23.192354,
+      "lufs": -29.1,
+      "true_peak_dbtp": -14.7,
+      "mode": "loop_optional",
+      "spatialization": "2D",
+      "replace_existing": false
+    },
+    "Home_Coda": {
+      "path": "Design/Exports/LS_Home/Audio/MX_Home_Coda.wav",
+      "frames": 232320,
+      "duration_s": 4.84,
+      "lufs": -33.1,
+      "true_peak_dbtp": -17.7,
+      "mode": "once",
+      "spatialization": "2D",
+      "replace_existing": false
+    }
+  },
+  "apartment": {
+    "start": "Loft",
+    "fallback": "Warm",
+    "loop": "Loft_Loop",
+    "fade_out_event": "Opening",
+    "fade_out_s": 1.65,
+    "dialogue_duck_db": -4
+  },
+  "finale": {
+    "start": "Conversation",
+    "clock": "seconds_from_Conversation",
+    "camera_s": 7.98,
+    "lift_s": 8.8,
+    "bells_first_accent_s": 12.405,
+    "together_s": 16.47,
+    "fixed": "Home_Full",
+    "flexible": [
+      "Home_Intro",
+      "Home_Loop",
+      "Home_Coda"
+    ],
+    "min_loops": 0,
+    "exit": "at_next_boundary",
+    "gap_frames": 0
+  }
+}
