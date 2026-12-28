@@ -5,7 +5,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
 WINTER = HERE.parents[2] / "Gameplay/Winter"
-WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGEntrySet.h", "WLGEntrance.h", "WLGWinter.h")
+WINTER_HEADERS = ("WLGFootprints.h", "WLGWeather.h", "WLGEntrySet.h", "WLGPrologue.h",
+                  "WLGStream.h", "WLGLoft.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGEntrance.h", "WLGWinter.h")
 
 
 def edit(text, before, after):

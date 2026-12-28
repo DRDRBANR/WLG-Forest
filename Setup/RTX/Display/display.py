@@ -327,7 +327,11 @@ def command(exe, project, level, scene, log, size, window=None, render_height=72
                        "r.Lumen.Reflections.HierarchicalScreenTraces.IncludeTranslucencyDepth=0",
                        "r.TSR.ShadingRejection.Flickering=0", "r.TSR.ThinGeometryDetection=-1"]
     if story_meta is not None:
-        bridge_settings += ["wlg.Forest.Fill=1.12", "wlg.Forest.Snow=0.82",
+        # Story has extra sky and snow bounce. Reduce indirect fill most,
+        # leaving more of the directional and lantern highlights on the trees.
+        # These are process-only native radiance controls, not UE camera EV.
+        bridge_settings += ["wlg.Forest.Fill=0.90", "wlg.Forest.Exposure=0.89",
+                            "wlg.Forest.Snow=0.82",
                             "wlg.Forest.NeedleSaturation=0.50"]
     if editor:
         # UE computes the actual budget from the PIE viewport, not the desktop.

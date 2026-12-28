@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Components/PointLightComponent.h"
+#include "Components/BoxComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -8,9 +10,7 @@
 #include "MeshElementRemappings.h"
 #include "StaticMeshAttributes.h"
 
-// Compatibility for saved L_Story maps with the original single-piece door.
-// Only transient objects in the game world. A newly baked map already
-// contains the split parts, hallway and tags and skips this pass entirely.
+// A transient articulated copy, shared by both sides of the doorway.
 namespace WLGEntrySet
 {
     inline const FVector Hinge(5.9,49.6,2.8);
@@ -67,77 +67,143 @@ namespace WLGEntrySet
         return Actor;
     }
 
-    inline void Build(UWorld* World, AActor* Start, UStaticMesh* Portal, UStaticMesh* Hearth,
-                      UStaticMesh* Mat, TWeakObjectPtr<AActor>& Frame, TWeakObjectPtr<AActor>& Leaf)
+}
+
+class FWLGPortal
+{
+    TWeakObjectPtr<AActor> Frame, Leaf;
+    TWeakObjectPtr<UBoxComponent> Barrier;
+    TWeakObjectPtr<UPointLightComponent> Light;
+    TWeakObjectPtr<UStaticMeshComponent> Seam;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Motes;
+    FTransform RootPose;
+
+    void Pose(double Angle, double Width, double Height = 1.)
     {
-        if (!Start || !Hearth) return;
-        UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-        if (!Cube) return;
-        const double Heading = Start->GetActorRotation().Yaw + 63.;
-        const FRotator Walk(0., Heading, 0.);
-        const FTransform Pose(FRotator(0.,Heading+180.,0.), Start->GetActorLocation() + 155.*Walk.Vector());
-        UStaticMesh* Trim = Part(Portal, false);
-        UStaticMesh* Panel = Part(Portal, true);
-        Frame = Spawn(World, Trim, Pose);
-        Leaf = Spawn(World, Panel, FTransform(Hinge) * Pose);
         if (!Frame.IsValid() || !Leaf.IsValid()) return;
-        AActor* Owner = Frame.Get();
-        Owner->Tags.Add(TEXT("WLG_JambWall"));
-        auto Piece = [Owner](UStaticMesh* Shape, FVector P, FVector Scale, bool Solid,
-                             UMaterialInterface* Paint, AActor* Parent = nullptr)
+        FTransform Transform = RootPose;
+        Transform.SetScale3D(FVector(Width,Width,Height));
+        Frame->SetActorTransform(Transform);
+        Leaf->SetActorTransform(FTransform(FRotator(0.,Angle,0.),WLGEntrySet::Hinge) * Transform);
+    }
+
+public:
+    bool Build(UWorld* World, UStaticMesh* Portal, UStaticMesh* Hearth, const FVector& Position)
+    {
+        if (!Hearth) return false;
+        UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+        auto* Star = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+        auto* Glow = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Dusk/Materials/M_Bulb.M_Bulb"));
+        if (!Cube || !Star || !Glow) return false;
+        RootPose = FTransform(Position);
+        UStaticMesh* Trim = WLGEntrySet::Part(Portal,false);
+        UStaticMesh* Panel = WLGEntrySet::Part(Portal,true);
+        Frame = WLGEntrySet::Spawn(World,Trim,RootPose);
+        Leaf = WLGEntrySet::Spawn(World,Panel,FTransform(WLGEntrySet::Hinge)*RootPose);
+        if (!Frame.IsValid() || !Leaf.IsValid()) return false;
+        auto Piece = [](AActor* Parent,UStaticMesh* Mesh,FVector P,FVector Scale,UMaterialInterface* Material)
         {
-            AActor* Host = Parent ? Parent : Owner;
-            auto* C = NewObject<UStaticMeshComponent>(Host);
-            C->SetupAttachment(Host->GetRootComponent());
+            auto* C = NewObject<UStaticMeshComponent>(Parent);
+            C->SetupAttachment(Parent->GetRootComponent());
             C->SetMobility(EComponentMobility::Movable);
             C->SetRelativeLocation(P);
             C->SetRelativeScale3D(Scale);
-            C->SetStaticMesh(Shape);
-            if (Paint) C->SetMaterial(0, Paint);
-            C->SetCollisionProfileName(Solid ? TEXT("BlockAll") : TEXT("NoCollision"));
+            C->SetStaticMesh(Mesh);
+            if (Material) C->SetMaterial(0,Material);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             C->SetCastShadow(false);
             C->RegisterComponent();
+            return C;
         };
-        auto* Green = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmBalsam")));
+        // Cooked levels may omit source mesh descriptions.
         auto* Wood = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmWalnut")));
-        auto* Cream = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmBiscuit")));
-        // Maps cooked before the articulated portal have no editor mesh
-        // descriptions. Keep the same aperture, pivot and timing on those too.
         if (!Trim)
         {
-            for (double S : {-1., 1.})
-                Piece(Cube, {0.,S*55.6,108.6}, {.215,.112,2.172}, false, Wood);
-            Piece(Cube, {0.,0.,216.8}, {.242,1.227,.136}, false, Wood);
+            for (double S : {-1.,1.}) Piece(Frame.Get(),Cube,{0.,S*55.6,108.6},{.215,.112,2.172},Wood);
+            Piece(Frame.Get(),Cube,{0.,0.,216.8},{.242,1.227,.136},Wood);
         }
         if (!Panel)
         {
-            Piece(Cube, {-4.5,-49.6,103.3}, {.084,.989,2.061}, false, Green, Leaf.Get());
-            for (double Z : {55.,151.})
-                Piece(Cube, {0.,-49.6,Z}, {.026,.84,.74}, false, Wood, Leaf.Get());
-            Piece(Cube, {7.,-82.,101.4}, {.14,.15,.035}, false, Cream, Leaf.Get());
+            auto* Green = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmBalsam")));
+            Piece(Leaf.Get(),Cube,{-4.5,-49.6,103.3},{.084,.989,2.061},Green);
+            for (double Z : {55.,151.}) Piece(Leaf.Get(),Cube,{0.,-49.6,Z},{.026,.84,.74},Wood);
+            Piece(Leaf.Get(),Cube,{7.,-82.,101.4},{.14,.15,.035},Wood);
         }
-        for (double S : {-1., 1.})
-        {
-            Piece(Cube, {-3.5,S*106.5,140.}, {.12,1.03,2.8}, true, Green);
-            Piece(Cube, {5.,S*108.5,37.}, {.06,.94,.74}, false, Wood);
-            Piece(Cube, {6.5,S*108.5,76.}, {.077,.94,.045}, false, Cream);
-            Piece(Cube, {137.,S*158.,140.}, {2.92,.12,2.8}, true, Green);
-        }
-        Piece(Cube, {-3.5,0.,248.}, {.12,1.11,.64}, false, Green);
-        Piece(Cube, {277.,0.,140.}, {.12,3.10,2.8}, true, Green);
-        Piece(Cube, {139.,0.,280.}, {2.93,3.22,.10}, false, Cream);
-        Piece(Cube, {139.,0.,-3.8}, {2.78,3.08,.08}, false, Wood);
-        if (Mat) Piece(Mat, {50.,0.,.3}, FVector::OneVector, false, nullptr);
-        auto* Lamp = NewObject<UPointLightComponent>(Owner);
-        Lamp->SetupAttachment(Owner->GetRootComponent());
-        Lamp->SetRelativeLocation({130.,-46.,231.});
+        auto* Block = NewObject<UBoxComponent>(Frame.Get());
+        Block->SetupAttachment(Frame->GetRootComponent());
+        Block->SetRelativeLocation({0.,0.,110.});
+        Block->SetBoxExtent({9.,58.,110.});
+        Block->SetCollisionProfileName(TEXT("BlockAll"));
+        Block->RegisterComponent();
+        Barrier = Block;
+        auto* Lamp = NewObject<UPointLightComponent>(Frame.Get());
+        Lamp->SetupAttachment(Frame->GetRootComponent());
+        Lamp->SetRelativeLocation({-24.,0.,106.});
         Lamp->SetMobility(EComponentMobility::Movable);
         Lamp->SetIntensityUnits(ELightUnits::Candelas);
-        Lamp->SetIntensity(10.f);
-        Lamp->SetAttenuationRadius(300.f);
-        Lamp->SetLightColor(FLinearColor(1.f,.57f,.29f));
+        Lamp->SetIntensity(0.f);
+        Lamp->SetAttenuationRadius(265.f);
+        Lamp->SetLightColor(FLinearColor(1.f,.49f,.165f));
         Lamp->SetCastShadows(false);
         Lamp->RegisterComponent();
-        UE_LOG(LogTemp, Display, TEXT("WLG_ENTRY hall frame=%d leaf=%d"), int32(Trim != nullptr), int32(Panel != nullptr));
+        Light = Lamp;
+        Seam = Piece(Frame.Get(),Cube,{8.,0.,104.},{.012,.98,2.08},Glow);
+        Seam->SetVisibility(false);
+        for (int32 I=0; I<20; ++I)
+        {
+            auto* M = Piece(Frame.Get(),Star,{0.,0.,0.},FVector(.01),Glow);
+            M->SetVisibility(false);
+            Motes.Add(M);
+        }
+        return true;
     }
-}
+
+    void Open(float T)
+    {
+        Pose(99.*FMath::SmoothStep(.3,1.62,double(T)),1.);
+        if (T>=1.55f && Barrier.IsValid()) Barrier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+
+    void Transfer(const FTransform& Exit)
+    {
+        RootPose = Exit;
+        Pose(99.,1.);
+        if (Light.IsValid()) Light->SetIntensity(6.f);
+        if (Seam.IsValid()) Seam->SetVisibility(true);
+        for (const auto& Ref : Motes) if (auto* C = Ref.Get()) C->SetVisibility(true);
+    }
+
+    void Close(double Time)
+    {
+        if (!Frame.IsValid()) return;
+        if (Time >= 3.55) { Reset(); return; }
+        // The panel swings shut, then the jamb draws into a line of embers.
+        const double Swing = FMath::SmoothStep(1.48,2.44,Time);
+        const double Fold = FMath::SmoothStep(2.38,3.33,Time);
+        const double Drop = FMath::SmoothStep(3.12,3.55,Time);
+        Pose(99.*(1.-Swing),1.-.997*Fold,1.-.995*Drop);
+        if (Light.IsValid()) Light->SetIntensity(float((6.+4.*Fold)*(1.-Drop)));
+        if (Seam.IsValid())
+        {
+            Seam->SetRelativeScale3D({.012, .98-.94*Swing, 2.08});
+            Seam->SetRelativeLocation({Swing>.88 ? -11. : 8., -46.*Swing*(1.-Fold),104.});
+        }
+        for (int32 I=0; I<Motes.Num(); ++I)
+        {
+            auto* C = Motes[I].Get();
+            if (!C) continue;
+            const double Phi=I*2.39996, U=FMath::Frac(Time*.55+I*.193);
+            const FVector Offset(-8.-38.*U, (I%2?1.:-1.)*(50.*(1.-Fold)+U*28.)+6.*FMath::Sin(Phi+Time*3.),
+                                 12.+U*197.);
+            C->SetWorldLocation(RootPose.TransformPosition(Offset));
+            C->SetWorldScale3D(FVector(.001+.015*FMath::Sin(U*UE_PI)*(1.-Drop)));
+        }
+    }
+
+    void Reset()
+    {
+        for (auto Ref : {Frame,Leaf})
+            if (AActor* A=Ref.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
+        Frame.Reset(); Leaf.Reset(); Light.Reset(); Seam.Reset(); Barrier.Reset(); Motes.Reset();
+    }
+};

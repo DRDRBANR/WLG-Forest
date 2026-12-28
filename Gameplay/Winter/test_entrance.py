@@ -1,148 +1,120 @@
-"""Run the actual entry tick against controlled camera, input and visibility samples."""
+"""Run the same prologue state machine that ships in the Temporal plugin."""
+import runpy
+import math
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).parent
-HEADER = (HERE / 'WLGEntrance.h').read_text(encoding="utf-8")
+HERE = Path(__file__).resolve().parent
 
 
 class EntranceTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("clang++"), "requires C++20")
-    def test_walk_look_and_caption(self):
-        # Keep the UE operations at the boundary. All transitions, timers and
-        # input lock decisions come from the header used in the plugin.
+    def test_idle_held_keys_crossing_and_gaze(self):
         code = r"""
+#include "WLGPrologue.h"
 #include <cassert>
-#include <algorithm>
-#include <cmath>
-#include <numbers>
-#define UE_LOG(...)
-#define SCENE_QUERY_STAT(x) 0
-#define FCollisionQueryParams(...) 0
-constexpr int ECC_Visibility = 0;
-namespace FMath {
-    double Abs(double a) { return std::abs(a); }
-    float Min(float a, float b) { return std::min(a,b); }
-    float Max(float a, float b) { return std::max(a,b); }
-    double SmoothStep(double a, double b, double x) {
-        double t = std::clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t);
-    }
-}
-struct FRotator;
-struct FVector {
-    double X=0,Y=0,Z=0;
-    FVector operator+(FVector v) const { return {X+v.X,Y+v.Y,Z+v.Z}; }
-    FVector operator-(FVector v) const { return {X-v.X,Y-v.Y,Z-v.Z}; }
-    static double DotProduct(FVector a,FVector b) { return a.X*b.X+a.Y*b.Y+a.Z*b.Z; }
-    double SizeSquared() const { return DotProduct(*this,*this); }
-    FVector GetSafeNormal() const { double n=sqrt(SizeSquared()); return {X/n,Y/n,Z/n}; }
-    FRotator Rotation() const;
-};
-constexpr double Rad = std::numbers::pi/180.;
-struct FRotator {
-    double Yaw=0.;
-    FRotator GetNormalized() const { return {std::remainder(Yaw,360.)}; }
-    FRotator operator+(FRotator b) const { return {Yaw+b.Yaw}; }
-    FRotator operator-(FRotator b) const { return {Yaw-b.Yaw}; }
-    FRotator operator*(double s) const { return {Yaw*s}; }
-    FVector Vector() const { return {cos(Yaw*Rad),sin(Yaw*Rad),0.}; }
-};
-FRotator FVector::Rotation() const { return {atan2(Y,X)/Rad}; }
-struct APawn {
-    FVector At;
-    FRotator R;
-    bool Blocked=false;
-    bool IsValid() const { return true; }
-    APawn* operator->() { return this; }
-    FVector GetActorLocation() const { return At; }
-    FRotator GetActorRotation() const { return R; }
-    void SetActorRotation(FRotator v) { R=v; }
-    APawn& GetActorTransform() { return *this; }
-    FVector InverseTransformPosition(FVector p) const { return p; }
-    APawn* GetWorld() { return this; }
-    bool LineTraceTestByChannel(FVector,FVector,int,int) { return Blocked; }
-};
-struct APlayerController {
-    FRotator R;
-    FRotator GetControlRotation() const { return R; }
-    void SetControlRotation(FRotator v) { R=v; }
-    void GetPlayerViewPoint(FVector& p,FRotator& r) { p={0.,0.,84.}; r=R; }
-};
-struct Entry {
-    APawn Frame,Leaf,Dryer;
-    bool Hall=true,Rack=false,Locked=false;
-    void Lock(APlayerController*) { assert(!Locked); Locked=true; }
-    void Unlock() { Locked=false; }
-    void Show(bool& slot,bool state) { slot=state; }
-    void Skip() { assert(false); }
-    // STATE
-    // SHAPES
-    // CAPTION
-    // TICK
+#include <initializer_list>
+using B = FWLGPrologue::EBeat;
+using L = FWLGPrologue::ELine;
 int main() {
-    for (float dt: {1.f/15, 1.f/60, 1.f/144}) for(bool guide : {false,true}) {
-        Entry e;
-        APawn pawn;
-        APlayerController pc;
-        e.Step=Entry::EStep::Apartment;
-        e.Dryer.At={0.,-430.,0.};
-        auto frames=[&](double sec) {
-            for(int i=0;i<ceil(sec/dt);i++) {
-                e.TickCaption(dt);
-                assert(!e.Tick(&pc,&pawn,dt,guide));
-            }
+    for (int fps : {5, 15, 20, 30, 60, 144, 240}) {
+        FWLGPrologue p;
+        int lines[8]{}, answered=0;
+        auto tick = [&](bool use=false, bool near=false, bool cross=false, bool look=false) {
+            auto last = p.Line();
+            bool reply = p.Answer;
+            p.Tick(1.f/fps,{use,near,cross,look});
+            if (p.Line()!=last && p.Line()!=L::None) ++lines[int(p.Line())];
+            if (reply!=p.Answer) ++answered;
+            if (p.Inside()) assert(!p.VisibleRack());
+            if (!p.Inside()) assert(p.HasRadio);
         };
-        pawn.At={155.,0.,92.};
-        frames(.6);
-        assert(e.Locked && e.Leaf.R.Yaw>0 && e.Leaf.R.Yaw<99.);
-        frames(4.);
-        assert(!e.Locked && e.Leaf.R.Yaw==99. && e.Hall && !e.Rack);
-        pawn.At.X=-20.;
-        frames(1.);
-        pawn.At.X=16.;
-        frames(.2);
-        assert(e.Hall && !e.Through && !e.HasCaption());
-        pawn.At.X=-48.;
-        frames(.25);
-        assert(!e.Hall && !e.Rack && !e.HasCaption());
-        pawn.Blocked=true;
-        frames(2.4);
-        assert(e.Rack && !e.Locked && !e.HasCaption());
-        if (guide) assert(std::abs(pc.R.Yaw+90.)<.1);
-        else { assert(pc.R.Yaw==0.); pc.R.Yaw=-90.; }
-        pawn.Blocked=false;
-        frames(.13);
-        pc.R.Yaw=45.;
-        frames(.5);
-        assert(!e.HasCaption());
-        pc.R.Yaw=-90.;
-        int count=0;
-        for(int i=0;i<ceil(.6/dt);i++) count+=e.Tick(&pc,&pawn,dt,guide);
-        assert(count==1 && !e.HasCaption());
-        frames(.42);
-        assert(e.HasCaption());
-        frames(3.);
-        assert(!e.HasCaption() && !e.Locked);
-        pawn.At.X=155.;
-        frames(2.);
-        assert(!e.Hall && e.Rack && !e.HasCaption());
+        auto wait = [&](B b) {
+            for(int i=0; p.Beat!=b && i<fps*30; ++i) tick();
+            assert(p.Beat==b);
+        };
+        auto tap = [&]{tick(); tick(true,true);};
+        // Compiling shaders and holding use from the previous window cannot skip the opening.
+        p.Tick(14.f,{true,true,true,true});
+        assert(p.Hold() && p.Beat==B::Loft && p.T<=.101f);
+        for(int i=0; i<fps*16; ++i) tick(true,true,true,true);
+        assert(p.Beat==B::Basket && !p.Hold());
+        tick(); tick(true); tick(true,true);
+        assert(p.Beat==B::Basket);
+        tap(); assert(p.Beat==B::Splinter && p.Hold());
+        wait(B::Desk);
+        tick(true,false); assert(!p.PlayingShot());
+        tap(); assert(p.PlayingShot() && p.Hold());
+        for(int i=0; i<fps*30 && !p.Answer; ++i) tick(true,true);
+        assert(p.Answer && p.PlayingShot() && p.T>=4.15f && p.T<4.26f);
+        for(int i=0; i<fps*20; ++i) tick(true,true);
+        assert(answered==1 && p.Beat==B::Radio && !p.HasRadio && !p.Hold());
+        tap(); assert(p.HasRadio && p.Beat==B::Door);
+        for(int i=0; i<fps*4; ++i) tick(true,true,true);
+        assert(p.Beat==B::Door);
+        tap(); assert(p.Beat==B::Opening && p.Hold());
+        wait(B::Crossing);
+        for(int i=0; i<fps*5; ++i) tick(false,true,false,true);
+        assert(p.Inside() && !p.Hold());
+        tick(false,false,true);
+        assert(p.Beat==B::ReturnLook && p.Hold() && !p.Inside());
+        while (p.Beat==B::ReturnLook) {
+            assert(p.VisibleRack()==(p.T>=3.65f));
+            assert(p.Line()==L::None);
+            tick(false,false,true,true);
+        }
+        assert(!p.Hold() && p.Beat==B::Notice && p.VisibleRack());
+        for(int i=0; i<fps*2; ++i) {
+            tick(false,false,false,true); tick();
+            assert(p.Beat==B::Notice && p.Focus==0.f);
+        }
+        for(int i=0; i<fps*2 && p.Beat==B::Notice; ++i) tick(false,false,false,true);
+        assert(p.Line()==L::Found && p.Beat==B::Shirt);
+        tap();
+        for(int i=0; i<fps*13; ++i) tick(true,true);
+        assert(p.Beat==B::Shirt && !p.HasNet);
+        tap(); assert(p.Beat==B::Net && !p.HasNet);
+        for(int i=0; i<fps*2; ++i) tick(true,true);
+        assert(!p.HasNet);
+        tap(); assert(p.Beat==B::Equipped && p.HasNet && p.HasRadio);
+        wait(B::Free);
+        for(int i=0; i<fps*10; ++i) tick(true,true,true,true);
+        assert(!p.Active() && !p.Hold() && answered==1);
+        for(int i=1;i<=7;++i) assert(lines[i]==1);
     }
 }
 """
-        state = HEADER[HEADER.index('    enum class EStep'):HEADER.index('    static void Show')]
-        state = state.replace('FRotator::ZeroRotator','FRotator{}')
-        shapes = HEADER[HEADER.index('    void Advance'):HEADER.index('public:')]
-        caption = HEADER[HEADER.index('    bool HasCaption'):HEADER.index('    // Called after')]
-        code = code.replace('// STATE',state).replace('// SHAPES',shapes).replace(
-            '// CAPTION',caption).replace('// TICK',HEADER[HEADER.index('    bool Tick('):])
         with tempfile.TemporaryDirectory() as temp:
-            path=Path(temp)/'entry'
-            subprocess.run(['clang++','-std=c++20','-x','c++','-','-o',path],text=True,input=code,check=True)
+            path = Path(temp)/'entry'
+            subprocess.run(['clang++','-std=c++20','-I',HERE,'-x','c++','-','-o',path],
+                           text=True,input=code,check=True)
             subprocess.run([path],check=True,cwd=temp)
 
+    def test_portal_and_dryer_framing(self):
+        doc = runpy.run_path(str(HERE/'build_story.py'))['layout']()
+        portal = doc['waypoints']['portal']
+        heading = math.radians(portal['yaw']+63.)
+        eye = [val+2.4*d for val,d in zip(portal['p'],(math.cos(heading),math.sin(heading)))]
+        dx,dy = [val-start for val,start in zip(doc['props']['dryer']['p'],eye)]
+        self.assertTrue(3.<math.hypot(dx,dy)<8.5)
+        offset = math.remainder(math.degrees(math.atan2(dy,dx)-heading),360.)
+        self.assertTrue(-120.<offset<-90.)
+        self.assertGreater(180.+offset,60.)
+        self.assertLess(math.degrees(math.atan(1.62/2.1)),42.)
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_staging(self):
+        plugin = (HERE / 'WLGWinter.h').read_text(encoding='utf-8')
+        self.assertNotIn('Play(Event(TEXT("intro")))', plugin)
+        self.assertIn('Entrance.RestoreHouse()',plugin)
+        self.assertIn('Entrance.Present(',plugin)
+        source = (HERE / 'WLGEntrance.h').read_text(encoding='utf-8')
+        self.assertIn('Flow.VisibleRack()',source)
+        self.assertIn('!World->LineTraceTestByChannel',source)
+        self.assertIn('Foley.Murmur',source)
+        self.assertEqual(source.count('Foley.Glass(World)'),2)
+        self.assertIn('Portal.Transfer(',source)
+        self.assertIn('Ах, вот где она!',source)
+        self.assertIn('WLG_Story',source)

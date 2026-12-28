@@ -29,27 +29,35 @@ def check(world):
     require(not registry - names, 'Missing props '+str(registry-names))
     items, lamps = props['plan'](recipe['layout']())
     require(sum(a.actor_has_tag('WLG_Merge') for a in actors) == sum(v.merge for v in items), 'Violet swarm')
-    if 'WLG_Threshold_PortalFrame' in labels:
-        require(sum(a.actor_has_tag('WLG_Story') for a in actors) == len(items)+len(lamps), 'Prop/light count')
-        for stage in ('Threshold', 'Dryer', 'Finale'):
+    # Older maps either kept the cat with the rack, or placed a complete
+    # vestibule in the snow. New maps keep the cat separate, with no hallway.
+    hallway = 'WLG_Threshold_PortalFrame' in labels
+    halls = [a for a in actors if a.actor_has_tag('WLG_Threshold')]
+    require(len(halls) == (16 if hallway else 0) and all(a.get_editor_property('hidden') for a in halls),
+            'Legacy vestibule')
+    count = sum(a.actor_has_tag('WLG_Story') for a in actors)
+    require(count == len(items)+len(lamps)+len(halls), 'Prop/light count')
+    for stage, parts in (('Apartment', ('Portal', 'Hearth', 'Mat')), ('Dryer', ('Dryer', 'Radio', 'Net'))):
+        for part in parts:
+            source = labels.get('WLG_'+stage+'_'+part)
+            require(source and source.actor_has_tag('WLG_'+stage) and
+                    source.static_mesh_component.static_mesh.get_name() == 'SM_WLG_'+part, 'Entrance source '+part)
+    if 'WLG_Finale_Cat' in labels:
+        for stage in ('Dryer', 'Finale'):
             group = [a for a in actors if a.actor_has_tag('WLG_'+stage)]
             require(group and all(a.get_editor_property('hidden') for a in group), 'Initial visibility '+stage)
         require(labels['WLG_Finale_Cat'].get_actor_location().z < -4500 and 'WLG_Dryer_Cat' not in labels, 'Finale cat')
         require(labels['WLG_Dryer_Dryer'].actor_has_tag('WLG_Prop=Dryer'), 'Missing rack focus')
+    else:
+        cat = labels.get('WLG_Dryer_Cat')
+        require(not hallway and cat and cat.actor_has_tag('WLG_Dryer'), 'Legacy cat')
+    if hallway:
         for part in ('PortalLeaf','PortalFrame'):
             require(labels['WLG_Threshold_'+part].actor_has_tag('WLG_Prop='+part), 'Missing '+part)
         leaf = labels['WLG_Threshold_PortalLeaf']
         require(leaf.static_mesh_component.get_editor_property('mobility') == ue.ComponentMobility.MOVABLE, 'Door mobility')
         walls = [a for a in actors if a.actor_has_tag('WLG_JambWall')]
         require(len(walls)==5 and all(not a.get_actor_enable_collision() for a in walls), 'Exit collision')
-    else:
-        # The existing L_Story package is upgraded in the PIE world only.
-        require({'SM_WLG_Portal','SM_WLG_Hearth','SM_WLG_Dryer','SM_WLG_Cat'} <= names,
-                'Portal source meshes')
-        require(labels['WLG_Dryer_Cat'].actor_has_tag('WLG_Dryer') and
-                labels['WLG_Apartment_Portal'].actor_has_tag('WLG_Apartment'), 'Entrance source tags')
-        require(sum(a.actor_has_tag('WLG_Story') for a in actors) ==
-                sum(p.stage != 'Threshold' for p in items + lamps), 'Legacy prop/light count')
     for i, (name, node, event) in enumerate(recipe['CUES'], 1):
         a = labels[f'WLG_{i:02d}_{name}']
         require(a.actor_has_tag('WLG_Cut') and a.actor_has_tag('WLG_Index='+str(i)), name)

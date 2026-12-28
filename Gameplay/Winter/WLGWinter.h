@@ -45,7 +45,7 @@ class FWLGWinter
     FWLGEntrance Entrance;
     EPhase Phase = EPhase::Walk;
     float Time = 0.f, Storm = 0.f, Snow = 0.f;
-    bool Intro = false, Loop = false, Preview = false, Released = false;
+    bool Loop = false, Preview = false, Released = false;
     FVector LostOrigin = FVector::ZeroVector;
 
     void Reset()
@@ -62,7 +62,7 @@ class FWLGWinter
         Current.Reset();
         Phase = EPhase::Walk;
         Time = Storm = Snow = 0.f;
-        Intro = Loop = Preview = Released = false;
+        Loop = Preview = Released = false;
     }
 
     void Bind(UWorld* World, APlayerController* PC)
@@ -70,7 +70,7 @@ class FWLGWinter
         Reset();
         Scene = World;
         Viewer = PC;
-        Entrance.Bind(World, PC);
+        Entrance.Bind(World, PC, CWLGStoryCuts.GetValueOnGameThread() != 0);
         DrawHandle = UDebugDrawService::Register(TEXT("Game"),
             FDebugDrawDelegate::CreateRaw(this, &FWLGWinter::Draw));
         for (TActorIterator<ALevelSequenceActor> It(World); It; ++It)
@@ -97,9 +97,13 @@ class FWLGWinter
     void Draw(UCanvas* Canvas, APlayerController* PC)
     {
         if (!Canvas || !Viewer.IsValid() || (PC && Viewer.Get() != PC) ||
-            !GEngine || (Phase != EPhase::Radio && (!Entrance.HasCaption() || Preview))) return;
-        const FString Message = Phase != EPhase::Radio ? TEXT("Ах, вот где она!") :
-            (Time < 6.f ? TEXT("Ира по рации   •   Опять один кооп проходишь?") : TEXT("[ E ]   Объединить чаты"));
+            !GEngine || Preview) return;
+        if (Phase != EPhase::Radio)
+        {
+            if (!Busy()) Entrance.Draw(Canvas,Viewer.Get());
+            return;
+        }
+        const FString Message = Time < 6.f ? TEXT("Ира по рации   •   Опять один кооп проходишь?") : TEXT("[ E ]   Объединить чаты");
         UFont* Font = GEngine->GetLargeFont();
         float W = 0.f, H = 0.f;
         Canvas->StrLen(Font, Message, W, H);
@@ -182,7 +186,6 @@ class FWLGWinter
 
     void Story(UWorld* World, APlayerController* PC, APawn* Pawn, float Dt)
     {
-        Entrance.TickCaption(Dt);
         if (!Busy() && !Current.IsEmpty())
         {
             const FString Next = TEXT("after:") + Current;
@@ -193,7 +196,7 @@ class FWLGWinter
             if (!Preview) Play(Event(Next));
             Preview = false;
         }
-        if (!Busy() && CWLGStoryShot.GetValueOnGameThread() > 0)
+        if (!Busy() && !Entrance.UsingCamera() && CWLGStoryShot.GetValueOnGameThread() > 0)
         {
             const int32 Index = CWLGStoryShot.GetValueOnGameThread();
             CWLGStoryShot->Set(0, ECVF_SetByConsole);
@@ -204,7 +207,6 @@ class FWLGWinter
         if (!Busy() && CWLGStoryStorm.GetValueOnGameThread() == 1)
         {
             CWLGStoryStorm->Set(0, ECVF_SetByConsole);
-            Intro = true;
             BeginStorm(Pawn);
         }
         Time += Dt;
@@ -241,6 +243,7 @@ class FWLGWinter
             {
                 if (Busy()) Playing->Stop();
                 Phase = EPhase::Merged;
+                Entrance.RestoreHouse();
                 Time = 0.f;
                 for (TActorIterator<AActor> It(World); It; ++It)
                     if (It->ActorHasTag(TEXT("WLG_Merge"))) It->SetActorHiddenInGame(false);
@@ -250,18 +253,11 @@ class FWLGWinter
             return;
         }
         if (Busy()) return;
-        if (!Intro)
+        if (Phase == EPhase::Walk)
         {
-            Intro = true;
-            Play(Event(TEXT("intro")));
-            return;
+            Entrance.Tick(PC,Pawn,Dt,CWLGStoryCuts.GetValueOnGameThread() != 0);
+            if (Entrance.Active()) return;
         }
-        if (Phase == EPhase::Walk && Entrance.Tick(PC, Pawn, Dt, CWLGStoryCuts.GetValueOnGameThread() != 0))
-        {
-            Play(Cues.FindByPredicate([](const FCue& C) { return C.Id == TEXT("Dryer"); }));
-            return;
-        }
-        if (Entrance.Inside()) return;
         for (FCue& Cue : Cues)
         {
             if (Cue.Fired || !Cue.Actor.IsValid() || Cue.Id == TEXT("Dryer")) continue;
@@ -289,6 +285,7 @@ class FWLGWinter
             Bind(World, PC);
         }
         Story(World, PC, Pawn, Dt);
+        Entrance.Present(PC,Pawn,Dt,!Busy() && !Preview);
         FVector Eye;
         FRotator Rotation;
         PC->GetPlayerViewPoint(Eye, Rotation);
@@ -317,7 +314,8 @@ class FWLGWinter
         if (!World || !World->IsGameWorld() || World->GetNetMode() != NM_Standalone ||
             !World->GetMapName().EndsWith(TEXT("L_Story"))) return;
         for (TActorIterator<AActor> It(World); It; ++It)
-            if (It->ActorHasTag(TEXT("WLG_Dryer")))
+            if (It->ActorHasTag(TEXT("WLG_Dryer")) || It->ActorHasTag(TEXT("WLG_Threshold")) ||
+                It->ActorHasTag(TEXT("WLG_Finale")))
                 It->SetActorHiddenInGame(true);
     }
 public:

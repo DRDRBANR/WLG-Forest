@@ -56,11 +56,20 @@ class StoryTest(unittest.TestCase):
         meta = {'level':'Story','trees':5383,'y0':.317}
         for edit in (True,False):
             line = display.command(*args, temporal=True, editor=edit, tsr=True, story_meta=meta)
-            for value in ('Map='+story.MAP,'Trees=5383','TerrainMinimum=0.317',
-                          'wlg.Forest.NeedleSaturation=0.50','wlg.Forest.Fill=1.12'):
+            for value in ('Map='+story.MAP,'Trees=5383','TerrainMinimum=0.317'):
                 self.assertIn(value, line)
-            before = display.command(*args, temporal=True, editor=edit, tsr=True)
+            for key, value in (('NeedleSaturation','0.50'), ('Snow','0.82'), ('Fill','0.90'), ('Exposure','0.89')):
+                setting = '[SystemSettings]:wlg.Forest.'+key+'='
+                self.assertEqual(line.count(setting), 1)
+                self.assertIn(setting+value, line)
+            self.assertNotIn('r.Exposure', line)
+            self.assertNotIn('r.EyeAdaptation', line)
+            original = (*args[:2], display.MAP+'BlueHour', *args[3:])
+            before = display.command(*original, temporal=True, editor=edit, tsr=True)
             self.assertNotIn('TerrainMinimum', before)
+            self.assertNotIn('wlg.Forest.', before)
+        raster = display.command(*args[:3], None, *args[4:], temporal=True, editor=True, tsr=True)
+        self.assertNotIn('wlg.Forest.', raster)
         with self.assertRaisesRegex(ValueError, 'карта NVIDIA'):
             display.command(*args, temporal=True, editor=True, tsr=True, story_meta={**meta,'trees':0})
 
