@@ -82,6 +82,64 @@ int main() {
 }
 """)
 
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
+    def test_barn_footsteps(self):
+        view = (HERE / "WLGWalkView.h").read_text(encoding="utf-8")
+        mill = (HERE / "WLGMill.h").read_text(encoding="utf-8")
+        recordings = (HERE / "WLGRecordings.h").read_text(encoding="utf-8")
+        self.assertIn('Hall->GetRootComponent()->ComponentTags.Add(TEXT("WLG_MillFloor"))', mill)
+        step = view[view.index("if (Footsteps &&"):view.index("if (Exhale>0.")]
+        choose = recordings[recordings.index("inline bool Foot("):].split("\n    }", 1)[0] + "}"
+        runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"](r"""
+#include <cassert>
+#include <string>
+#define TEXT(x) x
+using int32 = int;
+struct UWorld {};
+struct Actor { UWorld* GetWorld(){return nullptr;} } player;
+struct Surface {
+    std::string tag;
+    bool ComponentHasTag(const char* name) const {return tag==name;}
+} hall{"WLG_MillFloor"}, snow{"Landscape"};
+struct Hit {
+    const Surface* support;
+    const Surface* GetComponent() const {return support;}
+};
+struct Movement { struct { Hit HitResult; } CurrentFloor; } movement;
+namespace WLGRecordings {
+    std::string cue;
+    bool Fx(UWorld*, const char* name, int) {assert(cue.empty()); cue=name; return true;}
+""" + choose + r"""
+}
+int main() {
+    auto* M=&movement;
+    auto* Pawn=&player;
+    bool Footsteps=true;
+    double D=1.;
+    int Foot=0;
+    struct { bool Air; double Step,Running; } Gait{false,1.,0.};
+    auto check=[&](const Surface* floor, bool Outside, const char* expected) {
+        M->CurrentFloor.HitResult.support=floor;
+        WLGRecordings::cue.clear();
+""" + step + r"""
+        assert(WLGRecordings::cue==expected);
+    };
+    check(&snow,true,"SnowWalk");
+    check(&hall,true,"WoodWalk"); // Sill and deck before the grille.
+    Gait.Running=1.;
+    check(&hall,true,"WoodRun");  // Same mesh behind the grille.
+    check(&snow,true,"SnowRun");
+    check(nullptr,false,"WoodRun"); // Existing interior rule.
+    Gait.Running=0.;
+    check(nullptr,true,"SnowWalk");
+    Gait.Air=true;
+    check(&hall,true,"");
+    Gait.Air=false;
+    Footsteps=false;
+    check(&hall,true,"");
+}
+""")
+
     def test_temporal_installs_new_pace_and_headers(self):
         patch = runpy.run_path(str(HERE.parents[1]/'Setup/RTX/Temporal/temporal_patch.py'))
         controller = (HERE.parents[1]/'Setup/Playtest/Source/WLGForest/WLGForest.cpp').read_bytes()

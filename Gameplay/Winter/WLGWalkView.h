@@ -2,6 +2,7 @@
 #include "WLGGait.h"
 #include "WLGRecordings.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Character.h"
@@ -112,7 +113,12 @@ public:
         const int32 Foot=int32(Gait.Step);
         const double Exhale=Gait.Advance(Dt,D,M->Velocity.Z,M->IsMovingOnGround(),Outside);
         if (Footsteps && !Gait.Air && Foot!=int32(Gait.Step) && D>0.)
-            WLGRecordings::Foot(Pawn->GetWorld(),Outside,Gait.Running>.48);
+        {
+            // The open barn is outdoors for weather. Its deck and sill share a tagged mesh.
+            const auto* Floor=M->CurrentFloor.HitResult.GetComponent();
+            const bool OnBoards=Floor && Floor->ComponentHasTag(TEXT("WLG_MillFloor"));
+            WLGRecordings::Foot(Pawn->GetWorld(),Outside && !OnBoards,Gait.Running>.48);
+        }
         if (Exhale>0. && !Recovery.IsValid())
             Recovery=WLGRecordings::Play(Pawn->GetWorld(),Exhale>.84 ? TEXT("FX_DenisRecover_01") : TEXT("FX_DenisRecover_02"),WLGSoundMix::Effects);
         if (!Camera.IsValid()) return;

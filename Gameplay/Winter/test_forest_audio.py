@@ -31,6 +31,10 @@ class ForestAudioTest(unittest.TestCase):
 #include <vector>
 #define TEXT(x) x
 struct UWorld { bool bAllowAudioPlayback=true, bIsTearingDown=false; bool AllowAudioPlayback() const { return bAllowAudioPlayback; } };
+namespace WLGSoundMix {
+    enum EBus {Effects, Voice, Music};
+    float Levels[]={1.f,1.f,1.f};
+}
 struct FVector { double X,Y,Z; };
 struct FTransform {
     double X,Y;
@@ -114,16 +118,31 @@ int main() {
     assert(!tick(open,open)); // Loading.
     ready=true;
     assert(!tick(open,open,false) && !tick(loft,open) && !tick(open,loft));
-    assert(!device.starts);
+    auto& fx=WLGSoundMix::Levels[WLGSoundMix::Effects];
+    fx=0.f;
+    assert(!tick(open,open) && !device.starts);
+    fx=1.f;
+    const float full=float(std::pow(10.,-22./20.));
     auto emerge=[&](){
         for(int i=1;i<=150;++i) {
             const float gain=tick(open,open);
-            assert(std::abs(gain-FWLGRaidBeat::Ease(0.,1.4,i*.01))<1.e-6);
+            assert(std::abs(gain-full*FWLGRaidBeat::Ease(0.,1.4,i*.01))<1.e-6);
         }
     };
     emerge();
-    assert(tick(open,{2000,3510,165})==.5f);
-    assert(tick({9000,-1200,95},open)==.5f);
+    assert(std::abs(tick(open,open)-full)<1.e-6);
+    assert(std::abs(tick(open,{2000,3510,165})-.5f*full)<1.e-6);
+    assert(std::abs(tick({9000,-1200,95},open)-.5f*full)<1.e-6);
+    // The effects slider scales the loop once. Music and voices cannot change it.
+    WLGSoundMix::Levels[WLGSoundMix::Music]=WLGSoundMix::Levels[WLGSoundMix::Voice]=0.f;
+    fx=.5f;
+    for(int i=0;i<60;++i) assert(std::abs(tick(open,open)-.5f*full)<1.e-6);
+    assert(std::abs(tick(open,{2000,3510,165})-.25f*full)<1.e-6);
+    fx=0.f;
+    assert(!tick(open,open) && device.paused);
+    fx=1.f;
+    emerge();
+    assert(device.starts==1 && device.stops==0);
     // Either participant can enter first. A cut or teleport must mute instantly.
     for(FVector p : {FVector{2000,3420,96},{1650,2650,190},{9000,-1290,96},
                      {9000,-1727,165},{9454,-2709,90},{9000,-2001,125}}) {
@@ -141,15 +160,15 @@ int main() {
     assert(raid.Start(true));
     while(raid.Active()) {
         raid.Tick(.01);
-        const double expected=1.-raid.Ease(raid.Takeoff-1.2,raid.Takeoff,raid.Time);
-        assert(std::abs(tick(open,open)-expected)<.0001);
+        const double expected=full*(1.-raid.Ease(raid.Takeoff-1.2,raid.Takeoff,raid.Time));
+        assert(std::abs(tick(open,open)-expected)<.00001);
     }
     assert(device.starts==1 && device.stops==1 && !tick(open,open));
     raid={};
     assert(!tick(open,open)); // No re-entry without a new world binding.
     forest.Bind();
     for(int i=0;i<400;++i) forest.Tick(&world,1.f/240.f,true,open,open,&cabin,&mill,raid);
-    assert(device.heard()==1.f);
+    assert(std::abs(device.heard()-full)<1.e-6);
     forest.Tick(&world,.01f,true,open,open,&cabin,nullptr,raid);
     assert(!device.heard()); // Missing room transform cannot leak audio.
     forest.Reset(); forest.Reset();
