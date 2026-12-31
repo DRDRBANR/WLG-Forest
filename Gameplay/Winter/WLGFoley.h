@@ -466,6 +466,12 @@ public:
         Play(W, ECue::StormBell, WLGFoleyDSP::BellPhrase(Cue).Duration, int32(Cue));
     }
     void Chime(UWorld* W, float Gain=1.f) { Play(W, ECue::Chime, 1.77f, 0, Gain); }
+    // A missing VO recording can fall back to either of these two local cues.
+    void StopGreeting()
+    {
+        Clips[int32(ECue::Murmur)].Clear();
+        Clips[int32(ECue::Chime)].Clear();
+    }
     void Radio(UWorld* W) { Play(W, ECue::Radio, .43f); }
     void Question(UWorld* W) { Play(W, ECue::Question, 1.49f); }
     void Wind(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Wind, 7.3f, Variant, Gain); }

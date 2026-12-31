@@ -22,7 +22,7 @@ def blocks():
 class CabinTest(unittest.TestCase):
     def test_props_and_walls(self):
         collision = list(blocks())
-        self.assertEqual(len(collision), 21)
+        self.assertEqual(len(collision), 20)
         for part in INTERIOR['BLOCKS']:
             self.assertIn(part, collision)
         self.assertIn(((420, 0, 251), (28, 150, 74), 0), collision)

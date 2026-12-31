@@ -28,13 +28,25 @@ struct FWLGPrologue
         return Beat == EBeat::Broadcast ? StandAt+WalkTime+T : 100.f;
     }
 
-    // Seconds since the clearing came into view. One clock drives subtitles,
-    // the mitten hand-off, the team taking up the slack and the runners moving.
+    // Speech can move ahead on Space. T and Live always run at normal speed.
+    // MotionLead removes only stationary holds between camera moves.
+    float SpeechLead=0.f, MotionLead=0.f, GiftLead=0.f;
+    float SpeechTime() const { return T+SpeechLead; }
+    float MotionTime() const { return T+MotionLead; }
     static constexpr float MittensAt = 11.65f, CallAt = 17.05f, HitchAt = 19.25f,
                            PullAt = 21.25f, OnRoadAt = 24.45f;
     float ClearingTime() const
     {
-        return Beat < EBeat::Meeting ? 0.f : Beat == EBeat::Meeting ? T : OnRoadAt;
+        if (Beat < EBeat::Meeting) return 0.f;
+        if (Beat != EBeat::Meeting) return OnRoadAt;
+        // Gather and Calm in FWLGSwarm finish at 2.94 and 12.8 respectively.
+        // Never skip either gesture, the hitch, or the actual sled movement.
+        if (T<2.94f) return T;
+        if (MotionTime()<12.8f) return MotionTime();
+        const float AfterCalm=MotionLead+HitchAt-12.8f;
+        const float AfterGloves=GiftLead+HitchAt-(MittensAt+5.3f);
+        const float Limit=AfterCalm<AfterGloves ? AfterCalm : AfterGloves;
+        return T+(SpeechLead<Limit ? SpeechLead : Limit);
     }
     bool Inside() const { return Beat <= EBeat::Crossing; }
     void RangerGift() { if (Beat==EBeat::Free) HasNet=true; }
@@ -49,52 +61,78 @@ struct FWLGPrologue
     }
     ELine Line() const
     {
+        const float At=SpeechTime();
         switch (Beat)
         {
-        case EBeat::Warm: if (T >= .65f) return ELine::Cold; break;
+        case EBeat::Warm: if (At >= .65f && At < 3.7f) return ELine::Cold; break;
         case EBeat::Splinter:
-            if (T >= LogsAt && T < StandAt-.35f) return ELine::Logs;
+            if (At >= LogsAt && At < StandAt-.35f) return ELine::Logs;
             break;
         case EBeat::Broadcast:
-            if (T >= WarnAt && T < ReplyAt-.35f) return ELine::Warn;
-            if (T >= BotsAt && T < FunnyAt) return ELine::Bots;
-            if (T >= FunnyAt && T < ByeAt) return ELine::Funny;
-            if (T >= ByeAt && T < BroadcastEnd-.4f) return ELine::Bye;
+            if (At >= WarnAt && At < ReplyAt-.35f) return ELine::Warn;
+            if (At >= BotsAt && At < FunnyAt) return ELine::Bots;
+            if (At >= FunnyAt && At < ByeAt) return ELine::Funny;
+            if (At >= ByeAt && At < BroadcastEnd-.4f) return ELine::Bye;
             break;
         case EBeat::Meeting:
-            if (T < 2.95f) return ELine::Where;
-            if (T >= 3.25f && T < 6.15f) return ELine::Chorus;
-            if (T >= 6.45f && T < 8.45f) return ELine::Recognized;
-            if (T >= 8.75f && T < 11.30f) return ELine::Mill;
-            if (T >= MittensAt && T < 16.2f) return T < MittensAt+1.85f ? ELine::Gift : ELine::Mittens;
-            if (T >= CallAt && T < 18.95f) return ELine::Together;
+            if (At < 2.95f) return ELine::Where;
+            if (At >= 3.25f && At < 6.15f) return ELine::Chorus;
+            if (At >= 6.45f && At < 8.45f) return ELine::Recognized;
+            if (At >= 8.75f && At < 11.30f) return ELine::Mill;
+            if (At >= MittensAt && At < 16.2f) return At < MittensAt+1.85f ? ELine::Gift : ELine::Mittens;
+            if (At >= CallAt && At < 18.95f) return ELine::Together;
             break;
         default: break;
         }
         return ELine::None;
     }
-    // Advance a single spoken beat. Normal Tick still owns all transitions.
+    void TrimHold(float StartMove,float EndPrevious)
+    {
+        if (MotionTime()>=StartMove) return;
+        const float Idle=StartMove-(T>EndPrevious ? T : EndPrevious);
+        MotionLead=Idle<SpeechLead ? Idle : SpeechLead;
+    }
+
+    // Consume a single spoken line. Normal Tick still owns all transitions.
     void Advance()
     {
-        switch (Line())
+        const ELine Current=Line();
+        float Next;
+        switch (Current)
         {
-        case ELine::Cold: T=3.7f; break;
-        case ELine::Logs: T=StandAt; break;
-        case ELine::Warn: T=ReplyAt; break;
-        case ELine::Bots: T=FunnyAt; break;
-        case ELine::Funny: T=ByeAt; break;
-        case ELine::Bye: T=BroadcastEnd; break;
-        case ELine::Where: T=3.25f; break;
-        case ELine::Chorus: T=6.45f; break;
-        case ELine::Recognized: T=8.75f; break;
-        case ELine::Mill: T=MittensAt; break;
-        case ELine::Gift: T=MittensAt+1.85f; break;
-        case ELine::Mittens: T=CallAt; break;
-        case ELine::Together: T=HitchAt; break;
+        case ELine::Cold: Next=3.7f; break;
+        case ELine::Logs: Next=StandAt; break;
+        case ELine::Warn: Next=BotsAt; break;
+        case ELine::Bots: Next=FunnyAt; break;
+        case ELine::Funny: Next=ByeAt; break;
+        case ELine::Bye: Next=BroadcastEnd; break;
+        case ELine::Where: Next=3.25f; break;
+        case ELine::Chorus: Next=6.45f; break;
+        case ELine::Recognized: Next=8.75f; break;
+        case ELine::Mill: Next=MittensAt; break;
+        case ELine::Gift: Next=MittensAt+1.85f; break;
+        case ELine::Mittens: Next=CallAt; break;
+        case ELine::Together: Next=HitchAt; break;
+        default: return;
+        }
+        SpeechLead=Next-T;
+        switch (Beat)
+        {
+        case EBeat::Warm: TrimHold(2.42f,0.f); break;
+        case EBeat::Splinter: TrimHold(8.67f,7.18f); break;
+        case EBeat::Broadcast: TrimHold(10.24f,3.8f); break;
+        case EBeat::Meeting:
+            if (Current<=ELine::Mill) GiftLead=SpeechLead;
+            TrimHold(8.7f,2.94f);
+            break;
         default: break;
         }
     }
-    void To(EBeat Next) { Beat = Next; T = 0.f; }
+    void To(EBeat Next)
+    {
+        Beat=Next;
+        T=SpeechLead=MotionLead=GiftLead=0.f;
+    }
     void Tick(float Dt, FInput Input)
     {
         if (Dt <= 0.f) return;
@@ -107,15 +145,15 @@ struct FWLGPrologue
         switch (Beat)
         {
         case EBeat::Loft: if (T >= 2.85f) To(EBeat::Warm); break;
-        case EBeat::Warm: if (T >= 3.7f) To(EBeat::Basket); break;
+        case EBeat::Warm: if (MotionTime() >= 3.7f) To(EBeat::Basket); break;
         case EBeat::Basket: if (Use) To(EBeat::Splinter); break;
-        case EBeat::Splinter: if (T >= StandAt) To(EBeat::Desk); break;
+        case EBeat::Splinter: if (MotionTime() >= StandAt) To(EBeat::Desk); break;
         // If a prop blocks the guided walk, control returns at the end of the
         // move. Approaching the microphone on foot resumes the same scene.
         case EBeat::Desk: if (T >= WalkTime && Input.Near) To(EBeat::Broadcast); break;
         case EBeat::Broadcast:
-            if (T >= ReplyAt) Answer = true;
-            if (T >= BroadcastEnd) To(EBeat::Radio);
+            if (SpeechTime() >= ReplyAt) Answer = true;
+            if (MotionTime() >= BroadcastEnd) To(EBeat::Radio);
             break;
         case EBeat::Radio:
             if (Use) { HasRadio = true; To(EBeat::Door); }
@@ -125,7 +163,7 @@ struct FWLGPrologue
         case EBeat::Crossing: if (Input.Outside) To(EBeat::ReturnLook); break;
         case EBeat::ReturnLook: if (T >= 5.95f) To(EBeat::Notice); break;
         case EBeat::Notice: if (T >= .25f) To(EBeat::Meeting); break;
-        case EBeat::Meeting: if (T >= OnRoadAt) To(EBeat::Free); break;
+        case EBeat::Meeting: if (ClearingTime() >= OnRoadAt) To(EBeat::Free); break;
         case EBeat::Free: break;
         }
     }

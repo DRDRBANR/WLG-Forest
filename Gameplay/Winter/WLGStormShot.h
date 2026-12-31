@@ -200,7 +200,8 @@ class FWLGStormShot
     TWeakObjectPtr<UStaticMeshComponent> Radio;
     TWeakObjectPtr<UPointLightComponent> Fill;
     FWLGStormRover Rover;
-    FWLGFoley Sound;
+    FWLGFoley Sound,RadioVoice;
+    bool Answered=false;
     EMovementMode PriorMode=MOVE_Walking;
     uint8 PriorCustom=0;
     // The NVIDIA host constructs Winter before /Script/Engine is registered.
@@ -388,7 +389,7 @@ class FWLGStormShot
     }
 
 public:
-    bool Speaking() const { return Started && T>=Hiss+.47 && T<End-.13; }
+    bool Speaking() const { return Started && !Answered && T>=Hiss+.41 && T<End-.13; }
     FWLGStormMusic Music;
     void Reset()
     {
@@ -416,6 +417,7 @@ public:
         if (auto* C=Camera.Get(); C && C->GetWorld() && !C->GetWorld()->bIsTearingDown) C->Destroy();
         if (auto* A=Set.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
         Sound.Reset();
+        RadioVoice.Reset();
         *this=FWLGStormShot{};
     }
 
@@ -428,14 +430,20 @@ public:
             return true;
         }
         const double Prev=T;
-        if (WLGRecordings::Bank().Advance && Speaking()) T=End;
+        if (WLGRecordings::Bank().Advance && Speaking())
+        {
+            Answered=true;
+            RadioVoice.Reset();
+        }
         T+=FMath::Min(.1,double(Dt));
         Sound.Tick(Dt);
+        RadioVoice.Tick(Dt);
         auto* World=Pawn->GetWorld();
         if (Prev<Hiss) Music.Fade(T/(Hiss-.20));
         if (Prev<Hiss && T>=Hiss) Sound.Radio(World);
-        if (Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) Sound.Question(World);
-        if (T<End && Prev<Hiss+2.03 && T>=Hiss+2.03 && !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) Sound.Question(World);
+        if (!Answered && Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) RadioVoice.Question(World);
+        if (!Answered && T<End && Prev<Hiss+2.03 && T>=Hiss+2.03 &&
+            !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) RadioVoice.Question(World);
         if (Prev<Hiss+3.68 && T>=Hiss+3.68) Sound.Radio(World);
         if (Cinematic)
         {
@@ -483,9 +491,9 @@ public:
 
     void Draw(UCanvas* Canvas) const
     {
-        if (!Canvas || !Started || T<Hiss+.41 || T>=End-.13) return;
+        if (!Canvas || !Speaking()) return;
         const double W=Canvas->SizeX,H=Canvas->SizeY;
         WLGStream::Text(Canvas,TEXT("Ира   •   Денис, ты опять в кооп один пошёл?"),
-                        {W*.5,H*.83},H*.036,W*.88,WLGStream::Snow,true,true);
+                        {W*.5,H*.878},H*.036,W*.88,WLGStream::Snow,true,true);
     }
 };

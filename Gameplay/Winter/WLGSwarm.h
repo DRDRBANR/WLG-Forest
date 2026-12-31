@@ -23,6 +23,7 @@
 #include "WLGHunt.h"
 #include "WLGPrologue.h"
 #include "WLGSledScene.h"
+#include "WLGCabinLights.h"
 
 // One play-world owner. All positions are in world centimetres, independent
 // of the view target (including the reverse shot through the portal).
@@ -41,6 +42,7 @@ class FWLGSwarm
     TArray<FVector> RoutePoints, RoutePosts;
     TArray<TWeakObjectPtr<AActor>> SledProps, RedProps;
     FTrace History[Total];
+    FWLGCabinLights Windows;
     struct FRed { FPart Mesh; FVector Home; bool Stored; WLGContact::FStream Avoid{}; };
     WLGContact::FStream Avoid[Total];
     FVector PlayerAt=FVector::ZeroVector, PlayerVelocity=FVector::ZeroVector, Right=FVector::RightVector;
@@ -632,7 +634,7 @@ private:
         return FTransform(FRotator(Pitch,Yaw,0.),Base,FVector(1.32));
     }
 
-    void Hitch(const FTransform& Frame, double Eyes, const FVector& Centre, double HomeTime=-1.)
+    void Hitch(const FTransform& Frame, double Eyes, const FVector& Centre, double HomeTime=-1., double Fire=-1.)
     {
         if (!Towing && Hook>=.7)
         {
@@ -703,6 +705,20 @@ private:
                 Chest=FMath::Lerp(Chest,Rest,Fly)+FVector(Side*18.,0.,48.)*FMath::Sin(Fly*UE_DOUBLE_PI);
                 const FRotator Hover(7.*FMath::Sin(A*2.),-86.+93.*FMath::Sin(A),14.*FMath::Cos(A*2.4));
                 Face=FQuat::Slerp(Face,Hover.Quaternion(),Fly);
+                if (Fire>0. && Fly>=1.)
+                {
+                    // Same six pullers. Clear the end of the partition via
+                    // the aisle before crossing the sofa towards the fire.
+                    const double Leave=Fire-.074*I;
+                    const double Turn=FMath::SmoothStep(.38,2.,Leave);
+                    const double U=FMath::SmoothStep(1.48,4.52,Leave);
+                    const FVector Corner(22.+18.*Row,292.+Side*29.,Base.Z+192.+10.*FMath::Sin(A));
+                    const FVector Firelight(357.+12.*FMath::Sin(A),-278.+28.*FMath::Cos(A),
+                        Base.Z+129.+15.*FMath::Sin(A*1.52));
+                    Chest.Y=FMath::Lerp(Chest.Y,Corner.Y,FMath::SmoothStep(0.,1.11,Leave));
+                    Chest=FMath::Lerp(FMath::Lerp(Chest,Corner,Turn),Firelight,U)+
+                        FVector(0.,0.,68.*FMath::Sin(UE_DOUBLE_PI*U));
+                }
             }
             if (!Racing) Chest=Avoid[I].Divert(Chest,PlayerAt,PlayerVelocity,Right,FrameDt,I,ResetFlow);
             Pose(Flyers[I].Get(), Chest - Face.RotateVector(FVector(0.,0.,5.8)), Face, FVector(3.7+.8*Join));
@@ -1311,8 +1327,47 @@ public:
         UE_LOG(LogTemp,Display,TEXT("WLG_NET result=%s stored=%d reds=%d"),Keep ? TEXT("jar") : TEXT("free"),Kit.Stored,Kit.Reds);
     }
 
+    // Window time never advances the sled, relay, net or route solver.
+    void LeaveCabin()
+    {
+        if (!Windows.Active()) return;
+        Windows.Leave();
+        if (Ribbons.IsValid()) Ribbons->SetVisibility(true);
+        for (auto& Trace : History) Trace.Ready=false;
+    }
+
+    void AtWindows(APlayerController* PC,const FTransform* Room,float Dt,bool Quiet)
+    {
+        if (!Room || !PC || !Rig.IsValid() || Gather<=0. || Joined || Convoy) { LeaveCabin(); return; }
+        auto* Source=Cast<USkeletalMeshComponent>(Flyers[0].Get());
+        int Free=0;
+        for (int I=Pullers+1;I<Total-Guests;++I) if (!Stored[I]) ++Free;
+        FVector Eye;
+        FRotator Rotation;
+        PC->GetPlayerViewPoint(Eye,Rotation);
+        const bool Start=!Windows.Active();
+        Lights.Reset(48);
+        if (!Windows.Tick(Rig.Get(),Source ? Source->GetSkeletalMeshAsset() : nullptr,
+                Powder.IsValid() ? Powder->GetMaterial(0) : nullptr,Free,*Room,Eye,Rotation.Vector(),
+                FMath::Clamp(double(Dt),0.,.10),Quiet,Lights)) { LeaveCabin(); return; }
+        if (Start)
+        {
+            // Reserve the six pullers and 1001. Only free gold escorts take
+            // the close-up poses. Never reveal a guest, red bot or stored fly.
+            for (int I=Pullers+1;I<Total;++I)
+                if (auto* C=Flyers[I].Get()) C->SetVisibility(false);
+            if (Ribbons.IsValid()) Ribbons->SetVisibility(false);
+            if (Powder.IsValid()) Powder->SetVisibility(false);
+        }
+        for (int I=0;I<=Pullers;++I)
+            if (auto* C=Flyers[I].Get(); C && C->IsVisible())
+                Lights.Emplace(FQuat::Identity,C->GetComponentLocation()+C->GetUpVector()*4.,FVector(.11));
+        Upload(Stars.Get(),Lights);
+    }
+
     void Reset()
     {
+        Windows.Leave();
         for (auto& Weak : Replaced)
             if (auto* A = Weak.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown)
                 A->SetActorHiddenInGame(false);
@@ -1445,7 +1500,7 @@ private:
     }
 
 public:
-    void Home(APawn* Pawn,float DeltaTime,float Time)
+    void Home(APawn* Pawn,float DeltaTime,float Time,double Fire)
     {
         if (Failed || !Pawn || DeltaTime<=0.f) return;
         if (!Rig.IsValid() && !Spawn(Pawn->GetWorld())) { Failed=true; return; }
@@ -1482,7 +1537,7 @@ public:
         FVector Eye=Pawn->GetPawnViewLocation();
         FRotator Look;
         if (auto* PC=Cast<APlayerController>(Pawn->GetController())) PC->GetPlayerViewPoint(Eye,Look);
-        Hitch(Frame,94.+12.*Speed,Eye,T);
+        Hitch(Frame,94.+12.*Speed,Eye,T,Fire);
         if (T>=7.05 && !Unhitched)
         {
             Unhitched=true;

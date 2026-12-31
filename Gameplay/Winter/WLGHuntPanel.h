@@ -5,8 +5,8 @@
 // Colours are packed sRGB with an alpha byte at the end.
 namespace WLGHuntPanel
 {
-    constexpr unsigned Ink=0x101715f4, Edge=0x77847890, Gold=0xeac17fff, Cream=0xf5f2e7ff,
-        Muted=0xb7bcb2ff, Paper=0xedd3a0ff, Dark=0x171d1bff, Alarm=0xff9865ff, Green=0xb7d4a0ff;
+    constexpr unsigned Ink=0x081d32ef, Gold=0xd2efffff, Cream=0xf8fcffff,
+        Muted=0xc9dceeff, Paper=0xe4f5fffa, Dark=0x10243aff, Alarm=0xffae94ff, Green=0xb3edebff;
     // Dialogues keep their own bottom-centred layout. All objectives use
     // the same safe inset and translucent backing, even on ultrawide screens.
     inline double Ease(double A,double B,double Age)
@@ -18,19 +18,19 @@ namespace WLGHuntPanel
     struct FTaskCorner
     {
         static constexpr double Width=341.;
-        static constexpr unsigned Back=0x12161ddc;
+        static constexpr unsigned Back=0x07192ce8;
         double K,X,Y;
         FTaskCorner(double W,double H)
         {
             K=W/920. < H/720. ? W/920. : H/720.;
-            X=W-(Width+18.)*K;
-            Y=18.*K;
+            X=18.*K;
+            Y=45.*K;
         }
-        // A single short lift on change. Anchor the right edge on all aspects.
+        // Bring each new objective in from the left, then let it settle.
         void Notify(double Age)
         {
             const double Pop=Ease(0.,.16,Age)*(1.-Ease(.16,.66,Age));
-            X-=K*(20.*(1.-Ease(0.,.36,Age))+Width*.085*Pop);
+            X-=K*(Width+18.)*(1.-Ease(-.08,.32,Age));
             Y+=K*8.*Pop;
             K*=1.+.085*Pop;
         }
@@ -49,15 +49,23 @@ namespace WLGHuntPanel
         {
             K = W/920. < H/720. ? W/920. : H/720.;
             X = (W-776.*K)*.5;
-            Y = H-246.*K;
+            Y = H-224.*K;
         }
+        static constexpr double RowTop(int I) { return 87.+52.*I; }
+        static constexpr double RowHeight=46.;
+        static int TalkHeight(const FWLGHunt& Q)
+        {
+            using S=FWLGHunt::EStep;
+            return Q.Step==S::Choose ? 204 : Q.Step==S::Mill || Q.Step==S::Warning ? 120 : 93;
+        }
+        double TalkY(const FWLGHunt& Q) const { return Y+(204-TalkHeight(Q))*K; }
         int Pick(double PointX, double PointY) const
         {
             if (K<=0.) return -1;
             const double U=(PointX-X)/K, V=(PointY-Y)/K;
             if (U<20. || U>756.) return -1;
-            if (V>=87. && V<133.) return 0;
-            if (V>=139. && V<185.) return 1;
+            for (int I=0;I<2;++I)
+                if (V>=RowTop(I) && V<RowTop(I)+RowHeight) return I;
             return -1;
         }
     };
@@ -83,6 +91,16 @@ namespace WLGHuntPanel
         case 5: return TEXT("Держи манок и сачок. Подмани утку и поймай её.");
         default: return TEXT("");
         }
+    }
+
+    inline double CallPulse(const FWLGHunt& Q)
+    {
+        // Search accepts a fresh E press. Listen, Follow and a held key
+        // must never suggest that a second call is available.
+        if (Q.Step!=FWLGHunt::S::Search || Q.Held || Q.Calls<=0 || Q.Calls>=FWLGHunt::CallCount) return 0.;
+        const double Phase=Q.Age*.82;
+        const double T=Phase-int(Phase);
+        return Ease(0.,.5,T)*(1.-Ease(.5,1.,T));
     }
 
     template<class TPainter>
@@ -115,7 +133,7 @@ namespace WLGHuntPanel
             const double Width=(Wide ? 686. : Dialogue ? 446. : Corner.Width)*K;
             const double Height=(Wide ? 104. : Dialogue ? 81. : Tip ? 77. : 56.)*K;
             const double X=Dialogue ? (L.W-Width)*.5 : Corner.X;
-            const double Y=Dialogue ? L.H-Height-104.*K : Corner.Y;
+            const double Y=Dialogue ? L.H-Height-68.*K : Corner.Y;
             const bool Red=Dialogue && Q.Step!=S::Yes;
             const unsigned Accent=Red ? Alarm : Gold;
             const TCHAR* Head=Red ? TEXT("КРАСНЫЙ ЧАТЕРС") : Dialogue ? TEXT("ДЕНИС") :
@@ -146,9 +164,9 @@ namespace WLGHuntPanel
         }
         const bool Choice=Q.Step==S::Choose;
         const bool Two=Q.Step==S::Mill || Q.Step==S::Warning;
-        const int Height=Choice ? 204 : Two ? 120 : 93;
+        const int Height=L.TalkHeight(Q);
         const double X=Q.Talking() ? L.X : Corner.X;
-        const double Y=Q.Talking() ? L.Y+(204-Height)*K : Corner.Y;
+        const double Y=Q.Talking() ? L.TalkY(Q) : Corner.Y;
         auto Box=[&](double A,double B,double W,double H,unsigned C) {
             P.Rect(X+A*K,Y+B*K,W*K,H*K,C);
         };
@@ -167,7 +185,6 @@ namespace WLGHuntPanel
                     Stroke(33,14+5*J,33+Side*(5+2*J),21+5*J,1.8,Gold);
             Stroke(33,19,33,35,1.6,Gold);
             TextAt(TEXT("ЕГЕРЬ"),54,26,19,139,Gold);
-            Box(139,25,Choice ? 434 : 612,1,Edge);
             if (Choice) TextAt(TEXT("ВЫБЕРИ ВОПРОС"),592,26,14.7,164,Muted);
             TextAt(Choice && Q.Asked ? TEXT("Что ещё хочешь узнать?") : Caption(Choice?0:Q.Line()),
                    25,60,24.5,722,Cream);
@@ -175,14 +192,14 @@ namespace WLGHuntPanel
             if (!Choice) return;
             for (int I=0;I<2;++I)
             {
-                const double Top=87.+52.*I;
+                const double Top=L.RowTop(I);
                 const bool Enabled=Q.Available(I);
                 const bool Focus=Enabled && I==Q.Selected;
-                const unsigned Fore=Focus ? Dark : Enabled ? Cream : 0x96a099ff;
-                Box(20,Top,736,46,Focus ? Paper : Enabled ? 0x33403bff : 0x212925ff);
+                const unsigned Fore=Focus ? Dark : Enabled ? Cream : 0xacc4d7ff;
+                Box(20,Top,736,L.RowHeight,Focus ? Paper : Enabled ? 0x385b79ad : 0x09233b70);
                 if (Enabled)
                 {
-                    Box(32,Top+9,28,28,Focus ? Dark : 0x53615bff);
+                    Box(32,Top+9,28,28,Focus ? Dark : 0x213f5fff);
                     TextAt(I==0 ? TEXT("1") : TEXT("2"),46,Top+23,18,21,Focus ? Paper : Cream,true);
                 }
                 else
@@ -227,9 +244,7 @@ namespace WLGHuntPanel
         }
         if (Safe)
         {
-            Stroke(13,40,16,43,1.7,Green);
-            Stroke(16,43,22,36,1.7,Green);
-            TextAt(TEXT("ЗАДАНИЕ ВЫПОЛНЕНО"),29,40,15,229,Green);
+            TextAt(TEXT("ЗАДАНИЕ ВЫПОЛНЕНО"),13,40,16,245,Cream);
         }
         else
         {
@@ -238,15 +253,19 @@ namespace WLGHuntPanel
         }
         if (Q.Step==S::Search)
         {
-            Box(29,53,18,16,Gold);
-            TextAt(TEXT("E"),38,61,13,16,Dark,true);
-            TextAt(Q.Calls ? TEXT("Крякнуть ещё раз") : TEXT("Крякнуть в манок"),54,61,15,204,Gold);
+            const double Pulse=CallPulse(Q);
+            if (Pulse>0.) Box(17,49,188,25,0xffac2500u | unsigned(82.*Pulse));
+            const unsigned Warm=0xff0000ffu | (unsigned(192.+54.*Pulse)<<16) | (unsigned(70.+104.*Pulse)<<8);
+            const unsigned Key=Q.Calls && !Q.Held && Q.Calls<FWLGHunt::CallCount ? Warm : Paper;
+            Box(27.-Pulse,52.-Pulse,21.+2.*Pulse,18.+2.*Pulse,Key);
+            TextAt(TEXT("E"),37.5,61,15,17,Dark,true);
+            TextAt(Q.Calls ? TEXT("Крякнуть ещё раз") : TEXT("Крякнуть в манок"),56,61,17,232,Key);
         }
         else if (Q.Calling())
             TextAt(Q.Step==S::Listen ? TEXT("Прислушайся…") : TEXT("Иди на голос утки"),14,61,18,305,Cream);
         if (Carry)
             P.Label(TEXT("Чатерсы   •   ты не правильно играешь. Денис!!!"),
-                    L.W*.5,L.H-85*K,25*K,785*K,Cream,true,true);
+                    L.W*.5,L.H-61*K,25*K,785*K,Cream,true,true);
     }
 }
 

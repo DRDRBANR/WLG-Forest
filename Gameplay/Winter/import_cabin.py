@@ -10,7 +10,8 @@ def build():
     import unreal as ue
     story=runpy.run_path(str(HERE/'build_meshes.py'),run_name='cabin_meshes')
     project=Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())).resolve()
-    if project==REPO/'Unreal' or not (project/'CabinQA.uproject').is_file():
+    if project==REPO/'Unreal' or not ((project/'CabinQA.uproject').is_file() or
+            ((project/'LoftQA.uproject').is_file() and project.parent==REPO/'Local' and project.name.startswith('WLG-Loft-'))):
         raise RuntimeError('Use an isolated CabinQA.uproject')
     lib=ue.EditorAssetLibrary
     jobs={}
@@ -25,7 +26,7 @@ def build():
     folder=story['DEST']+'/Cabin'
     assets=[lib.load_asset(name) for name in lib.list_assets(folder,True,False)]
     textures=[a for a in assets if isinstance(a,ue.Texture2D)]
-    if len(textures)!=2: raise RuntimeError('Check log and wood atlas')
+    if len(textures)!=3: raise RuntimeError('Check log and wood atlas')
     for tex in textures:
         tex.set_editor_property('power_of_two_mode',ue.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO)
         if not lib.save_loaded_asset(tex, False): raise RuntimeError(tex.get_name())

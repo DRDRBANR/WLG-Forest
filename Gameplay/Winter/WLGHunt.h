@@ -17,6 +17,7 @@ struct FWLGHunt
         bool ReadPoster = false, CaughtRed = false, CanCall = true;
         int Point = -1;  // A new mouse hover, not a persistent keyboard override.
         int Click = -1;
+        bool Advance = false;  // One rising edge. Never a choice or a use press.
     };
 
     S Step = S::Waiting;
@@ -28,6 +29,14 @@ struct FWLGHunt
     float Age = 0.f, Watch = 0.f, GlanceAway = 0.f;
     int Asked = 0, Selected = 0, Calls = 0;
     bool Held = true;
+    static constexpr float PromptSeconds=1.62f; // VO_16, over the second choice.
+    bool PromptDismissed=false;
+
+    bool Dialogue() const
+    {
+        return Line()>=0 || Step==S::Question || Step==S::Yes || Step==S::Invite ||
+            (Step==S::Choose && Asked!=0 && Age<PromptSeconds && !PromptDismissed);
+    }
 
     bool Talking() const { return Step >= S::Approach && Step <= S::Instructions; }
     bool Calling() const { return Step==S::Search || Step==S::Listen || Step==S::Follow; }
@@ -65,7 +74,7 @@ struct FWLGHunt
         const bool Down = Input.Use || Input.First || Input.Second || Input.Move || Input.Click >= 0;
         const bool Press = Down && !Held;
         Held = Down;
-        const bool Read = Age >= Seconds(Line());
+        const bool Read = Input.Advance || Age >= Seconds(Line());
         switch (Step)
         {
         case S::Approach:
@@ -73,9 +82,11 @@ struct FWLGHunt
             if (!Input.Cut || Age >= 2.85f) To(S::Hello);
             break;
         case S::Hello:
-            if (Read && !Input.Cut) To(S::Choose);
+            // The sequence keeps its camera. Choices may open on top of it.
+            if (Read && (!Input.Cut || Input.Advance)) To(S::Choose);
             break;
         case S::Choose:
+            if (Input.Advance) {PromptDismissed=true; break;}
             if (Available(Input.Point)) Selected = Input.Point;
             if (Press)
             {
@@ -98,9 +109,9 @@ struct FWLGHunt
         case S::Deal: if (Read) To(S::Instructions); break;
         case S::Instructions: if (Read) To(S::Gift); break;
         case S::Gift: if (Age>=1.55f) To(S::Question); break;
-        case S::Question: if (Age>=3.05f) To(S::Yes); break;
-        case S::Yes: if (Age>=1.28f) To(S::Invite); break;
-        case S::Invite: if (Age>=5.1f) To(S::Lead); break;
+        case S::Question: if (Input.Advance || Age>=3.05f) To(S::Yes); break;
+        case S::Yes: if (Input.Advance || Age>=1.28f) To(S::Invite); break;
+        case S::Invite: if (Input.Advance || Age>=5.1f) To(S::Lead); break;
         case S::Lead:
             if (Input.ReadPoster && Age>=.85f) To(S::Bait);
             break;

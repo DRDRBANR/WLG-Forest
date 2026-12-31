@@ -82,6 +82,21 @@ int main(){
 }
 """)
 
+    def test_menu_opens_on_master_and_credits_the_team(self):
+        menu = (HERE / "WLGMenu.h").read_text(encoding="utf-8")
+        opening = menu[menu.index("    void Show("):menu.index("    void BeginOptions(")]
+        title = menu[menu.index("else if (Pick==1)"):menu.index("else if (Pick==2)")]
+        for entry in (opening, title):
+            self.assertIn("BeginOptions();", entry)
+        options = menu[menu.index("    void BeginOptions("):menu.index("    void Revert(")]
+        self.assertIn("Tab=WLGOptions::Master/6;", options)
+        self.assertIn("Focus=WLGOptions::Master%6;", options)
+        self.assertIn("Settings.BeginEdit();", options)
+        self.assertIn('TEXT("О проекте и авторы")', menu)
+        credits = menu[menu.rindex("if (Cover==ECover::About)"):menu.rindex("if (Ending)")]
+        for name in ("DRDR_BANR", "ChatGPT", "Codex", "Blender", "Logic Pro", "Unreal Engine"):
+            self.assertIn(name, credits)
+
     def test_native_host_can_construct_before_engine_registration(self):
         # NativeForest owns Winter from PostConfigInit. A view by value
         # constructs FPostProcessSettings and queries /Script/Engine early.

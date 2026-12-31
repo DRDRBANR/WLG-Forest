@@ -14,6 +14,13 @@
 #include "Misc/Compression.h"
 #include "RHITypes.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Engine/Canvas.h"
+#include "HAL/FileManager.h"
+#include "MediaPlayer.h"
+#include "MediaSoundComponent.h"
+#include "MediaTexture.h"
+#include "WLGSoundMix.h"
+#include "WLGWords.h"
 #include "WLGFireFilm.h"
 
 // One screen attached to the transient loft actor. Build once after Room(),
@@ -43,6 +50,141 @@ class FWLGTelevision
     TArray<FColor> Glass;
     double Clock = 0.;
     int32 LastFrame = INDEX_NONE;
+
+    // Channel -1 is the dark cover glass, 0 is the built-in fireplace.
+    // Other channels are user-provided movies. Discover them on the first
+    // press of a channel key, never while building the room or in the menu.
+    int32 Channel=0;
+    bool bFullscreen=false;
+    bool bScanned=false;
+    bool bPlaying=false;
+    float Waiting=0.f;
+    float FailureTime=0.f;
+    TArray<FString> Movies;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Panel;
+    TStrongObjectPtr<UMediaPlayer> Player;
+    TStrongObjectPtr<UMediaTexture> Movie;
+    TWeakObjectPtr<UMediaSoundComponent> Sound;
+
+    static bool DirectLink(const FString& Line)
+    {
+        if (!Line.StartsWith(TEXT("https://"),ESearchCase::CaseSensitive) ||
+            Line.Len()>2048 || Line.Contains(TEXT("#")) || Line.Contains(TEXT("\\"))) return false;
+        for (const TCHAR Ch : Line)
+            if (Ch<=32) return false;
+        FString Host,Path;
+        if (!Line.Mid(8).Split(TEXT("/"),&Host,&Path) || Host.IsEmpty() ||
+            Host.Contains(TEXT("@")) || Host.Contains(TEXT("?"))) return false;
+        int32 Query;
+        if (Path.FindChar(TEXT('?'),Query)) Path.LeftInline(Query);
+        return Path.Len()>4 && Path.EndsWith(TEXT(".mp4"),ESearchCase::IgnoreCase);
+    }
+
+    void Scan()
+    {
+        if (bScanned) return;
+        bScanned=true;
+        const FString Folder=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("TV"));
+        constexpr int32 Limit=64;
+        TArray<FString> Files;
+        IFileManager::Get().FindFiles(Files,*(Folder/TEXT("*.mp4")),true,false);
+        Files.Sort();
+        for (const FString& File : Files)
+        {
+            if (Movies.Num()==Limit) break;
+            if (FPaths::GetCleanFilename(File)==File && File.EndsWith(TEXT(".mp4")))
+                Movies.Add(Folder/File);
+        }
+        const FString Path=Folder/TEXT("Links.txt");
+        const int64 Bytes=IFileManager::Get().FileSize(*Path);
+        if (Bytes<=0 || Bytes>65536) return;
+        TArray<FString> Links;
+        if (!FFileHelper::LoadFileToStringArray(Links,*Path)) return;
+        for (FString& Line : Links)
+        {
+            if (Movies.Num()==Limit) break;
+            Line.TrimStartAndEndInline();
+            if (DirectLink(Line)) Movies.AddUnique(Line);
+        }
+    }
+
+    void CloseMovie()
+    {
+        if (auto* MID=Panel.Get()) MID->SetTextureParameterValue(TEXT("SlateUI"),Video.Get());
+        if (auto* Audio=Sound.Get())
+        {
+            Audio->Stop();
+            Audio->SetMediaPlayer(nullptr);
+            Audio->DestroyComponent();
+        }
+        Sound.Reset();
+        if (Movie.IsValid()) Movie->SetMediaPlayer(nullptr);
+        if (Player.IsValid()) Player->Close();
+        Movie.Reset();
+        Player.Reset();
+        Waiting=0.f;
+        bPlaying=false;
+    }
+
+    void Unavailable()
+    {
+        // Keep the failed slot selected so the next press skips past it.
+        UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT TV channel %d unavailable"),Channel);
+        CloseMovie();
+        FailureTime=3.f;
+    }
+
+    void SelectChannel(int32 Next)
+    {
+        if (!Ready()) return;
+        CloseMovie();
+        Channel=Next;
+        FailureTime=0.f;
+        Screen->SetVisibility(Channel>=0);
+        if (Channel<0) bFullscreen=false;
+        if (!Movies.IsValidIndex(Channel-1)) return;
+
+        auto* Owner=Screen->GetOwner();
+        if (!IsValid(Owner)) {Unavailable(); return;}
+        Player.Reset(NewObject<UMediaPlayer>(GetTransientPackageAsObject(),NAME_None,RF_Transient));
+        Movie.Reset(NewObject<UMediaTexture>(GetTransientPackageAsObject(),NAME_None,RF_Transient));
+        Player->PlayOnOpen=true;
+        // The loft material and the HUD both sample a regular 2D texture.
+        Movie->NewStyleOutput=true;
+        Movie->AutoClear=true;
+        Movie->ClearColor=FLinearColor::Black;
+        Movie->SetMediaPlayer(Player.Get());
+        Movie->UpdateResource();
+        auto* Audio=NewObject<UMediaSoundComponent>(Owner,NAME_None,RF_Transient);
+        Sound=Audio;
+        Audio->SetupAttachment(Owner->GetRootComponent());
+        Audio->SetRelativeLocation(Centre());
+        Audio->SetMediaPlayer(Player.Get());
+        Audio->RegisterComponent();
+        WLGSoundMix::Track(Audio->GetAudioComponent(),WLGSoundMix::Effects,.38f);
+
+        const FString& Source=Movies[Channel-1];
+        const bool bOpened=DirectLink(Source) ? Player->OpenUrl(Source) : Player->OpenFile(Source);
+        if (!bOpened) Unavailable();
+    }
+
+    bool TickMovie(float Dt)
+    {
+        if (!Player.IsValid()) return false;
+        if (Player->HasError()) {Unavailable(); return false;}
+        if (!bPlaying)
+        {
+            Waiting+=FMath::Max(0.f,Dt);
+            if (Player->IsPlaying() && Movie->GetWidth()>1 && Movie->GetHeight()>1)
+            {
+                bPlaying=true;
+                Player->SetLooping(true);
+                Panel->SetTextureParameterValue(TEXT("SlateUI"),Movie.Get());
+            }
+            else if (Waiting>12.f) Unavailable();
+        }
+        return bPlaying;
+    }
 
     bool Decode()
     {
@@ -138,6 +280,63 @@ class FWLGTelevision
     }
 
 public:
+    bool Ready() const { return Screen.IsValid() && Video.IsValid() && Panel.IsValid(); }
+    bool Powered() const { return Ready() && Channel>=0; }
+    bool Fullscreen() const { return Powered() && bFullscreen; }
+
+    void TogglePower() { SelectChannel(Powered() ? -1 : 0); }
+
+    void ChangeChannel(int32 Step)
+    {
+        if (!Ready() || !Step) return;
+        if (!Powered()) {SelectChannel(0); return;}
+        Scan();
+        if (Movies.IsEmpty()) {TogglePower(); return;}
+        const int32 Count=Movies.Num()+1;
+        SelectChannel((Channel+(Step>0 ? 1 : Count-1))%Count);
+    }
+
+    void SetFullscreen(bool bEnable)
+    {
+        if (bEnable && !Powered()) SelectChannel(0);
+        bFullscreen=bEnable && Powered();
+    }
+
+    void LeaveSeat()
+    {
+        bFullscreen=false;
+        if (Channel>0) SelectChannel(0);
+        Movies.Reset();
+        bScanned=false;
+    }
+
+    FString ChannelName() const
+    {
+        if (!Powered()) return WLGWords::Game(TEXT("Выключен"));
+        if (FailureTime>0.f) return WLGWords::Game(TEXT("Видео недоступно"));
+        if (!Player.IsValid()) return WLGWords::Game(TEXT("Камин"));
+        if (!bPlaying) return WLGWords::Game(TEXT("Загрузка…"));
+        return WLGWords::Game(TEXT("Видео"))+TEXT(" ")+FString::FromInt(Channel);
+    }
+
+    bool DrawFullscreen(UCanvas* C) const
+    {
+        if (!Fullscreen() || !C || C->SizeX<=0 || C->SizeY<=0) return false;
+        UTexture* Image=bPlaying ? static_cast<UTexture*>(Movie.Get()) : Video.Get();
+        if (!Image || !Image->GetResource()) return false;
+        const double W=C->SizeX,H=C->SizeY;
+        double Aspect=16./9.;
+        if (bPlaying)
+        {
+            const double Ratio=Player->GetVideoTrackAspectRatio(INDEX_NONE,INDEX_NONE);
+            if (Ratio>0.) Aspect=Ratio;
+        }
+        const double FW=FMath::Min(W,H*Aspect),FH=FW/Aspect;
+        C->K2_DrawTexture(nullptr,{0.,0.},{W,H},{0.,0.},{1.,1.},FLinearColor::Black,BLEND_Opaque);
+        C->K2_DrawTexture(Image,{.5*(W-FW),.5*(H-FH)},{FW,FH},{0.,0.},{1.,1.},FLinearColor::White,BLEND_Opaque);
+        return true;
+    }
+
     bool Build(AActor* Owner)
     {
         Reset();
@@ -177,6 +376,7 @@ public:
         Surface->SetRelativeTransform(FTransform(Rotation,Centre(),FVector(2.16,1.215,1.)));
         Surface->RegisterComponent();
         Screen = Surface;
+        Panel = MID;
         UE_LOG(LogTemp,Display,TEXT("WLG_LOFT television ready %dx%d frames=%d fps=%d"),
                WLGFireFilm::Width,WLGFireFilm::Height,WLGFireFilm::Count,WLGFireFilm::FPS);
         return true;
@@ -186,16 +386,18 @@ public:
     {
         using namespace WLGFireFilm;
         auto* Surface = Screen.Get();
-        if (!Surface || !Video.IsValid() || !Video->GetResource()) return;
+        if (!Surface || !Powered() || !Video->GetResource()) return;
+        FailureTime=FMath::Max(0.f,FailureTime-Dt);
+        if (TickMovie(Dt)) return;
         Clock = FMath::Fmod(Clock + FMath::Max(0.,double(Dt)),double(Count)/FPS);
         const int32 Frame = FMath::Min(Count-1,int32(Clock*FPS));
-        if (Frame==LastFrame || !Surface->WasRecentlyRendered(.3f)) return;
+        if (Frame==LastFrame || (!bFullscreen && !Surface->WasRecentlyRendered(.3f))) return;
         auto* Owner = Surface->GetOwner();
         auto* World = Owner ? Owner->GetWorld() : nullptr;
         auto* PC = World ? World->GetFirstPlayerController() : nullptr;
         if (!PC || !PC->PlayerCameraManager) return;
         const FVector Eye = Owner->GetActorTransform().InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation());
-        if (Eye.Y>=Centre().Y) return;
+        if (!bFullscreen && Eye.Y>=Centre().Y) return;
         Paint(Frame,Eye);
         // Pin both the region and its pixels until the render thread consumes
         // them. Never capture the loft or wait for the GPU during teardown.
@@ -206,6 +408,12 @@ public:
 
     void Reset()
     {
+        CloseMovie();
+        Panel.Reset();
+        Channel=0;
+        bFullscreen=bScanned=false;
+        FailureTime=0.f;
+        Movies.Empty();
         if (auto* Surface = Screen.Get()) Surface->DestroyComponent();
         Screen.Reset();
         Video.Reset();

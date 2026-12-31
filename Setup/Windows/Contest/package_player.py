@@ -70,7 +70,10 @@ def put_audio(player):
             clips.update(ROOT / row["file"] for row in csv.DictReader(file, delimiter=";"))
     for rel in ("LS_Raid/Audio/FX_Guards_01.wav", "LS_Raid/Audio/FX_Siren_01.wav",
                 "LS_Apartment/Audio/VO_02b_Denis_Ten.wav",
-                "LS_Chatters/Audio/VO_12c_Chatters_Sled.wav"):
+                "LS_Apartment/Audio/VO_12f_Denis_Signal.wav",
+                "LS_Apartment/Audio/VO_12g_Denis_Hope.wav",
+                "LS_Chatters/Audio/VO_12d_Sled_Tiny.wav",
+                "LS_Chatters/Audio/VO_12e_Sled_Logs.wav"):
         path = exports / rel
         if path.is_file():
             clips.add(path)
@@ -82,7 +85,9 @@ def put_audio(player):
             if wav.getframerate() != 48000 or wav.getsampwidth() != 2 or wav.getnchannels() not in (1, 2):
                 raise ValueError(path)
     for path in clips | {exports / "Voices/Voices.csv", exports / "LS_Apartment/Art/Title.png",
-                         exports / "LS_Apartment/Art/Logo.png", exports / "LS_Apartment/Art/Fireplace.zlib"}:
+                         exports / "LS_Apartment/Art/Logo.png", exports / "LS_Apartment/Art/Retro.png",
+                         exports / "LS_Apartment/Art/Tabula.png", exports / "LS_Apartment/Art/Fireplace.zlib",
+                         exports / "LS_Apartment/Art/Nunito-Bold.ttf", exports / "LS_Apartment/Art/Nunito-OFL.txt"}:
         dest = player / "WLGForest" / path.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
@@ -113,6 +118,13 @@ def package(engine, loft=None):
     subprocess.run(params, cwd=ROOT, check=True)
     player = job / "Ready/Windows"
     put_audio(player)
+    tv = player / "WLGForest/TV"
+    tv.mkdir(exist_ok=True)
+    (tv / "Links.txt").touch()
+    (tv / "Как смотреть.txt").write_text(
+        "Скопируйте сюда видео MP4 (H.264, AAC) или внесите в Links.txt прямые HTTPS-ссылки на MP4, каждую с новой строки.\n"
+        "Сядьте на диван клавишей E. Стрелки переключают каналы, T включает и выключает экран, F меняет размер, E позволяет встать.\n",
+        encoding="utf-8-sig")
     archive = job / "WLG-Forest-Windows.zip"
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as out:
         for name in ("WLGForest.exe", "NOTICES.txt"):

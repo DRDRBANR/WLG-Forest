@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGSettings.h"
+#include "WLGIceRim.h"
 #include "WLGRecordings.h"
 #include "ImageUtils.h"
 #include "HAL/PlatformProcess.h"
@@ -131,14 +132,20 @@ class FWLGMenu
         PC->SetShowMouseCursor(true);
         PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
         PC->FlushPressedKeys();
-        Focus=Tab=0;
+        BeginOptions();
+        UE_LOG(LogTemp,Display,TEXT("WLG_MENU open"));
+    }
+    void BeginOptions()
+    {
+        Settings.BeginEdit();
+        // Both the title and pause menu start on master volume.
+        Tab=WLGOptions::Master/6;
+        Focus=WLGOptions::Master%6;
         Hover=Drag=-1;
         LastMouse={-1.,-1.};
-        Settings.BeginEdit();
         SavedUntil=Repeat=0.;
         Error=ReturnAfterSave=false;
         Modal=EModal::None;
-        UE_LOG(LogTemp,Display,TEXT("WLG_MENU open"));
     }
     void Revert()
     {
@@ -349,9 +356,7 @@ public:
                 else if (Pick==1)
                 {
                     Cover=ECover::Options;
-                    Settings.BeginEdit();
-                    Drag=Hover=-1;
-                    Focus=Tab=0;
+                    BeginOptions();
                 }
                 else if (Pick==2) Cover=ECover::About;
                 else if (Pick==3) UKismetSystemLibrary::QuitGame(PC,PC,EQuitPreference::Quit,false);
@@ -412,7 +417,8 @@ public:
         X=(X-Layout.X)/Layout.K; Y=(Y-Layout.Y)/Layout.K;
         const int Button=Point ? Hit(X,Y) : -1;
         if (Point && LastMouse.X<0.) LastMouse=Mouse;
-        if (!Point || !LastMouse.Equals(Mouse,.5))
+        if (!Point) {Hover=-1;LastMouse={-1.,-1.};}
+        else if (!LastMouse.Equals(Mouse,.5))
         {
             Hover=Button;
             LastMouse=Mouse;
@@ -514,57 +520,55 @@ private:
                     Line(X+U*.52,Y+V*.52,X+U*.76+D*V,Y+V*.76-D*U,1.6,Ink);
             }
         }
-        void Icon(int I,double X,double Y,uint32 Ink)const
+        // A warm glint with curved, tapering points and two smaller flecks.
+        // Work in screen pixels here so the title and pause layouts can share it.
+        void SparkleAt(FVector2D Origin,double Radius,double Time)const
         {
-            auto L1=[&](double A,double B,double U,double V){Line(X+A,Y+B,X+U,Y+V,1.8,Ink);};
-            if (I==0)
+            using V=FVector2D;
+            TArray<FCanvasUVTri> Tris;
+            Tris.Reserve(84);
+            auto Face=[&](V A,V B,V D,FLinearColor Core,FLinearColor Edge)
             {
-                for(int J=0;J<3;++J)
+                auto& F=Tris.AddDefaulted_GetRef();
+                F.V0_Pos=A; F.V1_Pos=B; F.V2_Pos=D;
+                F.V0_Color=Core; F.V1_Color=F.V2_Color=Edge;
+            };
+            const double Pulse=FMath::Sin(2.8*Time);
+            const double R=Radius*(1.+.085*Pulse);
+            const FLinearColor Warm=Color(0xffac4994),Clear=Color(0xff922900);
+            V Prev(1.,0.);
+            for (int I=1;I<=20;++I)
+            {
+                const double Angle=I*(UE_PI/10.);
+                const V Next(FMath::Cos(Angle),FMath::Sin(Angle));
+                Face(Origin,Origin+Prev*(R*1.72),Origin+Next*(R*1.72),Warm,Clear);
+                Prev=Next;
+            }
+            auto Glint=[&](V Mid,double Size,double Tilt,int Steps)
+            {
+                const V Up(Tilt*Size,-Size),Side(Size*.78,Tilt*Size*.78);
+                const V Tips[]={Up,Side,-Up,-Side,Up};
+                const FLinearColor Core=Color(0xfffff2ff),Tip=Color(0xffcd74ff);
+                for (int I=0;I<4;++I)
                 {
-                    const double U=J==1 ? 5 : -4, V=J*7-7;
-                    L1(-10,V,10,V); Box(X+U-2,Y+V-2.6,4,5.2,Ink);
-                }
-            }
-            if (I==1)
-            {
-                L1(-11,-8,11,-8); L1(-11,6,11,6); L1(-11,-8,-11,6); L1(11,-8,11,6);
-                L1(0,6,0,10); L1(-6,10,6,10);
-            }
-            if (I==2)
-            {
-                L1(-12,8,-2,-9);L1(-2,-9,8,8);L1(2,-2,6,-6);L1(6,-6,13,8);L1(-12,8,13,8);
-                L1(-6,-2,-2,0);L1(-2,0,2,-2);
-            }
-            if (I==3) Flake(X,Y,11,Ink);
-            if (I==4)
-            {
-                for (int J=-2;J<=2;++J)
-                {
-                    const double H=J==0 ? 11 : J==-1 ? 5 : J==1 ? 7 : 3;
-                    L1(4*J,-H,4*J,H);
-                }
-            }
-        }
-        void Treeline()const
-        {
-            for (int I=0;I<42;++I)
-            {
-                const double X=11+(I*79)%289,Y=388+(I*13)%64;
-                const double R=I%9==0 ? 2. : 1.;
-                Box(X,Y,R,R,I%3 ? 0xbadddf85 : 0xf6ce88c0);
-            }
-            for(int Layer=0;Layer<2;++Layer)
-                for(int I=0;I<17;++I)
-                {
-                    double X=12.+I*17.9,Base=460.,H=12+((I*47+Layer*31)%43)+8.*FMath::Cos(I*.4)-Layer*10;
-                    const uint32 Ink=Layer ? 0x0b1c28ff : 0x274551ff;
-                    Line(X,Base-H,X,Base,2,Ink);
-                    for(int J=1;J<=9;++J)
+                    V From=Mid+Tips[I];
+                    for (int J=1;J<=Steps;++J)
                     {
-                        const double Y=Base-H+J*H/10.;
-                        for(double D:{-1.,1.}) Line(X,Y-3,X+D*J*H*.022,Y+H*.09,2.,Ink);
+                        const double T=double(J)/Steps;
+                        const V To=Mid+Tips[I]*((1.-T)*(1.-T))+Tips[I+1]*(T*T);
+                        Face(Mid,From,To,Core,Tip);
+                        From=To;
                     }
                 }
+            };
+            Glint(Origin,R,.14,8);
+            Glint(Origin+V(-.82,-.68)*Radius,Radius*(.28-.06*Pulse),-.2,4);
+            Glint(Origin+V(.74,.58)*Radius,Radius*(.19+.055*Pulse),.08,4);
+            FWLGIceRim::Paint(C,MoveTemp(Tris));
+        }
+        void Sparkle(double X,double Y,double Radius,double Time)const
+        {
+            SparkleAt(L.At(X,Y),Radius*L.K,Time);
         }
     };
 public:
@@ -572,8 +576,8 @@ public:
     {
         using namespace WLGOptions;
         const FPainter P{C,FLayout(C->SizeX,C->SizeY)};
-        constexpr uint32 White=0xf5f2eaff,Gold=0xffd18aff,Ice=0x9fe0ddff,Muted=0xabc4cbff,Dim=0x74939eff,
-            Stroke=0x9bd5e534,Dark=0x10212aff,Light=0x254652ff,Red=0xffb3a5ff;
+        constexpr uint32 White=0xf5f2eaff,Gold=0xffd18aff,Ice=0x9fe0ddff,Muted=0xabc4cbff,
+            Stroke=0x9bd5e534,Dark=0x10212aff;
         constexpr const TCHAR* Ru[]={TEXT("Игра"),TEXT("Экран"),TEXT("Графика"),TEXT("Эффекты"),TEXT("Звук")};
         constexpr const TCHAR* En[]={TEXT("Game"),TEXT("Display"),TEXT("Graphics"),TEXT("Effects"),TEXT("Audio")};
         const double Now=FPlatformTime::Seconds();
@@ -603,22 +607,12 @@ public:
                 }
                 else WLGStream::RawText(C,GameTitle,{L.X,H*.31},54*K,541.*K,P.Color(White),false);
                 const FString Labels[]={T(TEXT("Начать игру"),TEXT("Start game")),T(TEXT("Настройки"),TEXT("Settings")),
-                    T(TEXT("Авторы и о проекте"),TEXT("About & credits")),T(TEXT("Выйти"),TEXT("Exit"))};
+                    T(TEXT("О проекте и авторы"),TEXT("About & credits")),T(TEXT("Выйти"),TEXT("Exit"))};
                 for (int I=0;I<4;++I)
                 {
                     const bool Active=Choice==I;
                     const double Y=L.Y+I*L.Step;
-                    if (Active)
-                    {
-                        const double R=(9.+1.2*FMath::Sin(3.*Now))*K;
-                        const FVector2D A(L.X-24.*K,Y);
-                        for (int D=0;D<4;++D)
-                        {
-                            const double Angle=D*UE_PI*.5;
-                            const FVector2D Dir(FMath::Cos(Angle),FMath::Sin(Angle));
-                            C->K2_DrawLine(A,A+R*Dir,float(3.*K),P.Color(0xffcb82ff));
-                        }
-                    }
+                    if (Active) P.SparkleAt({L.X-26.*K,Y},15.*K,Now);
                     WLGStream::RawText(C,Labels[I],{L.X,Y},(Active ? 34. : 29.)*K,382.*K,
                                        P.Color(Active ? 0xffcf91ff : 0xfff0daff),false);
                 }
@@ -646,13 +640,44 @@ public:
             }
             if (Cover==ECover::About)
             {
-                Shade(0x061025e9);
-                P.Label(GameTitle,560,116,52,846,White,true);
-                P.Label(T(TEXT("Новогодняя игра-открытка для WELOVEGAMES"),TEXT("A New Year’s game for WELOVEGAMES")),560,192,25,885,Gold,true);
-                P.Label(T(TEXT("Денис отлучился за дровами. Чат пошёл с ним."),TEXT("Denis went for firewood. Chat came along.")),560,243,24,905,White,true);
-                P.Label(T(TEXT("Автор игры  ·  DRDR_BANR"),TEXT("Game by DRDR_BANR")),560,345,29,730,White,true);
-                P.Label(TEXT("Unreal Engine 5.9     Blender     Logic Pro"),560,396,21,750,Muted,true);
-                P.Label(T(TEXT("Вернуться в меню"),TEXT("Back to menu")),560,513,25,555,Gold,true);
+                // The snow gets bright near the bottom. Tint only the text side
+                // of the painting and let the light from the door come through.
+                TArray<FCanvasUVTri> Veil;
+                const double Edge=P.L.At(768.,0.).X;
+                const FLinearColor Night=P.Color(0x051127ef),Clear=P.Color(0x05112700);
+                const double Fold=P.L.At(475.,0.).X;
+                auto Band=[&](double A,double B,FLinearColor LeftInk,FLinearColor RightInk)
+                {
+                    auto& Upper=Veil.AddDefaulted_GetRef();
+                    Upper.V0_Pos={A,0.}; Upper.V1_Pos={B,0.}; Upper.V2_Pos={A,H};
+                    Upper.V0_Color=Upper.V2_Color=LeftInk; Upper.V1_Color=RightInk;
+                    auto& Lower=Veil.AddDefaulted_GetRef();
+                    Lower.V0_Pos={A,H}; Lower.V1_Pos={B,0.}; Lower.V2_Pos={B,H};
+                    Lower.V0_Color=LeftInk; Lower.V1_Color=Lower.V2_Color=RightInk;
+                };
+                Band(0.,Fold,Night,Night);
+                Band(Fold,Edge,Night,Clear);
+                FWLGIceRim::Paint(C,MoveTemp(Veil));
+                if (auto* Mark=Logo.Get())
+                {
+                    const double LogoW=292.*P.L.K;
+                    const double LogoH=LogoW*Mark->GetSizeY()/Mark->GetSizeX();
+                    C->K2_DrawTexture(Mark,P.L.At(50.,4.),{LogoW,LogoH},{0.,0.},{1.,1.},
+                                      FLinearColor::White,BLEND_Translucent);
+                }
+                else P.Label(GameTitle,57,79,43,534,Gold);
+                P.Label(T(TEXT("Новогодняя игра для WELOVEGAMES"),TEXT("A New Year’s game for WELOVEGAMES")),57,165,27,539,White);
+                P.Label(T(TEXT("Денис пошёл за дровами. Чат увязался следом."),TEXT("Denis went for firewood. Chat tagged along.")),57,198,23,542,White);
+                P.Label(TEXT("DRDR_BANR"),57,254,29,475,Gold);
+                P.Label(T(TEXT("Автор игры"),TEXT("Game creator")),57,283,22,510,White);
+                P.Label(TEXT("ChatGPT"),57,330,27,475,Gold);
+                P.Label(T(TEXT("Заставка, логотип и помощь с текстами"),TEXT("Title art, logo and writing assistance")),57,358,22,530,White);
+                P.Label(TEXT("Codex"),57,404,27,475,Gold);
+                P.Label(T(TEXT("Программирование, сборка и тестирование"),TEXT("Programming, builds and testing")),57,432,22,530,White);
+                P.Label(TEXT("Unreal Engine 5.9   ·   Blender   ·   Logic Pro"),57,485,21,535,0xd1dfedff);
+                P.Label(TEXT("Visual Studio   ·   Python   ·   Git LFS"),57,512,21,530,0xd1dfedff);
+                P.Sparkle(66.,572.,11.,Now);
+                P.Label(T(TEXT("Вернуться в меню"),TEXT("Back to menu")),89,572,26,437,Gold);
                 return;
             }
         }
@@ -682,98 +707,140 @@ public:
             P.Label(T(TEXT("«Продолжить» начнёт историю заново"),TEXT("Continue starts the story again")),560,503,18,615,Muted,true);
             return;
         }
-        Shade(0x030b1a66);
-        P.Box(0,8,1120,610,0x040a1240);
-        P.Box(0,0,1120,610,0x0a1a26f2);
-        P.Box(0,0,312,610,0x15313df4);
-        P.Box(312,0,1,610,Stroke);
-        P.Flake(52,42,19,Gold);
-        P.Label(TEXT("W L G"),86,42,23,200,Gold);
-        P.Label(Title() ? T(TEXT("Настройки"),TEXT("Settings")) : T(TEXT("Пауза"),TEXT("Paused")),38,91,Title() ? 37 : 47,251,White);
+        // Options inherit the title painting. Pause inherits the current game view.
+        // All coordinates below share FLayout with Hit(), including on ultrawide.
+        Shade(Title() ? 0x061124df : 0x050e1ce8);
+        constexpr uint32 Cream=0xfff0daff, Honey=0xffcd86ff, Frost=0xd2e1edff,
+                         Quiet=0xb3c3d3ff, Ash=0x9caec0ff, Rose=0xffb3a5ff;
+        const double Breath=.5+.5*FMath::Sin(2.4*Now);
+        // Centred controls use RawText's built-in shadow.
+        // Left-aligned type needs a small offset on snow and bright windows.
+        auto Print=[&](const FString& S,double X,double Y,double H,double W,uint32 Ink)
+        {
+            P.Label(S,X+1.,Y+1.5,H,W,0x030916eb);
+            P.Label(S,X,Y,H,W,Ink);
+        };
+
+        // Don't let the previous labels show through a confirmation prompt.
+        if (Modal!=EModal::None)
+        {
+            const bool Video=Modal==EModal::Video;
+            Shade(0x07132563);
+            P.Sparkle(560.,166.,10.+2.*Breath,Now);
+            P.Label(Video ? T(TEXT("Сохранить режим экрана?"),TEXT("Keep display settings?")) :
+                T(TEXT("Выйти из игры?"),TEXT("Quit game?")),560,228,39,846,Cream,true);
+            P.Label(Video ? T(TEXT("Вернуть прежний режим через "),TEXT("Reverting in "))+
+                FString::FromInt(FMath::Max(0,FMath::CeilToInt(End-Now)))+T(TEXT(" с"),TEXT(" s")) :
+                T(TEXT("Несохранённый прогресс будет потерян."),TEXT("Unsaved progress will be lost.")),
+                560,285,23,888,Frost,true);
+            P.Label(Video ? T(TEXT("Вернуть"),TEXT("Revert")) : T(TEXT("Отмена"),TEXT("Cancel")),
+                436,367,Accept ? 24 : 27,208,Accept ? Frost : Honey,true);
+            P.Label(Video ? T(TEXT("Сохранить"),TEXT("Keep")) : T(TEXT("Выйти"),TEXT("Quit")),
+                683,367,Accept ? 27 : 24,211,Accept ? (Video ? Honey : Rose) : Frost,true);
+            const double PickX=Accept ? 683. : 436.;
+            P.Line(PickX-25.,387.,PickX+25.,387.,2.,Accept && !Video ? Rose : Honey);
+            P.Label(T(TEXT("← →   Выбор       Enter   Подтвердить       Esc   Отмена"),
+                      TEXT("← →   Select       Enter   Confirm       Esc   Cancel")),
+                    560,457,18,825,Quiet,true);
+            return;
+        }
+
+        const bool Dirty=Settings.Edit.Differs(Settings.Saved);
+        Print(Title() ? T(TEXT("Настройки"),TEXT("Settings")) : T(TEXT("Пауза"),TEXT("Paused")),
+              39,60,Title() ? 39 : 44,253,Cream);
+        Print(T(Ru[Tab],En[Tab]),356,60,39,485,Honey);
         for (int I=0;I<Pages;++I)
         {
-            const double Y=161+48*I;
-            const bool Select=I==Tab;
-            if (Select || Hover==I) P.Box(22,Y-22,269,44,Select ? 0x325563ff : 0x284955ff);
-            P.Icon(I,52,Y,Select ? Gold : Muted);
-            P.Label(T(Ru[I],En[I]),82,Y,23,164,Select ? White : Muted);
-            if (Select) P.Chevron(269,Y,1,Gold);
+            const double Y=161.+48.*I;
+            const bool Selected=Tab==I;
+            if (Selected) P.Sparkle(39.,Y,8.+1.4*Breath,Now);
+            Print(T(Ru[I],En[I]),61,Y,Selected ? 28 : 24,224,
+                  Selected || Hover==I ? Honey : Frost);
+            if (!Selected && Hover==I) P.Chevron(39.,Y,1.,Honey);
         }
-        P.Treeline();
-        P.Box(0,460,312,150,0x0b1c28ff);
-        P.Box(23,471,268,44,Hover==Resume ? 0x325563ff : 0x193743ff);
-        const bool Dirty=Settings.Edit.Differs(Settings.Saved);
-        if (Title()) P.Label(Dirty ? T(TEXT("Сохранить и назад"),TEXT("Save and return")) : T(TEXT("В меню"),TEXT("Back")),42,493,22,232,White);
-        else if (Dirty) P.Label(T(TEXT("Сохранить и играть"),TEXT("Save and resume")),42,493,22,232,White);
-        else
-        {
-            P.Label(T(TEXT("Продолжить"),TEXT("Resume")),42,493,23,180,White);
-            P.Label(Settings.PIE ? TEXT("P") : TEXT("Esc"),251,493,17,58,Ice,true);
-        }
-        if (Hover==Quit) P.Box(23,523,268,50,0x6837339f);
-        P.Label(T(TEXT("Выйти из игры"),TEXT("Quit game")),42,548,22,195,Red);
-        P.Label(TEXT("Q"),251,548,17,55,Red,true);
-        P.Label(T(Ru[Tab],En[Tab]),355,60,37,455,White);
-        P.Box(876,39,204,41,Hover==Cycle ? Light : 0x19323eff);
-        P.Label(TEXT("L"),893,59,17,37,Gold);
-        P.Label(LanguageName(),935,59,19,138,Ice);
-        P.Box(355,102,725,1,Stroke);
+        // The entire upper-right language shortcut remains clickable.
+        P.Label(TEXT("L"),896,60,18,35,Honey,true);
+        P.Label(LanguageName(),995,60,Hover==Cycle ? 24 : 22,165,Hover==Cycle ? Honey : Cream,true);
+
         for (int J=0;J<NumRows();++J)
         {
             const int I=Tab*6+J;
-            const double Y=140+58*J;
-            const bool Active=J==Focus,Locked=Settings.Locked(I);
-            const uint32 Ink=Locked ? Dim : Active ? Gold : White;
             const auto& R=Rows[I];
-            if (Active) {P.Box(340,Y-26,750,52,0x1e3946e0);P.Box(340,Y-26,3,52,Ice);}
-            P.Label(T(R.Ru,R.En),356,Y,21.5,310,Locked ? Dim : White);
-            const auto& V=Settings.Edit;
+            const double Y=140.+58.*J;
+            const bool Locked=Settings.Locked(I);
+            const bool Active=Drag>=0 ? Drag==I : Focus==J;
+            const uint32 Ink=Locked ? Ash : Active ? Honey : Cream;
+            if (Active)
+            {
+                if (!Locked) P.Sparkle(346.,Y,4.7+.8*Breath,Now+.9);
+                else P.Chevron(346.,Y,1.,Ash);
+            }
+            Print(T(R.Ru,R.En),361,Y,Active ? 24.5 : 23.,309,Ink);
             if (Slider(I))
             {
-                const double T1=double(V[I]-R.Lo)/(R.Hi-R.Lo);
-                P.Box(Left,Y-2,Right-Left,4,0x41616dff);
-                P.Box(Left,Y-2,(Right-Left)*T1,4,Locked ? Dim : Ice);
-                P.Box(Left+(Right-Left)*T1-3,Y-9,6,18,Ink);
-                P.Label(Format(I),1027,Y,21,91,Ink,true);
+                const double Ratio=FMath::Clamp(double(Settings.Edit[I]-R.Lo)/(R.Hi-R.Lo),0.,1.);
+                const double Thumb=Left+(Right-Left)*Ratio;
+                const uint32 Fill=Locked ? Ash : Active ? Honey : 0xffe4baff;
+                // Keep the entire stroke, including the end stops, on the
+                // same 708..953 scale that the mouse and drag handler use.
+                P.Line(Left,Y+1.,Right,Y+1.,4.,0x0b162aff);
+                P.Line(Left,Y,Right,Y,2.,0x8497aaff);
+                if (Thumb>Left) P.Line(Left,Y,Thumb,Y,Active ? 3.5 : 2.5,Fill);
+                const double Radius=Drag==I ? 8. : Active ? 7. : 5.;
+                // A cut-glass diamond. Its centre doesn't move when focused.
+                P.Line(Thumb,Y-Radius,Thumb+Radius*.72,Y,2.,Fill);
+                P.Line(Thumb+Radius*.72,Y,Thumb,Y+Radius,2.,Fill);
+                P.Line(Thumb,Y+Radius,Thumb-Radius*.72,Y,2.,Fill);
+                P.Line(Thumb-Radius*.72,Y,Thumb,Y-Radius,2.,Fill);
+                P.Line(Thumb,Y-Radius*.58,Thumb,Y+Radius*.58,Radius*.84,Active ? Cream : Fill);
+                if (Active && !Locked) P.Sparkle(Thumb,Y,5.+Breath,Now+1.8);
+                P.Label(Format(I),1027,Y,Active ? 25 : 23,99,Ink,true);
             }
             else
             {
-                if (!Locked) {P.Chevron(707,Y,-1,Active ? Gold : Muted);P.Chevron(1057,Y,1,Active ? Gold : Muted);}
-                P.Label(Format(I),882,Y,21,311,Ink,true);
+                if (!Locked)
+                {
+                    P.Chevron(707,Y,-1.,Active ? Honey : Quiet);
+                    P.Chevron(1057,Y,1.,Active ? Honey : Quiet);
+                }
+                P.Label(Format(I),882,Y,Active ? 25 : 23,311,Ink,true);
             }
         }
         if (Tab==1 && (Settings.PIE || Settings.Edit[Mode]==1))
-            P.Label(Settings.PIE ? T(TEXT("Размер окна Play задаётся в редакторе"),TEXT("The editor controls the Play viewport")) :
-                T(TEXT("Без рамки используется разрешение рабочего стола"),TEXT("Borderless uses the desktop resolution")),356,472,17,700,Muted);
+            Print(Settings.PIE ? T(TEXT("Размер окна Play задаётся в редакторе"),TEXT("The editor controls the Play viewport")) :
+                T(TEXT("Без рамки используется разрешение рабочего стола"),TEXT("Borderless uses the desktop resolution")),
+                361,473,18.5,709,Quiet);
         if (Tab==4)
+            Print(T(TEXT("Общая громкость влияет на все звуки игры."),TEXT("Master volume affects all game audio.")),
+                  361,393,20,708,Frost);
+
+        const uint32 BackInk=Hover==Resume ? Honey : Cream;
+        if (Title())
+            Print(Dirty ? T(TEXT("Сохранить и назад"),TEXT("Save and return")) : T(TEXT("В меню"),TEXT("Back")),
+                  42,489,23,242,BackInk);
+        else if (Dirty)
+            Print(T(TEXT("Сохранить и играть"),TEXT("Save and resume")),42,489,23,242,BackInk);
+        else
         {
-            P.Box(356,377,718,1,Stroke);
-            P.Label(T(TEXT("Общая громкость влияет на все звуки игры."),TEXT("Master volume affects all game audio.")),356,410,19,712,Muted);
+            Print(T(TEXT("Продолжить"),TEXT("Resume")),42,489,24,181,BackInk);
+            P.Label(Settings.PIE ? TEXT("P") : TEXT("Esc"),256,489,18,58,Quiet,true);
         }
-        P.Box(355,499,725,1,Stroke);
-        P.Box(347,518,218,49,Hover==ResetPage ? Light : 0x18323dff);
-        P.Label(T(TEXT("Сбросить раздел"),TEXT("Reset section")),456,542,19.5,198,White,true);
-        P.Box(852,518,228,49,Hover==Save ? 0xffe6bbff : Dirty ? Gold : 0x2d4d57ff);
-        P.Label(T(TEXT("Применить"),TEXT("Apply")),939,542,21,150,Dirty || Hover==Save ? Dark : White,true);
-        P.Label(TEXT("Enter"),1042,542,16,56,Dirty || Hover==Save ? Dark : Ice,true);
+        Print(T(TEXT("Выйти из игры"),TEXT("Quit game")),42,548,23,192,Hover==Quit ? Rose : Frost);
+        P.Label(TEXT("Q"),256,548,18,43,Hover==Quit ? Rose : Quiet,true);
+        P.Label(T(TEXT("Сбросить раздел"),TEXT("Reset section")),466,542,21,230,
+                Hover==ResetPage ? Honey : Frost,true);
+        P.Label(T(TEXT("Применить"),TEXT("Apply")),936,542,23,151,
+                Hover==Save ? Cream : Dirty ? Honey : Frost,true);
+        P.Label(TEXT("Enter"),1047,542,17,60,Hover==Save || Dirty ? Honey : Quiet,true);
+        if (Dirty || Hover==Save) P.Sparkle(859.,542.,4.+Breath,Now+2.6);
+        if (Hover==Save) P.Line(912.,562.,960.,562.,1.8,Honey);
         if (Error || Now<SavedUntil)
             P.Label(Error ? T(TEXT("Ошибка записи"),TEXT("Save failed")) : T(TEXT("Сохранено"),TEXT("Saved")),
-                702,542,19,253,Error ? Red : Ice,true);
+                    721,542,20,243,Error ? Rose : Honey,true);
         else if (Dirty)
-            P.Label(FString(Settings.PIE ? TEXT("P   ") : TEXT("Esc   "))+T(TEXT("Отменить"),TEXT("Discard")),702,542,18,253,Muted,true);
-        P.Label(T(TEXT("Tab   Разделы       ↑ ↓   Выбор       ← →   Изменить"),TEXT("Tab   Sections       ↑ ↓   Select       ← →   Adjust")),
-            355,588,16,720,Muted);
-        if (Modal==EModal::None) return;
-        const bool Video=Modal==EModal::Video;
-        Shade(0x030c17c5);
-        P.Box(284,186,552,239,0x112b37ff);
-        P.Label(Video ? T(TEXT("Сохранить режим экрана?"),TEXT("Keep display settings?")) :
-            T(TEXT("Выйти из игры?"),TEXT("Quit game?")),560,237,31,499,White,true);
-        P.Label(Video ? T(TEXT("Вернуть прежний режим через "),TEXT("Reverting in "))+FString::FromInt(FMath::Max(0,FMath::CeilToInt(End-Now)))+T(TEXT(" с"),TEXT(" s")) :
-            T(TEXT("Несохранённый прогресс будет потерян."),TEXT("Unsaved progress will be lost.")),560,289,20,501,Muted,true);
-        P.Box(323,341,226,52,!Accept ? Ice : Light);
-        P.Box(569,341,228,52,Accept ? (Video ? Gold : Red) : Light);
-        P.Label(Video ? T(TEXT("Вернуть"),TEXT("Revert")) : T(TEXT("Отмена"),TEXT("Cancel")),436,367,22,198,!Accept ? Dark : White,true);
-        P.Label(Video ? T(TEXT("Сохранить"),TEXT("Keep")) : T(TEXT("Выйти"),TEXT("Quit")),683,367,22,198,Accept ? Dark : White,true);
+            P.Label(FString(Settings.PIE ? TEXT("P   ") : TEXT("Esc   "))+T(TEXT("Отменить"),TEXT("Discard")),
+                    721,542,19,243,Quiet,true);
+        Print(T(TEXT("Tab   Разделы       ↑ ↓   Выбор       ← →   Изменить"),TEXT("Tab   Sections       ↑ ↓   Select       ← →   Adjust")),
+              361,588,17.5,717,Quiet);
     }
 };

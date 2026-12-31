@@ -321,8 +321,12 @@ class FWLGHands
     static FTransform Gear(bool Radio, double Raise, double Time)
     {
         if (Radio)
-            return FTransform(FRotator(-12.-10.*Raise,195.+7.*Raise,-5.+3.*Raise),
-                              FVector(45.-4.*Raise,-17.+7.*Raise,-11.+7.*Raise));
+        {
+            // Pivot the speaker toward Denis without clipping the antenna.
+            const double U=FMath::SmoothStep(0.,1.,Raise);
+            return FTransform(FRotator(-12.+30.*U,195.-2.*U,-5.+7.*U),
+                              FVector(45.-14.*U,-17.+11.2*U,-11.+6.6*U));
+        }
         // Pivot the grip and ring on one radius. Differentiating the
         // shaft (-sin pitch, 0, cos pitch) for decreasing pitch gives
         // the opening normal (+X). Wind-up and recovery cannot catch.
@@ -476,7 +480,7 @@ class FWLGHands
         const double Strum = FMath::Sin(Step*UE_DOUBLE_PI)*Pace*Sign;
         const double Breath = .45*FMath::Sin(Clock*2.);
         const FVector Bob=FVector(.8*Strum,.55*Strum,Breath+.56*Pace*FMath::Cos(Step*UE_DOUBLE_PI*2.))*
-                          (Radio ? 1. : 1.-SwingWeight(SweepTime));
+                          (Radio ? 1.-.78*Inspect : 1.-SwingWeight(SweepTime));
         FTransform Item = Gear(Radio, Inspect, SweepTime);
         FVector Grip = Item.GetTranslation() + Bob;
         const FVector Socket = Radio ? FVector(0.,0.,5.) : FVector(0.,0.,HasPegs ? 13.5 : 10.5);
@@ -615,10 +619,17 @@ class FWLGHands
             Item = FTransform(ToolRotation,Seat-ToolRotation.RotateVector(Socket*Scale),FVector(Scale));
             Side.Tool->SetWorldTransform(Item * View);
         }
-        const FVector Root = Space.TransformPosition(Shoulder);
         const FVector Tip = Space.TransformPosition(Wrist);
         const FVector Joint = Space.TransformPosition(Elbow);
         const FVector Front = Space.GetRotation().GetUpVector();
+        // At .46 first-person scale the relaxed shoulder is only 9.66 cm
+        // below the eye. Tuck the top seam into the coat before the 10 cm
+        // near plane can expose its interior. Use pitch relative to this arm:
+        // a hand following the view keeps its original pose, even looking down.
+        const double Down = -FVector::DotProduct(View.GetRotation().GetForwardVector(),Front);
+        const double Tuck = FMath::SmoothStep(.08,.75,Down);
+        const FVector Seam = FMath::Lerp(Shoulder,FVector(-44.,Sign*30.,-38.),Tuck);
+        const FVector Root = Space.TransformPosition(Seam);
         Bone(Side.Upper,Root,Joint,Space.GetRotation().GetForwardVector(),34.);
         Bone(Side.Sleeve,Joint,Tip,Front,31.);
         const FTransform Hand(Pose,Wrist);
@@ -1067,11 +1078,11 @@ public:
         const double End=Kit.EndTime()-.03;
         Pinching = Kit.Busy() && Kit.Age>=.29 && Kit.Resolve<End;
         ShowCatch = FMath::SmoothStep(.29,.76,Kit.Age)*(1.-FMath::SmoothStep(End-.22,End,Kit.Resolve));
-        // Push the two-hand rig beyond the near clip while the right
-        // forearm crosses the body. Eye-space scale preserves its framing.
+        // At wide FOV both elbows enter the frame while warming hands.
+        // Eye-space scale preserves framing and the existing catch depth.
         if (auto* Cam=Camera.Get())
         {
-            const float Depth=.46f+.34f*float(ShowCatch);
+            const float Depth=.46f+FMath::Max(.34f*float(ShowCatch),.14f*float(Heat));
             if (!FMath::IsNearlyEqual(Cam->FirstPersonScale,Depth))
             {
                 Cam->SetFirstPersonScale(Depth);
@@ -1092,7 +1103,7 @@ public:
         };
         LiftTool(Left,Kit.ShowRadio(),.84);
         LiftTool(Right,Kit.ShowNet(),.88);
-        Inspect = FMath::FInterpTo(Inspect,Kit.Inspect && !Kit.Busy() ? 1. : 0.,D,9.);
+        Inspect = FMath::FInterpConstantTo(Inspect,Kit.Inspect && !Kit.Busy() ? 1. : 0.,D,3.8);
         Kit.StartStroke(Right.Lift>=1.);
         SweepTime = Kit.Swing+Kit.Age;
         NetTime = HasNet ? FMath::Min(NetTime+D,4.) : 0.;

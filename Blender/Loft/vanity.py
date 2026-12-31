@@ -1,6 +1,7 @@
 """Fixtures for the L-shaped bathroom. Wall, door and roof belong to the shell."""
 
 from math import cos, sin, tau
+import loft_details as details
 
 
 def _bowl(m, h, v, profile, mat, power=.74, n=32, bottom=True, inside=True):
@@ -68,8 +69,12 @@ def _bath(m):
     box('Walnut', (855, 845, 66.3), (30, 86, 2.6), 1)
     for y in (820, 870):
         box('Honey', (855, y, 68), (30, 1, .9))
-    tube('Cream', (856, 856, 67.6), (856, 856, 77), 4.5)
-    m.ball('Amber', (856, 856, 78.9), (.76, .76, 2.5), n=8)
+    details.vessel(m, 856, 856, 67.6, 'Cream', [(0,4.14),(.32,4.54),(8.44,4.5),
+                   (9.13,4.21),(9.3,3.98),(9.16,3.62),(8.35,3.11),(8.03,2.47)],
+                   bands={6:'Honey'})
+    tube('Graphite', (856,856,75.61), (856,856,77.7), .16, 6)
+    details.vessel(m, 856, 856, 77.32, 'Amber', [(0,.18),(.77,.85),(1.66,.91),
+                   (3.4,.39),(4.03,.08)], 8)
     box('Stone', (855, 834, 68.6), (14, 11, 2), .75)
     box('Ochre', (855, 834, 71), (10, 7, 3), 1.3)
     # Wall mixer and brass shower riser.
@@ -107,12 +112,13 @@ def _sink(m):
     tube('Brass', (1056, 719, 82), (1056, 719, 109), 2)
     tube('Brass', (1056, 719, 107), (1039, 719, 107), 1.65)
     tube('Brass', (1039, 719, 107), (1039, 719, 103), 1.65)
-    for y, mat in ((673, 'Bottle'), (684, 'Teal')):
-        tube(mat, (1046, y, 82.5), (1046, y, 96), 4)
-        tube('Graphite', (1046, y, 96), (1046, y, 99), 1.6)
-        box('Brass', (1044, y, 99), (6.6, 1.6, 1.3))
+    details.pumps(m)
     for i, mat in enumerate(('Cream', 'Teal', 'Cream')):
-        box(mat, (1030, 762, 84.6 + 4.2 * i), (35, 21, 4.2), 1.95)
+        z = 84.6 + 4.2*i
+        box(mat, (1030, 762, z), (35, 21, 4.2), 1.44)
+        box('Honey', (1012.47, 762, z), (.16, 18.21, .22))
+        for y in (754.9,756.26):
+            box('Wine' if i!=1 else 'Cream', (1030,y,z+2.09), (32.21,.66,.08))
     tube('Walnut', (1064, 719, 148), (1058, 719, 148), 38, n=40)
     tube('Brass', (1058, 719, 148), (1057, 719, 148), 36, n=40)
     tube('Glaze', (1057, 719, 148), (1056, 719, 148), 34, n=40)

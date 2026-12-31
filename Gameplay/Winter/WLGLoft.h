@@ -15,7 +15,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
-#include "MeshElementRemappings.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshAttributes.h"
 #include "WLGStream.h"
@@ -58,33 +57,6 @@ class FWLGLoft
         P.bCommitMeshDescription = false;
         P.bFastBuild = true;
         return Mesh->BuildFromMeshDescriptions({&Data},P) ? Mesh : nullptr;
-    }
-
-    // The exported basket was frozen in its rest pose with the last chip
-    // inside it. Remove only the two chip sections from a temporary copy.
-    static UStaticMesh* EmptyBasket(UStaticMesh* Basket)
-    {
-#if WITH_EDITORONLY_DATA
-        FMeshDescription Data;
-        if (Basket && Basket->CloneMeshDescription(0, Data))
-        {
-            const auto Names = FStaticMeshAttributes(Data).GetPolygonGroupMaterialSlotNames();
-            TArray<FPolygonID> Remove;
-            for (const FPolygonID Id : Data.Polygons().GetElementIDs())
-            {
-                const FName Name = Names[Data.GetPolygonPolygonGroup(Id)];
-                if (Name == TEXT("M_Ash") || Name == TEXT("M_HmBiscuit")) Remove.Add(Id);
-            }
-            if (Remove.Num() > 0 && Remove.Num() < Data.Polygons().Num())
-            {
-                Data.DeletePolygons(Remove);
-                FElementIDRemappings Remap;
-                Data.Compact(Remap);
-                if (UStaticMesh* Empty = Bake(Data,Basket->GetStaticMaterials())) return Empty;
-            }
-        }
-#endif
-        return Basket;
     }
 
     // The elliptical hood has an open arch for the toss.
@@ -285,6 +257,76 @@ class FWLGLoft
         }
     };
 
+    // The oven looks towards +Y. Left to right on its glass is increasing X.
+    // All LEDs share one component. An unlit bar sits inside the opaque bezel.
+    struct FOvenDisplay
+    {
+        TWeakObjectPtr<UInstancedStaticMeshComponent> LEDs;
+        uint32 Lit=0;
+
+        static uint32 Display(double Seconds)
+        {
+            // a..g = top, upper right, lower right, base, lower left,
+            // upper left, middle. The last two bits are the blinking colon.
+            constexpr uint32 Digits[]={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+            const int32 HalfSeconds=int32(Seconds*2.);
+            const int32 Minute=(18*60+5+HalfSeconds/120)%(24*60);
+            const int32 H=Minute/60, M=Minute%60;
+            return Digits[H/10] | (Digits[H%10]<<7) | (Digits[M/10]<<14) |
+                   (Digits[M%10]<<21) | ((HalfSeconds&1) ? 0u : (3u<<28));
+        }
+
+        static FTransform Segment(int32 I,bool On)
+        {
+            constexpr double X[]={102.7,105.2,108.8,111.3};
+            constexpr double DX[]={0.,.81,.81,0.,-.81,-.81,0.};
+            constexpr double DZ[]={1.84,.92,-.92,-1.84,-.92,.92,0.};
+            const double Y=On ? -383.28 : -383.8;
+            if (I>=28)
+                return FTransform(FQuat::Identity,FVector(107.,Y,I==28 ? 77.23 : 78.77),
+                                  FVector(.0038,.0021,.0038));
+            const int32 S=I%7;
+            const FVector Size=DX[S]==0. ? FVector(1.43,.21,.31) : FVector(.32,.21,1.51);
+            return FTransform(FQuat::Identity,FVector(X[I/7]+DX[S],Y,78.+DZ[S]),Size*.01);
+        }
+
+        void Build(FDecor& D,FPaint* Paint)
+        {
+            if (!Paint) return;
+            auto* C=D.Component<UInstancedStaticMeshComponent>();
+            C->SetStaticMesh(D.Cube);
+            C->SetMaterial(0,Paint);
+            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            C->SetGenerateOverlapEvents(false);
+            C->SetVisibleInRayTracing(false);
+            C->SetCastShadow(false);
+            C->SetForceDisableNanite(true);
+            TArray<FTransform> Bars;
+            Bars.Reserve(30);
+            Lit=Display(0.);
+            for (int32 I=0;I<30;++I)
+                Bars.Add(Segment(I,(Lit & (1u<<I))!=0));
+            C->AddInstances(Bars,false,false,false);
+            C->RegisterComponent();
+            LEDs=C;
+        }
+
+        void Update(double Seconds)
+        {
+            const uint32 Next=Display(Seconds);
+            uint32 Changed=Next^Lit;
+            if (!Changed) return;
+            if (auto* C=LEDs.Get())
+            {
+                // Dirty the render state only on the last changed instance.
+                for (int32 I=0;Changed;++I,Changed>>=1)
+                    if (Changed&1u)
+                        C->UpdateInstanceTransform(I,Segment(I,(Next & (1u<<I))!=0),false,Changed==1u,true);
+                Lit=Next;
+            }
+        }
+    } Oven;
+
     // The original backdrop is a 19 m cylinder. On L_Story the hill and
     // trail sign stand between it and the desks. Reproject the same panorama
     // just behind both windows, keeping the skyline fixed as the player walks.
@@ -362,6 +404,10 @@ class FWLGLoft
                *Light, *Gold, *Bottle, *Glass, *Steel;
     };
 
+    // Finished ceiling in Blender/Loft/architecture.py plan coordinates.
+    static constexpr double RoofSlope = 3./16.;
+    static constexpr double RoofHeight(double H) { return 300. + RoofSlope*H; }
+
     static void Room(FDecor& D, UStaticMesh* Loft)
     {
         D.Model(Loft,FVector::ZeroVector);
@@ -371,24 +417,25 @@ class FWLGLoft
             D.Block({565.-P.X,450.-P.Y,P.Z},Size,Interactive);
         };
         Solid({532.5,450.,-2.},{1065.,900.,4.});
-        Solid({-6.,450.,117.},{12.,900.,234.});
+        Solid({-6.,450.,150.},{12.,900.,300.});
         Solid({532.5,-6.,250.},{1089.,12.,500.});
         Solid({532.5,906.,250.},{1089.,12.,500.});
-        Solid({1071.,197.5,117.},{12.,395.,234.});
-        Solid({1071.,702.5,117.},{12.,395.,234.});
-        Solid({1071.,450.,226.},{12.,110.,16.});
-        // Block only the two actual roof slopes. The ridge stays high and open.
-        for (double S : {-1.,1.})
+        Solid({1071.,197.5,250.},{12.,395.,500.});
+        Solid({1071.,702.5,250.},{12.,395.,500.});
+        Solid({1071.,450.,359.},{12.,110.,282.});
+        // UE +X points towards the windows. The box bottom follows the boards.
         {
+            const double Stretch=FMath::Sqrt(1.+RoofSlope*RoofSlope);
+            const double Pitch=-FMath::RadiansToDegrees(FMath::Atan(RoofSlope));
             auto* C = D.Component<UBoxComponent>();
-            C->SetBoxExtent(FVector(300.,450.,6.));
-            C->SetRelativeLocationAndRotation(FVector(32.5+S*266.25,0.,372.),FRotator(-S*26.565,0.,0.));
+            C->SetBoxExtent(FVector(550.5*Stretch,468.,6.));
+            C->SetRelativeLocationAndRotation(FVector(32.5,0.,RoofHeight(532.5)+6.*Stretch),FRotator(Pitch,0.,0.));
             C->SetGenerateOverlapEvents(false);
             C->SetCollisionProfileName(TEXT("BlockAll"));
             C->RegisterComponent();
         }
         // Divider, closed bathroom and recessed bathroom door.
-        Solid({639.,424.,147.},{22.,382.,294.});
+        Solid({639.,424.,105.},{22.,382.,210.});
         Solid({895.,757.5,114.},{340.,285.,228.});
         Solid({665.,822.,114.},{120.,156.,228.});
         // TV, two bookshelves and Chesterfield.
@@ -426,9 +473,6 @@ class FWLGLoft
         Glow(816.,116.,204.,10.f,310.f);
         Glow(857.,428.,216.,7.5f,358.f);
         Glow(951.,507.,195.,6.5f,277.f);
-        Glow(369.,158.,317.,7.2f,467.f);
-        Glow(369.,459.,317.,6.4f,442.f);
-        Glow(369.,778.,317.,3.2f,385.f);
         // Soft bounce from the fireplace film. No point lights in the speakers.
         D.Lamp({173.,392.,131.},1.42f,207.f,{1.f,.425f,.142f},42.f);
         // The basket is at (431,102,0) in the stove frame, 235 cm south of this origin.
@@ -439,8 +483,8 @@ class FWLGLoft
         D.Lamp({232.,-426.,259.},.81f,81.f,{1.f,.006f,.03f},20.f);
     }
 
-    // Two small, depth-tested surfaces above the grate. The hot centre,
-    // amber fringe and diffuse smoke edges use immutable feathered textures.
+    // The ribbons, cinders and smoke share the stove's local frame. Their
+    // textures and mesh layouts are built once. Only the vertices move.
     struct FPlume
     {
         static constexpr int32 Rows=24;
@@ -448,7 +492,7 @@ class FWLGLoft
         TWeakObjectPtr<UMaterialInstanceDynamic> Tint;
         TArray<FVector> P;
 
-        void Build(FDecor& D, FPaint* Shader, bool Mist)
+        void Build(FDecor& D, FPaint* Shader, bool Mist, bool Cinder=false)
         {
             constexpr int N=96;
             TArray64<uint8> Pixels;
@@ -457,14 +501,19 @@ class FWLGLoft
                 for (int X=0; X<N; ++X)
                 {
                     const double H=(Y+.5)/N, U=FMath::Abs((X+.5)*2./N-1.);
-                    const double Core=1.-FMath::SmoothStep(.11,1.,H+.55*U);
-                    const double Rim=1.-FMath::SmoothStep(Mist ? 0. : .27,1.,U);
-                    const double A=Rim*FMath::SmoothStep(0.,.09,H)*
-                        (1.-FMath::SmoothStep(Mist ? .17 : .52,1.,H));
+                    const double Radius2=U*U+(2.*H-1.)*(2.*H-1.);
+                    const double Core=Cinder ? 1.-FMath::SmoothStep(.04,.77,Radius2)
+                        : 1.-FMath::SmoothStep(.08,.84,H+.55*U*U);
+                    // The sides roll from warm white to amber and finally to
+                    // a transparent copper rim. The cool ash has no hot core.
+                    const double Rim=1.-FMath::SmoothStep(Mist ? 0. : .14,1.,U);
+                    const double A=Cinder ? 1.-FMath::SmoothStep(.02,1.,Radius2) :
+                        Rim*FMath::SmoothStep(0.,Mist ? .09 : .16,H)*
+                        (1.-FMath::SmoothStep(Mist ? .17 : .47,1.,H));
                     const int I=(Y*N+X)*4;
-                    Pixels[I]=Mist ? 255 : uint8(6.+104.*Core*Core);
-                    Pixels[I+1]=Mist ? 255 : uint8(48.+169.*Core);
-                    Pixels[I+2]=255;
+                    Pixels[I]=Mist ? 255 : uint8(5.+118.*Core*Core);
+                    Pixels[I+1]=Mist ? 255 : uint8(41.+186.*Core);
+                    Pixels[I+2]=Mist ? 255 : uint8(222.+33.*Core);
                     Pixels[I+3]=uint8(255.*A);
                 }
             auto* Texture=UTexture2D::CreateTransient(N,N,PF_B8G8R8A8,NAME_None,Pixels);
@@ -491,7 +540,7 @@ class FWLGLoft
         }
 
         template<class F>
-        void Draw(FLinearColor Color,int Count,F Row)
+        void Draw(FLinearColor Color,int Count,F Row,int Steps=Rows)
         {
             auto* C=Mesh.Get();
             if (!C || !Tint.IsValid()) return;
@@ -504,9 +553,9 @@ class FWLGLoft
             TArray<FVector2D> UV;
             TArray<int32> Tri;
             for (int K=0; K<Count; ++K)
-                for (int I=0; I<=Rows; ++I)
+                for (int I=0; I<=Steps; ++I)
                 {
-                    const double H=double(I)/Rows;
+                    const double H=double(I)/Steps;
                     FVector Centre, Edge;
                     Row(K,H,Centre,Edge);
                     const int A=P.Num();
@@ -521,32 +570,85 @@ class FWLGLoft
             if (Init) C->CreateMeshSection(0,P,Tri,{},UV,{},{},false);
             else C->UpdateMeshSection(0,P,{},{},{},{});
         }
-    } Flame, Smoke;
+    } Flame, Smoke, Cinders;
 
-    void UpdateHearth(float Heat, float SecondsSinceImpact)
+    void UpdateHearth(float Heat, float SecondsSinceImpact, float Fuel)
     {
         const double T=Clock;
-        const float Pulse=1.f+.094f*FMath::Sin(Clock*5.7f)+.047f*FMath::Sin(Clock*9.1f);
-        if (auto* L=Fire.Get()) L->SetIntensity(Heat*Pulse*3.1f);
+        // Keep the coal bed much steadier than the wisps above it. A common
+        // low-frequency draft links their movement to the spill in the room.
+        const double Draft=.56*FMath::Sin(2.23*T)+.31*FMath::Sin(3.71*T+.8)+.13*FMath::Sin(6.11*T);
+        const float Pulse=float(1.+.093*Draft+.052*FMath::Sin(6.37*T)+.026*FMath::Cos(12.4*T+.7));
+        const double Size=FMath::Sqrt(double(Heat));
+        if (auto* L=Fire.Get()) L->SetIntensity(Heat*Pulse*(3.1f+2.6f*Fuel));
         if (auto* C=CoalGlow.Get())
         {
             C->SetVisibility(Heat>.014f);
-            C->SetRelativeScale3D(FVector(.11,.072,.054)*FMath::Sqrt(Heat));
+            C->SetRelativeScale3D(FVector(.18,.24,.021)*Size);
         }
-        // The small side tongues shrink before the centre collapses.
-        const double Size=FMath::Sqrt(double(Heat));
-        Flame.Draw({5.2f*Pulse,2.7f,1.3f,.95f*FMath::SmoothStep(.01f,.19f,Heat)},4,
+
+        // When the real load reaches the grate the nearer bank curls around
+        // its front, while the rear bank burns higher behind the upper billet.
+        // The prologue keeps Fuel at zero and the falling twig in front.
+        // Narrow tips peel away from the rising fold in a short updraft.
+        struct FRoot { double X,Y,Reach,Width,Yaw; };
+        static constexpr FRoot Roots[]={
+            {14.,-12.,17.,5.6,-.54},{18.,-3.,26.,6.8,.26},{13.,6.,22.,6.1,-.38},{17.,14.,14.,4.7,.32},
+            {7.,-15.,11.,4.6,.38},{8.,-6.,19.,5.2,-.44},{8.,2.,14.,4.7,.66},{9.,10.,15.,4.9,-.31}
+        };
+        const double Quench=FMath::SmoothStep(-.16,.19,double(SecondsSinceImpact))*
+            (1.-FMath::SmoothStep(.57,.98,double(SecondsSinceImpact)));
+        Flame.Draw({2.28f*Pulse,1.08f,.65f,.91f*FMath::SmoothStep(.012f,.26f,Heat)},
+            UE_ARRAY_COUNT(Roots),[&](int K,double H,FVector& Centre,FVector& Edge)
+        {
+            const FRoot& R=Roots[K];
+            const double Wave=T*(5.03+.31*K)+K*2.39;
+            const double Phase=Wave-7.9*H;
+            const double Curl=FMath::Sin(Phase)+.37*FMath::Cos(1.69*Phase+.7*K);
+            const double Sweep=H*(3.45*Draft+2.35*Curl);
+            const double Reach=(R.Reach+(K<4 ? 12. : 17.)*Fuel)*Size*(.95+.16*FMath::Sin(Wave)+.08*FMath::Sin(1.59*Wave))*
+                (1.-Quench*(K<4 ? .35 : .65));
+            const double Crest=FMath::Sin(Phase*1.35+.8*K);
+            const double Width=R.Width*Size*(1.-.98*H)*(.96+.22*Crest+.10*Curl);
+            const double Lean=R.Yaw+.25*H*Crest;
+            Centre={R.X-(K<4 ? 0. : 17.8)*Fuel+H*(1.9*FMath::Cos(Phase)+.95*Draft),
+                    R.Y*(1.-.37*H)+Sweep,-4.+3.3*Fuel+Reach*H};
+            Edge=FVector(Lean,1.,H*.18*Curl)*Width;
+        });
+
+        // Low red seams cross the charred wood. A few pinpricks of ash
+        // curve up and cool. Each spark dies before its next cycle begins.
+        constexpr int Banks=15;
+        Cinders.Draw({3.1f*Pulse,.53f,.12f,.89f*FMath::SmoothStep(.004f,.17f,Heat)},Banks+6,
             [&](int K,double H,FVector& Centre,FVector& Edge)
         {
-            const double S=T*(5.2+.67*K)+K*2.35;
-            const double W=S-6.4*H;
-            const double Sway=H*(2.5*FMath::Sin(W)+1.2*FMath::Cos(1.69*W));
-            const double Height=(K==0 ? 23. : 13.)*(.92+.19*FMath::Sin(S)+.12*FMath::Cos(1.77*S));
-            const double Width=(K==0 ? 7. : 4.5)*(1.-.91*H)*(.91+.17*FMath::Sin(1.74*W));
-            const double Y=K==1 ? -5.8 : K==2 ? 5.2 : 0.;
-            Centre=FVector(1.5-K+H*FMath::Sin(W),Y*(1.-H*.52)+Sway,H*Height-1.)*Size;
-            Edge=FVector(K==3 ? 1. : .15*Y,1.,0.)*(Width*Size);
-        });
+            if (K<Banks)
+            {
+                const double Glow=Size*(.88+.12*FMath::Sin(T*(1.13+.037*K)+K*2.37));
+                Centre={-8.+(K*13)%31,-22.+(K*17)%45,-3.9+.38*(K%3)+(H-.5)*1.72*Glow};
+                // Relative to (461,-235,81). Follow the bark of the 0.56x
+                // bundle at (470,-235,77), brightening by the two lashings.
+                if (Fuel>0.f)
+                {
+                    const bool Top=K%3==0;
+                    const double DZ=1.65*FMath::Sin(2.27*K)+1.4*(H-.5);
+                    const FVector Bark((Top ? 2.26 : -3.94)+.068*DZ*DZ,
+                        -18.+(K*17)%37,(Top ? 12.02 : 1.82)+DZ);
+                    Centre=FMath::Lerp(Centre,Bark,double(Fuel));
+                }
+                Edge=FVector(.28*FMath::Cos(4.1*K),1.,.12*FMath::Sin(2.2*K))*((2.+.55*(K%4))*Glow);
+                return;
+            }
+            const int I=K-Banks;
+            const double Cycle=T*(.37+.029*I)+.381*I;
+            const double U=FMath::Min(1.,FMath::Frac(Cycle)*2.65);
+            const double Seed=FMath::Sin(13.71*I+4.57*FMath::FloorToDouble(Cycle));
+            const double Fade=FMath::SmoothStep(.03,.24,U)*(1.-FMath::SmoothStep(.51,1.,U))*Size;
+            const double Z=(24.+6.*Seed)*U*(1.45-.45*U);
+            Centre={7.+I*1.62+2.*Seed-13.*Fuel,-14.+I*5.+Seed*4.+U*(4.8*Draft+Seed*3.),
+                    -2.6+10.*Fuel+Z+(H-.5)*Fade*2.15};
+            Edge=FVector(.015,.21,0.)*Fade;
+        },6);
         // A single wavering thread appears as the glow vanishes. Motion
         // travels upward from the twig, thinning out beneath the chimney.
         const double Age=SecondsSinceImpact;
@@ -560,6 +662,136 @@ class FWLGLoft
             Centre={-.08*Z*FMath::Cos(W),Curl,-.55+Z};
             Edge=FVector(.28,1.,0.)*((.63+H*2.5)*(.88+.21*FMath::Cos(W*2.3)));
         });
+    }
+
+    // The shared Basket asset includes a baked splinter. Reuse its willow
+    // colours only. The loft needs one empty basket in both cooked and PIE.
+    static void MakeBasket(FDecor& D,const FPalette& P,const FVector& Position)
+    {
+        UStaticMesh* Source=Asset(TEXT("Basket"));
+        FPaint* Willow=Slot(Source,TEXT("M_HmWillow"));
+        FPaint* Cord=Slot(Source,TEXT("M_HmKnotted"));
+        FPaint* Paint[]={P.DarkWood ? P.DarkWood : P.Wood,Willow ? Willow : P.Wood,Cord ? Cord : P.Wood};
+        auto* Basket=D.Component<UProceduralMeshComponent>();
+        Basket->SetRelativeTransform(FTransform(Position)*D.Frame);
+        Basket->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Basket->SetGenerateOverlapEvents(false);
+        Basket->SetVisibleInRayTracing(false);
+        struct FBraid
+        {
+            TArray<FVector> V,N;
+            TArray<FVector2D> UV;
+            TArray<int32> I;
+        };
+        FBraid Reeds[3];
+        // The major axis of a flattened weaver follows the fixed guide.
+        // Duplicate the circumference seam for stable UVs and smooth normals.
+        TArray<FVector> Path;
+        auto Strand=[&](int Material,const FVector& Guide,double Depth,double Width,bool Loop)
+        {
+            FBraid& S=Reeds[Material];
+            constexpr int Sides=6;
+            const int Count=Path.Num();
+            double Length=0.;
+            for (int K=0;K<Count+int(Loop);++K)
+            {
+                const int Index=K%Count;
+                const int Prev=Index ? Index-1 : Loop ? Count-1 : 0;
+                const int Next=Index+1<Count ? Index+1 : Loop ? 0 : Count-1;
+                const FVector Axis=(Path[Next]-Path[Prev]).GetSafeNormal();
+                const FVector A=FVector::CrossProduct(Axis,Guide).GetSafeNormal();
+                const FVector B=FVector::CrossProduct(Axis,A);
+                if (K) Length+=FVector::Distance(Path[Index],Path[Prev]);
+                for (int J=0;J<=Sides;++J)
+                {
+                    const double Angle=J*(2.*UE_DOUBLE_PI/Sides);
+                    const FVector U=A*FMath::Cos(Angle),W=B*FMath::Sin(Angle);
+                    const int Q=S.V.Add(Path[Index]+U*Depth+W*Width);
+                    S.N.Add((U/Depth+W/Width).GetSafeNormal());
+                    S.UV.Emplace(double(J)/Sides,Length*.12);
+                    if (K && J) S.I.Append({Q-Sides-2,Q-1,Q,Q-Sides-2,Q,Q-Sides-1});
+                }
+            }
+            Path.Reset();
+        };
+        constexpr int Stakes=28;
+        auto Wall=[](double Angle,double Height,double Offset)
+        {
+            const double Scale=.76+.24*Height/31.;
+            return FVector((18.2*Scale+Offset)*FMath::Cos(Angle),
+                           (28.8*Scale+Offset)*FMath::Sin(Angle),Height);
+        };
+        // Willow uprights terminate inside the foot and top binding.
+        for (int J=0;J<Stakes;++J)
+        {
+            const double Angle=J*(2.*UE_DOUBLE_PI/Stakes);
+            for (double H : {1.5,15.,30.6}) Path.Add(Wall(Angle,H,0.));
+            Strand(0,FVector::ForwardVector,.42,.42,false);
+        }
+        for (int Row=0;Row<17;++Row)
+        {
+            for (int J=0;J<2*Stakes;++J)
+            {
+                const double Angle=J*(UE_DOUBLE_PI/Stakes);
+                const double H=2.72+1.62*Row+.095*FMath::Sin(3.*Angle+Row*.71);
+                const double Wave=.92*FMath::Cos(.5*UE_DOUBLE_PI*J)*(Row%2 ? -1. : 1.);
+                Path.Add(Wall(Angle,H,Wave));
+            }
+            Strand(Row==2 || Row==14 ? 0 : Row%4==0 ? 2 : 1,FVector::UpVector,.43,.98,true);
+        }
+        // A low oval bottom, concentric coils inside and a double rolled lip.
+        D.Bead(Paint[0],Position+FVector(0.,0.,1.24),{14.,22.5,1.24});
+        for (int J=1;J<=9;++J)
+        {
+            for (int K=0;K<32;++K)
+            {
+                const double A=K*(2.*UE_DOUBLE_PI/32.);
+                Path.Emplace(1.48*J*FMath::Cos(A),2.36*J*FMath::Sin(A),2.32);
+            }
+            Strand(J%2 ? 1 : 2,FVector::UpVector,1.24,.47,true);
+        }
+        for (double H : {1.35,29.8,31.2})
+        {
+            for (int J=0;J<2*Stakes;++J)
+                Path.Add(Wall(J*(UE_DOUBLE_PI/Stakes),H,0.));
+            Strand(H<31. ? 0 : 1,FVector::UpVector,1.35,1.35,true);
+        }
+        // A pair of arched handholds at the narrow ends. Two willow
+        // strands twist around one another and disappear into the rim.
+        for (double Side : {-1.,1.})
+        {
+            for (double Twist : {-1.,1.})
+            {
+                for (int K=0;K<=40;++K)
+                {
+                    const double A=K*(UE_DOUBLE_PI/40.);
+                    const double R=11.2+.65*Twist*FMath::Cos(10.*A);
+                    Path.Emplace(R*FMath::Cos(A),
+                                 Side*(22.3+6.6*FMath::Sin(A)+.65*Twist*FMath::Sin(10.*A)),
+                                 29.8+R*FMath::Sin(A));
+                }
+                Strand(Twist<0. ? 0 : 1,FVector::RightVector,.81,.81,false);
+            }
+            for (double End : {-1.,1.})
+                for (int J=0;J<3;++J)
+                {
+                    const double A=.17+.061*J;
+                    const FVector Centre(End*11.2*FMath::Cos(A),Side*(22.3+6.6*FMath::Sin(A)),29.8+11.2*FMath::Sin(A));
+                    for (int K=0;K<12;++K)
+                    {
+                        const double T=K*(2.*UE_DOUBLE_PI/12.);
+                        Path.Add(Centre+FVector(1.53*FMath::Cos(T),1.33*FMath::Sin(T),-.78*Side*FMath::Sin(T)));
+                    }
+                    Strand(2,FVector::UpVector,.34,.34,true);
+                }
+        }
+        for (int J=0;J<3;++J)
+        {
+            const auto& S=Reeds[J];
+            Basket->CreateMeshSection(J,S.V,S.I,S.N,S.UV,{},{},false);
+            Basket->SetMaterial(J,Paint[J]);
+        }
+        Basket->RegisterComponent();
     }
 
     // Two tapered pieces share one strip of bark on the underside of the
@@ -641,6 +873,7 @@ class FWLGLoft
                 C->CreateMeshSection(J,S.V,S.I,S.N,S.UV,{},{},false);
                 C->SetMaterial(J,Paint[J]);
             }
+            C->SetVisibility(false);
             C->RegisterComponent();
             Twig[Half]=C;
         }
@@ -649,7 +882,7 @@ class FWLGLoft
     void Stove(FDecor& D, const FPalette& P)
     {
         D.Model(Hood(P.Iron),FVector::ZeroVector);
-        D.Bar(P.Iron,{480.,0.,142.},{480.,0.,292.},12.);
+        D.Bar(P.Iron,{480.,0.,142.},{480.,0.,RoofHeight(85.)+7.},12.);
         for (double Z : {145.,152.,214.,261.})
             D.Bar(P.Black,{480.,0.,Z-2.},{480.,0.,Z+2.},14.);
         D.Bar(P.Steel,{480.,0.,144.},{480.,0.,145.5},14.8);
@@ -695,17 +928,17 @@ class FWLGLoft
             D.Group(I%3 ? D.Cube : D.Ball,I%4 ? P.Coal : P.Black,FTransform(R,FVector(X,Y,Z),Size*.01));
             D.Group(D.Cube,P.Coal,FTransform(R+FRotator(-9.,29.,18.),FVector(X-1.,Y+.5,Z+.6),Size*.008));
         }
-        CoalGlow = D.Model(D.Ball,{461.,0.,81.},0.,FVector(.11,.072,.054),P.Light);
+        CoalGlow = D.Model(D.Ball,{468.,0.,76.1},0.,FVector(.18,.24,.021),P.Light);
         CoalGlow->SetCastShadow(false);
         if (auto* Shader=LoadObject<FPaint>(nullptr,TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent.Widget3DPassThrough_Translucent")))
         {
             Flame.Build(D,Shader,false);
             Smoke.Build(D,Shader,true);
+            Cinders.Build(D,Shader,false,true);
         }
         Fire = D.Lamp({461.,0.,87.},2.9f,218.f,{1.f,.175f,.028f},6.f);
         D.Lamp({337.,-134.,271.},11.f,420.f,{1.f,.485f,.21f},37.f,true);
-        const FVector Basket(431.,102.,0.);
-        D.Model(EmptyBasket(Asset(TEXT("Basket"))),Basket,180.);
+        MakeBasket(D,P,{431.,102.,0.});
         MakeTwig(D,P);
     }
 
@@ -796,6 +1029,7 @@ public:
             if (auto* Skyline=Slot(Loft,TEXT("M_Loft_Dusk"))) Skyline->EnsureIsComplete();
         }
         Room(D,Loft);
+        Oven.Build(D,Slot(Loft,TEXT("M_Loft_Amber")));
         if (!Television.Build(Owner)) UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT television unavailable"));
         City.Build(D,Slot(Loft,TEXT("M_Loft_Dusk")));
         auto* Spare=D.Model(Desk,{512.,10.,0.},-180.);
@@ -813,6 +1047,8 @@ public:
         return true;
     }
 
+    FWLGTelevision& TV() { return Television; }
+    const FWLGTelevision& TV() const { return Television; }
     void DrawChat(UCanvas* Canvas) const { Monitors.DrawChat(Canvas); }
 
     void UpdateMonitors(const FWLGPrologue& Flow)
@@ -846,19 +1082,21 @@ public:
         return FTransform(R,At);
     }
 
-    void Tick(float Dt,float Coal,float TwigTime=100.f)
+    void Tick(float Dt,float Coal,float TwigTime=100.f,float Fuel=0.f)
     {
         if (!Set.IsValid()) return;
         Clock+=Dt;
+        Oven.Update(Clock);
         City.Update(Set.Get());
         Television.Tick(Dt);
         const float Age=TwigTime-FWLGPrologue::ImpactAt;
-        UpdateHearth(FMath::Clamp(Coal,0.f,1.f),Age);
+        UpdateHearth(FMath::Clamp(Coal,0.f,1.f),Age,FMath::Clamp(Fuel,0.f,1.f));
         if (!Twig[0].IsValid() || !Twig[1].IsValid()) return;
-        // On the return visit the basket is empty and the fire has been relit.
-        const bool Spent=Age>0.f && Coal>.01f;
-        for (auto& Piece:Twig) if (Piece->IsVisible()==Spent) Piece->SetVisibility(!Spent);
-        if (Spent) return;
+        // A single branch appears under the fingers as they close. There
+        // is no idle branch, including when the loft is revisited.
+        const bool ShowTwig=TwigTime>=FWLGPrologue::GrabAt && Age<.8f;
+        for (auto& Piece:Twig) if (Piece->IsVisible()!=ShowTwig) Piece->SetVisibility(ShowTwig);
+        if (!ShowTwig) return;
         const double T=TwigTime, Release=FWLGPrologue::ReleaseAt;
         const double D=FMath::Max(0.,T-FWLGPrologue::SnapAt);
         double Bend=96.*(1.-FMath::Exp(-4.65*D)*(FMath::Cos(10.*D)+.465*FMath::Sin(10.*D)));
@@ -894,11 +1132,13 @@ public:
         Set.Reset();
         Monitors = {};
         City = {};
+        Oven={};
         Fire.Reset();
         Window.Reset();
         CoalGlow.Reset();
         Flame={};
         Smoke={};
+        Cinders={};
         for (auto& Piece:Twig) Piece.Reset();
         Clock=0.f;
     }

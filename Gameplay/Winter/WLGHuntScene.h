@@ -41,7 +41,8 @@ class FWLGHuntScene
     FVector Echo[FWLGHunt::CallCount]{};
     bool AtBend = false, FramingDuck = false;
     FTransform Camp = FTransform::Identity, Dock = FTransform::Identity;
-    bool HasCamp = false, OwnsCursor = false, UseCamera = false;
+    bool HasCamp = false, UseCamera = false;
+    TWeakObjectPtr<APlayerController> ChoiceOwner;
     int32 Hover = -1;
     float VoiceTime = 0.f;
 
@@ -93,19 +94,29 @@ class FWLGHuntScene
         }
     }
 
+    // A skip may reveal the questions while Sequencer still owns the
+    // camera. The cursor therefore has a separate, shorter lifetime.
+    void EndChoice()
+    {
+        if (auto* PC=ChoiceOwner.Get(); PC && PC->GetWorld() && !PC->GetWorld()->bIsTearingDown)
+        {
+            PC->SetShowMouseCursor(false);
+            PC->SetInputMode(FInputModeGameOnly());
+        }
+        ChoiceOwner.Reset();
+        Hover=-1;
+    }
+
     void Unlock(bool AimAtBank)
     {
+        EndChoice();
+        bool BlendBack=false;
         if (auto* PC = Locked.Get())
         {
             PC->SetIgnoreMoveInput(false);
             if (!FramingDuck) PC->SetIgnoreLookInput(false);
             if (PC->GetWorld() && !PC->GetWorld()->bIsTearingDown)
             {
-                if (OwnsCursor)
-                {
-                    PC->SetShowMouseCursor(false);
-                    PC->SetInputMode(FInputModeGameOnly());
-                }
                 if (APawn* Pawn=PC->GetPawn())
                 {
                     if (AimAtBank && !FramingDuck && Pawn==Walker.Get())
@@ -116,19 +127,21 @@ class FWLGHuntScene
                     }
                     if (Camera.IsValid() && PC->GetViewTarget()==Camera.Get())
                     {
-                        PC->SetViewTarget(Pawn);
-                        Cut(PC);
+                        BlendBack=AimAtBank && !FramingDuck;
+                        if (BlendBack) PC->SetViewTargetWithBlend(Pawn,.32f,VTBlend_Cubic,0.f,true);
+                        else {PC->SetViewTarget(Pawn); Cut(PC);}
                     }
                 }
             }
         }
         if (auto* Lens=Camera.Get(); Lens && Lens->GetWorld() && !Lens->GetWorld()->bIsTearingDown)
-            Lens->Destroy();
+        {
+            if (BlendBack) Lens->SetLifeSpan(.42f);
+            else Lens->Destroy();
+        }
         Camera.Reset();
         Locked.Reset();
         FramingDuck = false;
-        OwnsCursor = false;
-        Hover = -1;
     }
 
     FWLGHunt::FInput Input(APlayerController* PC, bool InCut)
@@ -147,9 +160,9 @@ class FWLGHuntScene
         I.Move = Down(EKeys::Up) || Down(EKeys::Down);
         if (Quest.Step==S::Choose)
         {
-            if (!PC->ShouldShowMouseCursor() && !OwnsCursor)
+            if (!PC->ShouldShowMouseCursor() && !ChoiceOwner.IsValid())
             {
-                OwnsCursor = true;
+                ChoiceOwner = PC;
                 PC->SetShowMouseCursor(true);
                 PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
             }
@@ -197,7 +210,7 @@ class FWLGHuntScene
         }
         void Rect(double X,double Y,double W,double H,unsigned V) const
         {
-            C->K2_DrawTexture(nullptr,{X,Y},{W,H},{0.,0.},{1.,1.},Color(V),BLEND_Translucent);
+            FWLGIceRim::Wash(C,{X,Y},{W,H},Color(V),W>10.*H ? .065 : .13);
         }
         void Label(const TCHAR* T,double X,double Y,double H,double W,unsigned V,bool Center,bool Back=false) const
         {
@@ -208,7 +221,7 @@ class FWLGHuntScene
             // Match WLGStream::Text's pixel snapping and font for the unwrapped title.
             const float DPI = C->Canvas->GetDPIScale();
             const int32 Points = FMath::Max(1,FMath::RoundToInt(H*.64));
-            const FSlateFontInfo Font(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+            const FSlateFontInfo Font=WLGStream::CaptionFont(Points);
             const FString Translated=WLGWords::Game(Prefix);
             const WLGStream::FLine Line(FVector2D::ZeroVector,FStringView(Translated),Font,FLinearColor::White);
             return (FMath::RoundToDouble(X*DPI)+Line.GetTextSize(DPI).X)/DPI;
@@ -305,8 +318,9 @@ public:
         if (!Active() && Quest.Step!=S::Safe) return;
         UWorld* World = Pawn->GetWorld();
         const FVector P = Pawn->GetActorLocation();
-        if (Talking() && !InCut) Lock(PC,Pawn);
         const S Before = Quest.Step;
+        const bool Advance=WLGRecordings::Bank().Advance && Quest.Dialogue();
+        if (Talking() && !InCut && !(Advance && Before==S::Instructions)) Lock(PC,Pawn);
         VoiceTime = FMath::Max(0.f,VoiceTime-Dt);
         auto I = Input(PC,InCut);
         if (Before==S::Lead) I.ReadPoster=FWLGForestStops::Reading(Pawn);
@@ -360,14 +374,20 @@ public:
                        *Pawn->GetActorLocation().ToString(),int32(PC->IsMoveInputIgnored()));
             }
         }
-        if (WLGRecordings::Bank().Advance && (Quest.Line()>=0 || Before==S::Question || Before==S::Yes || Before==S::Invite))
+        I.Advance=Advance;
+        if (Advance)
         {
-            Quest.Age=10.f;
+            Voice.StopSpeech(); // The procedural fallback is outside the WAV bank.
             VoiceTime=0.f;
         }
         Quest.Tick(Dt,I);
         if (Before!=Quest.Step)
         {
+            if (Before==S::Choose)
+            {
+                EndChoice();
+                if (VoiceTime>0.f) WLGRecordings::StopSpeech();
+            }
             const int32 Line = Quest.Line();
             if (Line>=0)
             {
@@ -375,7 +395,8 @@ public:
                 if (!WLGRecordings::Say(World,Takes[Line])) Voice.Speak(World,Line);
                 VoiceTime = FWLGRangerVoice::Duration(Line);
             }
-            if (Quest.Step==S::Choose && Quest.Asked!=0) WLGRecordings::Say(World,16);
+            if (Quest.Step==S::Choose && Quest.Asked!=0 && WLGRecordings::Say(World,16))
+                VoiceTime=FWLGHunt::PromptSeconds;
             if (Quest.Step==S::Question) WLGRecordings::Say(World,22);
             if (Quest.Step==S::Yes) WLGRecordings::Say(World,23);
             if (Quest.Step==S::Invite) WLGRecordings::Say(World,24);
@@ -441,7 +462,7 @@ public:
             {
                 Offscreen = Pt.X<0. || Pt.X>L.W;
                 Pt.X = FMath::Clamp(Pt.X,L.W*.08,L.W*.92);
-                Pt.Y = FMath::Clamp(Pt.Y,L.H*.19,L.H*.79);
+                Pt.Y = FMath::Clamp(Pt.Y,Pt.X<L.W*.47 ? L.H*.27 : L.H*.19,L.H*.79);
             }
             else
             {
@@ -463,7 +484,7 @@ public:
                 const FVector Source=Echo[Quest.Calls-1]+
                     (Quest.Calls==1 ? FVector(-85.,-55.,184.) : FVector(0.,0.,114.));
                 const bool On=PC && PC->ProjectWorldLocationToScreen(Source,At,true) &&
-                    At.X>L.W*.07 && At.X<L.W*.93 && At.Y>L.H*.12 && At.Y<L.H*.88;
+                    At.X>L.W*.07 && At.X<L.W*.93 && At.Y>L.H*(At.X<L.W*.47 ? .29 : .12) && At.Y<L.H*(At.X>L.W*.64 ? .79 : .88);
                 if (!On) At=Pt;
                 const double Pulse=FMath::Fmod(double(Quest.Age),3.3);
                 for (int I=0; I<3; ++I)

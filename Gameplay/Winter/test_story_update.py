@@ -92,21 +92,31 @@ int main() {
     for (double dt : {1./24,1./60,1./144}) {
         FWLGPrologue p;
         using B=FWLGPrologue::EBeat;
+        using L=FWLGPrologue::ELine;
+        p.To(B::Warm); p.T=.65f;
+        p.Advance(); p.Tick(dt,{});
+        assert(p.Beat==B::Warm && p.T<.70f && p.Line()==L::None);
+        for(int i=0;i<1.5/dt && p.Beat==B::Warm;i++) p.Tick(dt,{});
+        assert(p.Beat==B::Basket && !p.Hold());
         p.To(B::Splinter); p.T=p.LogsAt;
         p.Advance(); p.Tick(dt,{});
+        assert(p.Beat==B::Splinter && p.T<p.LogsAt+.05f && p.Line()==L::None);
+        for(int i=0;i<2/dt && p.Beat==B::Splinter;i++) p.Tick(dt,{});
         assert(p.Beat==B::Desk && p.T==0 && p.Hold());
         p.To(B::Broadcast); p.T=p.WarnAt;
-        p.Advance(); p.Tick(dt,{});
-        assert(p.Answer);
-        p.T=p.BotsAt;
-        for(int i=0;i<3;i++){ p.Advance(); p.Tick(dt,{}); }
+        for(L expected:{L::Bots,L::Funny,L::Bye,L::None}) {
+            p.Advance(); p.Tick(dt,{});
+            assert(p.Answer && p.Line()==expected);
+        }
+        assert(p.PlayingShot() && p.T<p.WarnAt+.2f);
+        for(int i=0;i<7/dt && p.PlayingShot();i++) p.Tick(dt,{});
         assert(p.Beat==B::Radio && !p.HasRadio);
         p.Advance(); p.Tick(dt,{true,true,false});
         assert(p.HasRadio && p.Beat==B::Door);
         p.To(B::Meeting);
         for(int i=0;i<7;i++){ p.Advance(); p.Tick(dt,{}); }
-        assert(p.Beat==B::Meeting && p.T>=p.HitchAt && p.T<p.PullAt);
-        for(int i=0;i<6/dt;i++) p.Tick(dt,{});
+        assert(p.Beat==B::Meeting && p.ClearingTime()<.32f && p.Line()==L::None);
+        for(int i=0;i<13/dt;i++) p.Tick(dt,{});
         assert(!p.Active());
         FWLGKnock k;
         k.Hits=3; k.Time=0;

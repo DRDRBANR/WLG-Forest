@@ -246,7 +246,7 @@ struct PaintProbe {
 };
 static void panel() {
     FWLGHunt h;
-    for (WLGHuntPanel::FLayout layout : {WLGHuntPanel::FLayout(800,600),{1280,720},{2560,1080}})
+    for (WLGHuntPanel::FLayout layout : {WLGHuntPanel::FLayout(800,600),{1280,720},{1920,1080},{2560,1080}})
     for (S step : {S::Gift,S::Question,S::Yes,S::Invite,S::Lead,S::Bait,S::Practice,
                   S::Search,S::Listen,S::Follow,S::Encounter,S::Reversal,S::Chase,S::Carry,S::Safe,S::Done}) {
         h.Step=step;
@@ -259,7 +259,7 @@ static void panel() {
             CHECK(p.titleH>36.*layout.K);
         }
         else if (step!=S::Done && step!=S::Question && step!=S::Yes && step!=S::Invite) {
-            CHECK(p.cardX==layout.W-359*layout.K && p.cardY==18*layout.K);
+            CHECK(p.cardX==18*layout.K && p.cardY==45*layout.K);
             CHECK(p.cardWidth==341*layout.K && p.cardHeight<=77*layout.K);
         }
         if (h.Lesson()) {
@@ -305,12 +305,38 @@ static void panel() {
                 PaintProbe frame;
                 h.Age=t;
                 WLGHuntPanel::Paint(frame,layout,h);
-                CHECK(frame.strokes==2 && frame.cardX>x && frame.cardY<y);
+                CHECK(frame.strokes==2 && frame.cardX<x && frame.cardY<y);
                 x=frame.cardX; y=frame.cardY;
             }
-            CHECK(std::abs(x-layout.W+359.*layout.K)<.01 && std::abs(y-18.*layout.K)<.01);
+            CHECK(std::abs(x-18.*layout.K)<.01 && std::abs(y-45.*layout.K)<.01);
         }
     }
+    for (WLGHuntPanel::FLayout l : {WLGHuntPanel::FLayout(800,600),{1024,768},{1280,720},{1920,1080}}) {
+        h.Step=S::Choose;
+        CHECK(l.TalkY(h)==l.Y && l.Y+204.*l.K<l.H);
+        for(int i=0;i<2;++i) {
+            double y=l.Y+l.RowTop(i)*l.K;
+            for(double x:{l.X+21.*l.K,l.W*.5,l.X+755.*l.K}) {
+                CHECK(l.Pick(x,y+l.K)==i && l.Pick(x,y+45.*l.K)==i);
+                CHECK(l.Pick(x,y-l.K)==-1 && l.Pick(x,y+47.*l.K)==-1);
+            }
+            CHECK(l.Pick(l.X+19.*l.K,y+23.*l.K)==-1);
+            CHECK(l.Pick(l.X+757.*l.K,y+23.*l.K)==-1);
+        }
+        WLGHuntPanel::FTaskCorner enter(l.W,l.H),settled(l.W,l.H);
+        enter.Notify(0.); settled.Notify(1.);
+        CHECK(enter.X<0. && settled.X==18.*l.K && settled.Y==45.*l.K);
+    }
+    h.Calls=1; h.Held=false; h.Age=.61f;
+    for(S step:{S::Practice,S::Listen,S::Follow,S::Encounter,S::Chase}) {
+        h.Step=step;
+        CHECK(WLGHuntPanel::CallPulse(h)==0.);
+    }
+    h.Step=S::Search;
+    CHECK(WLGHuntPanel::CallPulse(h)>.99);
+    h.Held=true; CHECK(WLGHuntPanel::CallPulse(h)==0.);
+    h.Held=false; h.Calls=FWLGHunt::CallCount; CHECK(WLGHuntPanel::CallPulse(h)==0.);
+    h.Calls=2; h.Age=1.22f; CHECK(WLGHuntPanel::CallPulse(h)<.01);
 }
 int main(int argc, char** argv) {
     CHECK(argc==2);

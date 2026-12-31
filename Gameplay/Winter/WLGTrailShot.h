@@ -16,7 +16,7 @@ public:
     bool Offered=false, Tried=false;
     bool Active() const { return Kind!=EKind::None; }
     bool Seated() const { return Kind==EKind::Seat; }
-    bool Line() const { return Seated() && Age>=Speech && Age<Exit; }
+    bool Line() const { return Seated() && (Saying==1 || Saying==2); }
     double Effort() const
     {
         if (!Seated()) return 0.;
@@ -32,10 +32,19 @@ public:
     bool Begin(APlayerController* PC,APawn* Pawn,EKind Mode,const FTransform& Frame)
     {
         if (Active() || PC->GetViewTarget()!=Pawn) return false;
-        FActorSpawnParameters Params;
-        Params.ObjectFlags|=RF_Transient;
-        Camera=Pawn->GetWorld()->SpawnActor<ACameraActor>(Params);
-        if (!Camera.IsValid()) return false;
+        if (Mode==EKind::Seat)
+        {
+            FActorSpawnParameters Params;
+            Params.ObjectFlags|=RF_Transient;
+            Camera=Pawn->GetWorld()->SpawnActor<ACameraActor>(Params);
+            if (!Camera.IsValid()) return false;
+        }
+        else
+        {
+            // Stay in the player's eyes for both reveals.
+            LensComponent=Pawn->FindComponentByClass<UCameraComponent>();
+            if (LensComponent.IsValid()) BaseLens=LastLens=LensComponent->FieldOfView;
+        }
         Controller=PC;
         Walker=Pawn;
         Kind=Mode;
@@ -43,6 +52,8 @@ public:
         Tried|=Seated();
         Anchor=Frame;
         Age=0.;
+        Saying=0; SaidAt=0.; Exit=9.95;
+        DryerCaption=true;
         Pose={};
         Foot=Pawn->GetActorTransform();
         Look=PC->GetControlRotation();
@@ -57,10 +68,13 @@ public:
             M->StopMovementImmediately();
             M->DisableMovement();
         }
-        Camera->GetCameraComponent()->bConstrainAspectRatio=false;
-        FrameView(PC,Pawn);
-        PC->SetViewTarget(Camera.Get());
-        if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+        if (Camera.IsValid())
+        {
+            Camera->GetCameraComponent()->bConstrainAspectRatio=false;
+            FrameView(PC,Pawn);
+            PC->SetViewTarget(Camera.Get());
+            if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+        }
         UE_LOG(LogTemp,Display,TEXT("WLG_TRAIL start kind=%d anchor=%s"),int32(Kind),*Frame.GetLocation().ToString());
         return true;
     }
@@ -68,22 +82,37 @@ public:
     void Tick(APlayerController* PC,APawn* Pawn,float Dt,bool Skip)
     {
         if (!Active()) return;
-        if (Controller.Get()!=PC || Pawn!=Walker.Get() || !Camera.IsValid() || PC->GetViewTarget()!=Camera.Get())
+        if (Controller.Get()!=PC || Pawn!=Walker.Get() ||
+            (!Seated() ? PC->GetViewTarget()!=Pawn : !Camera.IsValid() || PC->GetViewTarget()!=Camera.Get()))
         { End(); return; }
         const double Was=Age;
         Age+=FMath::Min(.1,double(Dt));
         if (Seated())
         {
-            if (Was<Speech && Age>=Speech)
+            if ((!Saying && Age>=Speech) ||
+                (Line() && (Skip || Age-SaidAt>=(Saying==1 ? 3.05 : 3.67))))
             {
-                if (!WLGRecordings::Play(Pawn->GetWorld(),TEXT("VO_12c"),WLGSoundMix::Voice))
-                    Chatter.Murmur(Pawn->GetWorld(),5.65f,3);
+                ++Saying;
+                SaidAt=Age;
+                Chatter.Reset();
+                if (Line())
+                {
+                    const TCHAR* Key=Saying==1 ? TEXT("VO_12d") : TEXT("VO_12e");
+                    if (!WLGRecordings::Play(Pawn->GetWorld(),Key,WLGSoundMix::Voice))
+                        Chatter.Murmur(Pawn->GetWorld(),Saying==1 ? 2.65f : 3.18f,Saying);
+                }
+                else
+                {
+                    // Finish the return move even if both phrases were dismissed.
+                    LeaveFrom=FMath::SmoothStep(3.12,4.32,Age);
+                    Exit=Age+.42;
+                }
             }
-            if (Skip && Was>=Speech) { Age=FMath::Max(Age,Exit); Chatter.Reset(); }
             Chatter.Tick(Dt);
             if ((Was<1.17 && Age>=1.17) || (Was<2.22 && Age>=2.22)) Chatter.Chime(Pawn->GetWorld());
         }
-        if (Age>=(Seated() ? Exit+1.12 : Kind==EKind::Mill ? 3.35 : 2.45) || (Skip && !Seated()))
+        if (Kind==EKind::Dryer && Skip) DryerCaption=false;
+        if (Age>=(Seated() ? Exit+1.12 : Kind==EKind::Mill ? 3.35 : 2.65))
         { End(); return; }
         FrameView(PC,Pawn);
     }
@@ -104,7 +133,13 @@ public:
         {
             PC->SetIgnoreLookInput(false);
             PC->SetIgnoreMoveInput(false);
-            if (PC->GetPawn() && PC->GetViewTarget()==Camera.Get() && !PC->GetWorld()->bIsTearingDown)
+            if (!Seated() && PC->GetPawn()==Pawn)
+            {
+                PC->SetControlRotation(Look);
+                if (LensComponent.IsValid() && FMath::IsNearlyEqual(LensComponent->FieldOfView,LastLens))
+                    LensComponent->SetFieldOfView(BaseLens);
+            }
+            else if (Camera.IsValid() && PC->GetPawn() && PC->GetViewTarget()==Camera.Get() && !PC->GetWorld()->bIsTearingDown)
             {
                 if (PC->GetPawn()==Pawn) PC->SetControlRotation(Look);
                 PC->SetViewTarget(PC->GetPawn());
@@ -114,7 +149,7 @@ public:
         if (auto* C=Camera.Get(); C && C->GetWorld() && !C->GetWorld()->bIsTearingDown) C->Destroy();
         UE_LOG(LogTemp,Display,TEXT("WLG_TRAIL end kind=%d age=%.2f"),int32(Kind),Age);
         Kind=EKind::None;
-        Camera.Reset(); Controller.Reset(); Walker.Reset();
+        LensComponent.Reset(); Camera.Reset(); Controller.Reset(); Walker.Reset();
     }
 
     void Draw(UCanvas* C) const
@@ -122,18 +157,22 @@ public:
         const double W=C->SizeX,H=C->SizeY;
         if (Line())
         {
-            WLGStream::Text(C,TEXT("Чатерсы   •   Денис, ты тяжёлый, а малютки —"),
-                            {W*.5,H*.795},H*.036,W*.88,WLGStream::Mint,true,true);
-            WLGStream::Text(C,TEXT("иди пешком, а сани для брёвен оставим."),
-                            {W*.5,H*.843},H*.036,W*.88,WLGStream::Snow,true,true);
+            WLGStream::Text(C,Saying==1 ? TEXT("Денис, ты тяжёлый, а мы малютки!") :
+                            TEXT("Ты иди пешком, а сани мы для брёвен побережём!"),
+                            {W*.5,H*.877},H*.036,W*.83,WLGStream::Snow,true,true);
         }
-        else if (Kind==EKind::Dryer)
-            WLGStream::Text(C,TEXT("Ах, вот где она!"),{W*.5,H*.81},H*.036,W*.85,WLGStream::Snow,true,true);
+        else if (Kind==EKind::Dryer && DryerCaption)
+            WLGStream::Text(C,TEXT("Ах, вот где она!"),{W*.5,H*.877},H*.036,W*.85,WLGStream::Snow,true,true);
         else if (Offered)
-            WLGStream::Text(C,TEXT("[ E ]   Сесть в сани"),{W*.5,H*.79},H*.037,W*.84,WLGStream::Snow,true,true);
+            WLGStream::Text(C,TEXT("[ E ]   Сесть в сани"),{W*.5,H*.812},H*.037,W*.42,WLGStream::Snow,true,true);
     }
 private:
-    static constexpr double Speech=3.23, Exit=9.28;
+    static constexpr double Speech=3.23;
+    double Exit=9.95, SaidAt=0., LeaveFrom=0.;
+    int Saying=0;
+    bool DryerCaption=true;
+    TWeakObjectPtr<UCameraComponent> LensComponent;
+    float BaseLens=85.f, LastLens=85.f;
     EKind Kind=EKind::None;
     double Age=0.;
     EMovementMode Prior=MOVE_Walking;
@@ -149,23 +188,24 @@ private:
     {
         FVector Eye,Aim;
         double Lens=55.;
-        if (Kind==EKind::Dryer)
+        if (!Seated())
         {
-            // Film the folded prop from its open side, clear of the trunk.
-            const double U=FMath::SmoothStep(0.,2.55,Age);
-            Aim=FWLGForestStops::Rack();
-            Eye=Aim+FRotator(0.,-145.,0.).RotateVector({237.-49.*U,76.-60.*U,56.-19.*U});
-            Lens=55.-5.*U;
-        }
-        else if (Kind==EKind::Mill)
-        {
-            // Both shots are inside the actual gate, along the open aisle.
-            const bool Detail=Age>=1.68;
-            const double U=FMath::SmoothStep(0.,1.68,Detail ? Age-1.68 : Age);
-            Eye=Anchor.TransformPosition(Detail ? FVector(410.-22.*U,-34.-17.*U,123.) :
-                FVector(654.-60.*U,48.-66.*U,169.));
-            Aim=Anchor.TransformPosition(Detail ? FVector(286.,-73.,110.) : FVector(266.,-24.,126.));
-            Lens=Detail ? 39. : 65.;
+            const bool Lock=Kind==EKind::Mill;
+            const double T=Lock ? Age*(2.65/3.35) : Age;
+            const double LookAt=FMath::SmoothStep(0.,.93,T)*(1.-FMath::SmoothStep(1.63,2.65,T));
+            const FVector Target=Lock ? Anchor.TransformPosition(FVector(286.,-73.,110.)) : Anchor.GetLocation();
+            const FRotator To=(Target-Pawn->GetPawnViewLocation()).Rotation();
+            PC->SetControlRotation(Look+(To-Look).GetNormalized()*LookAt);
+            if (LensComponent.IsValid())
+            {
+                // A settings change made while paused takes precedence.
+                if (!FMath::IsNearlyEqual(LensComponent->FieldOfView,LastLens))
+                    BaseLens=LensComponent->FieldOfView;
+                const double Zoom=FMath::SmoothStep(.33,1.22,T)*(1.-FMath::SmoothStep(1.52,2.56,T));
+                LastLens=float(BaseLens*(1.-(Lock ? .57 : .115)*Zoom));
+                LensComponent->SetFieldOfView(LastLens);
+            }
+            return;
         }
         else
         {
@@ -181,7 +221,8 @@ private:
             const double Yaw=Foot.Rotator().Yaw+Sit*FMath::FindDeltaAngleDegrees(Foot.Rotator().Yaw,Anchor.Rotator().Yaw);
             PC->SetControlRotation(FRotator(0.,Yaw,0.));
             Pawn->SetActorLocationAndRotation(Here,FRotator(0.,Yaw,0.),false);
-            const double Reverse=FMath::SmoothStep(3.12,4.32,Age)*(1.-FMath::SmoothStep(8.35,9.36,Age));
+            const double Reverse=Saying<3 ? FMath::SmoothStep(3.12,4.32,Age) :
+                LeaveFrom*(1.-FMath::SmoothStep(SaidAt,Exit+.72,Age));
             Eye=Anchor.TransformPositionNoScale({134.+264.*Reverse,475.-190.*Reverse,169.+18.*Reverse});
             Aim=Anchor.TransformPositionNoScale({147.-53.*Reverse,0.,114.});
             Lens=62.-6.*Reverse;

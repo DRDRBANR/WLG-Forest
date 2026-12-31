@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "WLGJuiceScene.h"
+#include "WLGCabinFire.h"
+#include "WLGComputer.h"
+#include "WLGCabinDoor.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -20,6 +23,8 @@ class FWLGCabin
 {
     TWeakObjectPtr<AActor> Set;
     FWLGJuiceScene Scene;
+    FWLGCabinFire Fire;
+    FWLGCabinDoor Front;
     FTransform Frame=FTransform::Identity;
 
 
@@ -37,13 +42,15 @@ class FWLGCabin
         auto* C=Part<UBoxComponent>();
         C->SetRelativeLocationAndRotation(P,FRotator(0.,Yaw,0.));
         C->SetBoxExtent(Size*.5);
+        // Room, porch, and both wooden steps. Keep weather outside.
+        if (P.Z+Size.Z*.5<=0.) C->ComponentTags.Add(TEXT("WLG_CabinFloor"));
         C->SetGenerateOverlapEvents(false);
         C->SetCollisionProfileName(TEXT("BlockAll"));
         C->SetCanEverAffectNavigation(false);
         C->RegisterComponent();
     }
 
-    void Lamp(FVector P, float Cd, float Radius, FLinearColor Color, bool Shadow=false)
+    UPointLightComponent* Lamp(FVector P, float Cd, float Radius, FLinearColor Color, bool Shadow=false)
     {
         auto* L=Part<UPointLightComponent>();
         L->SetRelativeLocation(P);
@@ -54,11 +61,16 @@ class FWLGCabin
         L->SetCastShadows(Shadow);
         L->SetSourceRadius(9.f);
         L->RegisterComponent();
+        return L;
     }
 
 public:
+    FWLGComputer Computer;
     void Reset()
     {
+        Computer.Reset();
+        Fire=FWLGCabinFire{};
+        Front.Reset();
         Scene.Reset();
         if (auto* A=Set.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
         Set.Reset();
@@ -102,7 +114,7 @@ public:
         if (!World || !Cabin || !Mesh || !Panel) return false;
 #if WITH_EDITOR
         TArray<UTexture*> Images;
-        for (const TCHAR* Name : {TEXT("T_Cabin_Timber"),TEXT("T_Loft_Grain")})
+        for (const TCHAR* Name : {TEXT("T_Cabin_Timber"),TEXT("T_Loft_Grain"),TEXT("T_Cabin_Floor")})
         {
             const FString Path=FString::Printf(TEXT("/Game/WLG_Story/Props/Cabin/SM_WLG_Cabin/Textures/%s.%s"),Name,Name);
             if (auto* Image=LoadObject<UTexture2D>(nullptr,*Path)) Images.Add(Image);
@@ -142,7 +154,7 @@ public:
             Block({420,S*215,144},{28,280,288});
             Block({504,S*248,107},{157,24,214});
         }
-        Block({511,92,104},{148,12,208});
+        Front.Build(A,Cabin);
         // Stove, screened WC, shelves, bench, skis. Keep the runner flat.
         Block({-320,182.5,118},{168,281,236});
         auto* Leaf=Part<UStaticMeshComponent>();
@@ -176,7 +188,7 @@ public:
             Lamp({4,S*308,172},10,410,Frost);
         }
         Lamp({-203,61,195},6,310,Gold);
-        Lamp({-263,-110,58},9,268,{1.f,.24f,.045f});
+        Fire.Build(A,Lamp({-263,-110,58},9,268,{1.f,.24f,.045f}));
         Lamp({-95,-292,92},5,235,Gold);
         Lamp({91,310,100},4,195,Gold);
         Lamp({-323,119,164},3,175,Gold);
@@ -190,6 +202,7 @@ public:
         C->SetRelativeLocationAndRotation({-313,255,0},FRotator(0.,-110.,0.));
         C->RegisterComponent();
         Scene.Init(Frame,Leaf,C,Mesh);
+        Computer.Build(A,Cabin);
         return true;
     }
 
@@ -222,9 +235,13 @@ public:
     const FWLGKnock& Action() const { return Scene.State(); }
     const FTransform* HandleGrip() const { return Scene.HandleGrip(); }
     FVector Porch() const { return Frame.TransformPosition({589.,0.,120.}); }
-    bool Draw(UCanvas* Canvas) const { return Scene.Draw(Canvas); }
-    void Tick(APlayerController* PC,APawn* Pawn,float Dt,bool Free,bool Down,bool Pressed)
+    bool Draw(UCanvas* Canvas) const { return Scene.Draw(Canvas) || Front.Draw(Canvas); }
+    void Tick(APlayerController* PC,APawn* Pawn,float Dt,bool Free,bool Down,bool Pressed,
+              bool FrontFree=false,bool FrontEdge=false)
     {
-        if (Ready() || Scene.State().Playing()) Scene.Tick(PC,Pawn,Dt,Free,Down,Pressed);
+        if (Pawn) Fire.Tick(Dt,Pawn->GetActorLocation());
+        const bool Used=Front.Tick(Frame,PC,Pawn,Dt,FrontFree,FrontEdge);
+        if (Ready() || Scene.State().Playing())
+            Scene.Tick(PC,Pawn,Dt,Free && !Used,Down && !Used,Pressed && !Used);
     }
 };

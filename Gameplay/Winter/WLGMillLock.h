@@ -1,19 +1,38 @@
 #pragma once
 
-// One timeline for input, Foley and the two flyers. Only the second flyer
+// One mechanical timeline for input, Foley and the two flyers. Only the second flyer
 // can release the latch. A correct-looking input from Denis is still a gag.
 struct FWLGMillLock
 {
     enum class EPhase { Idle, Denis, Chat, Done };
-    static constexpr double Interval=2., Arrival=4.10, Bonk=5., Unlock=6.70, Finish=7.50;
+    static constexpr double Interval=2.;
+    // Denis keeps his two-second cadence. The Chatter gets quicker with
+    // each fresh pick. Audio, pose and badge all read the same five marks.
+    static constexpr double Snaps[]={1.68,2.95,4.07,5.08,6.00};
+    static constexpr int Tries=sizeof(Snaps)/sizeof(Snaps[0]);
+    static constexpr double LastSnap=Snaps[Tries-1], Arrival=LastSnap+.10,
+                            Bonk=LastSnap+1., TakeOver=Bonk+.72,
+                            Unlock=Bonk+1.70, Finish=Unlock+1.04;
     static constexpr int OfferAfter=8; // Eight two-second attempts before the handoff.
     static constexpr float MaxStep=.15f;
     static constexpr double Lines[]={2.10,3.04,4.08,5.06};
     EPhase Phase=EPhase::Idle;
     double Time=0., Cycle=0., Axis=0., Turn=0.;
     int Broken=0, ChatBroken=0;
+    // The four protests can be advanced without moving the mechanism or
+    // the camera. Cancelling an attempt must not rewind the voice track.
+    double SpeechTime=0.;
+    int CurrentVoice=-1;
     bool Active() const { return Phase==EPhase::Denis || Phase==EPhase::Chat; }
     bool Offer() const { return Phase==EPhase::Denis && Broken>=OfferAfter; }
+
+    double SinceSnap() const { return ChatBroken ? Time-Snaps[ChatBroken-1] : -1.; }
+    int Attempt() const { return ChatBroken<Tries ? ChatBroken+1 : Tries; }
+    int ShownAttempt() const
+    {
+        return ChatBroken && SinceSnap()<.28 ? ChatBroken : Attempt();
+    }
+    bool DashaInFrame() const { return Time>=Arrival+.44; }
 
     struct FEvents
     {
@@ -28,12 +47,13 @@ struct FWLGMillLock
     {
         if (Phase==EPhase::Done) return;
         Phase=EPhase::Idle;
+        CurrentVoice=-1;
         Time=Broken*Interval;
         Cycle=Axis=Turn=0.;
         ChatBroken=0;
     }
 
-    FEvents Tick(double Dt, bool Start, bool Exit, bool Give, double Shift, bool Twist)
+    FEvents Tick(double Dt, bool Start, bool Exit, bool Give, double Shift, bool Twist, bool Advance=false)
     {
         FEvents Out;
         if (Phase==EPhase::Done) return Out;
@@ -61,10 +81,16 @@ struct FWLGMillLock
             double Error=Axis-(Broken%2 ? -.42 : .48);
             double Limit=.4+.6/(1.+8.*Error*Error);
             Turn+=Clamp((Twist ? Limit : 0.)-Turn,-Dt*4.5,Dt*3.2);
-            const double Before=Time;
             Time+=Dt;
+            const double BeforeSpeech=SpeechTime;
+            if (Advance && Caption()>=0)
+            {
+                if (CurrentVoice==3) CurrentVoice=-1;
+                else SpeechTime=Lines[CurrentVoice+1];
+            }
+            else SpeechTime+=Dt;
             for (int I=0;I<4;++I)
-                if (Before<Lines[I] && Time>=Lines[I]) Out.Voice=I;
+                if (BeforeSpeech<Lines[I] && SpeechTime>=Lines[I]) CurrentVoice=Out.Voice=I;
             Cycle=Time-Broken*Interval;
             if (Cycle+1.e-7>=Interval)
             {
@@ -79,7 +105,7 @@ struct FWLGMillLock
         const double Before=Time;
         Time+=Dt;
         auto Crossed=[&](double Mark){ return Before<Mark && Time>=Mark; };
-        if (ChatBroken<2 && Crossed(Interval*(ChatBroken+1)))
+        if (ChatBroken<Tries && Crossed(Snaps[ChatBroken]))
         {
             ++ChatBroken;
             Out.Snap=true;
@@ -92,8 +118,7 @@ struct FWLGMillLock
 
     int Caption() const
     {
-        if (Phase!=EPhase::Denis || Time<Lines[0] || Time>6.48) return -1;
-        return Time<Lines[1] ? 0 : Time<Lines[2] ? 1 : Time<Lines[3] ? 2 : 3;
+        return Phase==EPhase::Denis && SpeechTime<=6.48 ? CurrentVoice : -1;
     }
 private:
     static double Clamp(double V,double Lo,double Hi) { return V<Lo ? Lo : V>Hi ? Hi : V; }

@@ -8,16 +8,41 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 
-// A handful of partners from the outdoor dance follow Denis over the sofa.
+// One guide and one guest per outdoor waltz pair. Keep the animated gold
+// guests on the guest rig and give each of them a violet partner here.
 class FWLGWhiteout
 {
-    static constexpr int32 GoldCount = 6;
-    static constexpr int32 Count = GoldCount + 2;
+public:
+    static constexpr int32 Count=24;
+    static bool VioletGuest(int32 I) { return I%3!=0 && I%2!=0; }
+
+    // Shared loft-local path. Pass through the real opening above the tow
+    // team, turn before the partition, then follow Denis along the TV aisle.
+    static FVector Hall(int32 I,double Side,double Time,const FVector& Player,double& Size)
+    {
+        const int32 Row=I/3, Lane=I%3-1;
+        const double T=Time-.23*Row-.045*(I%3);
+        Size=FMath::SmoothStep(0.,.24,T);
+        const double In=FMath::SmoothStep(0.,1.83,T);
+        const double Bend=FMath::SmoothStep(.93,3.18,T);
+        const double Join=FMath::SmoothStep(2.77,4.95,T);
+        const double A=Time*(.78+.039*I)+2.399963*I;
+        const double Follow=FMath::Clamp(.64*(Player.X+24.),-42.,138.);
+        const FVector Aisle(63.-26.*Row+Follow+Side*8.+8.*FMath::Sin(A),
+            309.+44.*Lane+Side*10.+7.*FMath::Cos(A),
+            (Lane==0 ? 203. : 181.+15.*Lane)+Side*8.+16.*FMath::Sin(A*1.41));
+        const FVector Turn(-502.+272.*In+51.*Bend+10.*Lane*Bend,
+            FMath::Lerp(28.*Lane+Side*7.,Aisle.Y,Bend),
+            178.+12.*Lane+Side*6.+8.*In*FMath::Sin(A));
+        return FMath::Lerp(Turn,Aisle,Join);
+    }
+
+private:
     TWeakObjectPtr<AActor> Rig;
     TWeakObjectPtr<APawn> Walker;
     TWeakObjectPtr<UStaticMeshComponent> Wings[Count];
     TWeakObjectPtr<UPointLightComponent> Glow;
-    double Clock=0., IndoorTime=0.;
+    double Clock=0.;
     bool Failed=false;
 
     static UStaticMesh* Ember(const TCHAR* Id)
@@ -59,7 +84,7 @@ class FWLGWhiteout
             auto* C = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
             C->SetupAttachment(Root);
             C->SetMobility(EComponentMobility::Movable);
-            C->SetStaticMesh(I >= GoldCount && Violet ? Violet : Gold);
+            C->SetStaticMesh(!VioletGuest(I) && Violet ? Violet : Gold);
             C->SetCanEverAffectNavigation(false);
             C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             C->SetGenerateOverlapEvents(false);
@@ -77,6 +102,7 @@ class FWLGWhiteout
         auto* Light = NewObject<UPointLightComponent>(Owner, NAME_None, RF_Transient);
         Light->SetupAttachment(Root);
         Light->SetMobility(EComponentMobility::Movable);
+        Light->SetIntensity(0.f);
         Light->SetIntensityUnits(ELightUnits::Candelas);
         Light->SetLightColor(FLinearColor(1.f,.50f,.145f));
         Light->SetAttenuationRadius(236.f);
@@ -115,31 +141,36 @@ public:
         *this = FWLGWhiteout{};
     }
 
-    void Enter(APawn* Pawn, float Dt)
+    void Enter(APawn* Pawn,float Dt,double RoomTime,double Fire,double ClearGrate)
     {
         if (!Prepare(Pawn,Dt)) return;
-        const double Step = FMath::Min(double(Dt),.1);
-        Clock += Step;
-        IndoorTime += Step;
-        // Depart just ahead of Denis in the TV aisle. Rise over the sofa
-        // and settle above the cat, clear of the hot glass and log basket.
+        Clock=RoomTime;
         const FVector Floor(0.,0.,-6000.);
-        const FVector Start(92.,267.,149.), Rest(379.,-215.,86.);
-        FVector Sum = FVector::ZeroVector;
-        constexpr int32 Visible = Count;
-        for (int32 I=0; I<Visible; ++I)
+        const FVector Start(92.,267.,149.), Rest(379.,-215.,113.);
+        const FVector Player=Pawn->GetActorLocation()-Floor;
+        FVector Sum=FVector::ZeroVector;
+        double Weight=0.;
+        for (int32 I=0; I<Count; ++I)
         {
-            const double T = Clock*(1.12+.071*I)+2.399963*I;
-            const double U = FMath::SmoothStep(0.,2.08+.076*I,IndoorTime-.094*I);
-            const double Lift = FMath::Sin(UE_DOUBLE_PI*U);
-            const double Orbit = .58+.42*U;
-            FVector P = Floor+FMath::Lerp(Start,Rest,U);
-            P += FVector(40.*Lift+Orbit*24.*FMath::Cos(T),
-                         Orbit*27.*FMath::Sin(T),53.*Lift+14.*FMath::Sin(T*1.71)+6.*FMath::Cos(T*2.92));
-            const double Yaw = FMath::Lerp(-57.,-12.,U)+28.*FMath::Sin(.7*T);
-            Pose(I,P,Yaw,2.7+.17*(I%3));
-            Sum += P;
+            double Size;
+            const FVector Wait=Hall(I,1.,Clock,Player,Size);
+            if (Size<=0.) continue;
+            const double T=Clock*(1.12+.071*I)+2.399963*I;
+            const double Leave=Fire-.031*I;
+            const double Cross=FMath::SmoothStep(0.,1.33,Leave);
+            const double U=FMath::SmoothStep(1.33,4.,Leave);
+            const double Lift=FMath::Sin(UE_DOUBLE_PI*U);
+            const double Orbit=.58+.42*U;
+            FVector P=FMath::Lerp(Start,Rest,U);
+            P.Y+=65.*ClearGrate*U;
+            P+=FVector(40.*Lift+Orbit*24.*FMath::Cos(T),
+                       Orbit*27.*FMath::Sin(T),53.*Lift+14.*FMath::Sin(T*1.71)+6.*FMath::Cos(T*2.92));
+            P=Floor+FMath::Lerp(Wait,P,Cross);
+            const double Yaw=FMath::Lerp(-57.,-12.,U)+28.*FMath::Sin(.7*T);
+            Pose(I,P,Yaw,Size*(2.7+.17*(I%3)));
+            Sum+=P*Size;
+            Weight+=Size;
         }
-        Illuminate(Sum/double(Visible),.65-.36*FMath::SmoothStep(.7,3.8,IndoorTime));
+        if (Weight>0.) Illuminate(Sum/Weight,(Weight/Count)*(.65-.36*FMath::SmoothStep(.7,3.8,Fire)));
     }
 };

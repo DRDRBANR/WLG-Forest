@@ -61,7 +61,7 @@ class MeshTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             jobs = MODULE["prepare"](Path(temp))
             self.assertEqual(len(jobs), 62)
-            self.assertEqual(sum(job[3] for job in jobs.values()), 487178)
+            self.assertEqual(sum(job[3] for job in jobs.values()), 510254)
             self.assertEqual(sum(job[4] for job in jobs.values()), 414)
             for key, (path, lo, hi, triangles, slots) in jobs.items():
                 with self.subTest(key=key):

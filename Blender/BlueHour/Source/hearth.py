@@ -276,6 +276,54 @@ def Portal():
 def WC():
     _door(True)
 
+def _fir_wreath(c):
+    """Bound sprays in metres. Only the original door materials are used."""
+    rng=np.random.default_rng(7441)
+    ring(jade,c,X,.198,.022,44,8)
+    # Each bundle has a raised central shoot and two laterals splayed across
+    # the next one. Use solid tapered needles so they also read as the
+    # door swings past the viewer and exposes the back of the branches.
+    roots,ends=[],[]
+    for i in range(32):
+        a=(i+rng.uniform(-.16,.16))*pi/16
+        out=Y*cos(a)+Z*sin(a)
+        along=Z*cos(a)-Y*sin(a)
+        root=c+out*rng.uniform(.193,.201)+X*.006
+        for side in (-1,0,1):
+            shoot=unit(along+out*(side*.69+rng.uniform(-.13,.09))
+                       +X*(.19 if side else .35))
+            u=unit(np.cross(shoot,X))
+            v=np.cross(u,shoot)
+            length=rng.uniform(.063,.082)
+            stem=root+along*rng.uniform(-.013,.003)
+            end=stem+shoot*length
+            tube(jade,[stem,end],[.0042,.0012],5)
+            for k in range(9):
+                t=k/9.
+                angle=.61*k+1.6*side+rng.uniform(-.27,.27)
+                for sign in (-1,1):
+                    # Longer needles at the base, shorter and closer to the
+                    # stem near the tip, with each pair on a different plane.
+                    start=stem+shoot*length*(t+rng.uniform(.0,.053))
+                    fan=(u*cos(angle)+v*sin(angle))*sign
+                    d=unit(shoot*(.58+1.33*t)+fan)
+                    roots.append(start)
+                    ends.append(start+d*rng.uniform(.022,.032)*(1.-.33*t))
+    # Emit three-sided pyramids in one batch, with the base buried in the stem.
+    p,q=vec(roots),vec(ends)
+    d=unit(q-p)
+    u=unit(np.cross(d,X))
+    v=np.cross(d,u)
+    r=rng.uniform(.0016,.0026,(len(p),1))
+    a=p+r*u
+    b=p+r*(.866*v-.5*u)
+    f=p-r*(.866*v+.5*u)
+    faces=np.stack([np.stack(tri,axis=1) for tri in
+                    ((a,b,q),(b,f,q),(f,a,q),(a,f,b))]).reshape(-1,3,3)
+    normals=unit(np.cross(faces[:,1]-faces[:,0],faces[:,2]-faces[:,0]))
+    emit(jade,faces,np.repeat(normals,3,axis=0),
+         np.tile([[0,0],[1,0],[.5,1]],(len(faces),1)),np.arange(3*len(faces)))
+
 def _door(toilet):
     new('Root')
     for s in (-1,1):
@@ -313,14 +361,12 @@ def _door(toilet):
     else:
         # Wreath on the inside, tied to the swinging panel.
         c=vec((.119,0,1.501))
-        ring(jade,c,X,.204,.039,32,8)
-        for k in range(20):
+        _fir_wreath(c)
+        for k in range(0,20,2):
             a=k*.1*pi
             d=vec((0,cos(a),sin(a)))
             q=c+d*.195+.027*X
-            _evergreen(q,np.cross(X,d),.073,1)
-            if k%2==0:
-                ball(gold if k%4 else red,q+.012*X,.024,10,5)
+            ball(gold if k%4 else red,q+.012*X,.024,10,5)
         _star(c+.037*X+.191*Z,.077)
     new('Handle',(.014,.376,1.042),'Door')
     for s in (-1,1):

@@ -30,6 +30,13 @@ namespace WLGRecordings
     };
     inline FBank& Bank() { static FBank B; return B; }
 
+    inline void StopSpeech()
+    {
+        auto& Slot=Bank().Speech;
+        if (auto* C=Slot.Get()) C->FadeOut(.04f,0.f);
+        Slot.Reset();
+    }
+
     inline void Reset()
     {
         for (auto& P:Bank().Playing) if (auto* C=P.Source.Get()) C->Stop();
@@ -104,7 +111,7 @@ namespace WLGRecordings
     }
 
     inline UAudioComponent* Play(UWorld* W,const FString& Key,WLGSoundMix::EBus Bus,
-                                 bool Loop=false,const FVector* At=nullptr)
+                                 bool Loop=false,const FVector* At=nullptr,float ClipGain=1.f)
     {
         auto& B=Bank();
         const auto* File=B.Paths.Find(Key);
@@ -124,7 +131,7 @@ namespace WLGRecordings
         Wave->Duration=Loop ? INDEFINITELY_LOOPING_DURATION : Duration;
         Wave->QueueAudio(PCM.GetData(),PCM.Num());
         UAudioComponent* C=nullptr;
-        const float Gain=WLGSoundMix::Levels[Bus];
+        const float Gain=ClipGain*WLGSoundMix::Levels[Bus];
         if (At)
         {
             auto* Range=NewObject<USoundAttenuation>(Wave,NAME_None,RF_Transient);
@@ -138,14 +145,14 @@ namespace WLGRecordings
         if (!C) return nullptr;
         if (!Loop) C->StopDelayed(Duration+.06f);
         else B.Repeat=MoveTemp(PCM);
-        WLGSoundMix::Track(C,Bus);
+        WLGSoundMix::Track(C,Bus,ClipGain);
         B.Playing.Add(FPlaying{C,Wave,Loop ? Key : FString()});
         if (Bus==WLGSoundMix::Voice)
         {
-            if (auto* Old=B.Speech.Get()) Old->FadeOut(.04f,0.f);
+            StopSpeech();
             B.Speech=C;
         }
-        if (Bus==WLGSoundMix::Music) B.Music=C;
+        if (Loop && Bus==WLGSoundMix::Music) B.Music=C;
         UE_LOG(LogTemp,Display,TEXT("WLG_RECORDINGS play=%s duration=%.3f"),*Key,Duration);
         return C;
     }

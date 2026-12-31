@@ -2,6 +2,7 @@
 from math import sin,cos,pi,tau,sqrt,asin
 from geometry import Model, HERE
 import architecture, chester, kitchen, library_wall, vanity, wlg_sign
+import loft_details as details
 
 QA=HERE.parents[1]/'Local'/'LoftQA'
 
@@ -63,6 +64,155 @@ def media(m):
             m.ball('Black',(x,40,z),(r*.38,2,r*.38))
     television(m)
 
+def scarf(m):
+    """A single folded strip, gathered across the brass hook at v=493."""
+    # Each row follows the cloth from one hem over the hook to the other.
+    # The outer edge fans out gradually on both drops.
+    rows = []
+    def drop(side, length):
+        for h in (0, 5, 11, 18, 26, 34, 42, 48, length-17, length-14,
+                  length-12.4, length-9, length-6, length-4.5, length-2, length):
+            flare = 1.-(1.-min(h/33.,1.))**2
+            x = 666.7 + flare*(1.75*side + .92*sin(h*.112+side))
+            y = 493 + side*(4.5+flare*(4.7+1.23*sin(.064*h+side)))
+            rows.append((x,y,164.-h,side,0.,3.75+4.1*flare,h,length-h))
+    drop(-1.,86.)
+    rows.reverse()
+    bend = len(rows)
+    for i in range(1,12):
+        a = pi*i/12
+        rows.append((666.7,493.-4.5*cos(a),164.+4.5*sin(a),-cos(a),sin(a),3.75,0.,99.))
+    drop(1.,67.)
+
+    n = 20
+    def point(row,j,front):
+        x,y,z,dy,dz,w,h,_ = row
+        u = 2.*j/n-1.
+        fold = .57*sin(2.5*pi*u+h*.035)+.36*cos(1.7*pi*u-h*.08)
+        edge = .31*(1.-u*u)
+        return (x + .027*h*u + fold + front*(.42+edge),
+                y+dy*w*u, z+dz*w*u+.026*h*u)
+
+    shell, faces = [], []
+    width = 2*(n+1)
+    for i,row in enumerate(rows):
+        shell.extend(point(row,j,1) for j in range(n+1))
+        shell.extend(point(row,j,-1) for j in range(n,-1,-1))
+        if i:
+            for j in range(width):
+                a = (i-1)*width+j
+                b = (i-1)*width+(j+1)%width
+                faces.append((a,a+width,b+width,b))
+    faces.extend((list(range(width)), list(reversed(range(len(shell)-width,len(shell))))))
+    m.mesh('Wine',shell,faces)
+
+    # Raised stocking stitch on the visible fold. The knitted chevrons follow
+    # the exact cloth vertices even as the tails twist and spread.
+    for side in (-1,1):
+        tail = rows[:bend][::-1] if side<0 else rows[-bend:]
+        def thread(i,j,t,rise):
+            a,b = (point(row,j,1) for row in tail[i:i+2])
+            x,y,z = (u+(v-u)*t for u,v in zip(a,b))
+            return x+rise,y,z
+        def stripe(i):
+            verts = [thread(i,j,t,.09) for t in (0.,1.) for j in range(n+1)]
+            bands = [(j,j+n+1,j+n+2,j+1) for j in range(n)]
+            m.mesh('Cream',verts,bands if side==1 else [f[::-1] for f in bands])
+        stripe(9)
+        stripe(12)
+        for i in range(2,len(tail)-1):
+            count = max(1,round((tail[i][7]-tail[i+1][7])/2.3))
+            if i in (9,12):
+                continue
+            points, stitches = [], []
+            for k in range(count):
+                for j in range(1,n,2):
+                    base = len(points)
+                    for dj in (-1,0,1):
+                        t = (k+(.49 if dj else .96))/count
+                        points.extend((thread(i,j+dj,t-.37/count,.018),
+                                       thread(i,j+dj,t,.24 if not dj else .1)))
+                    for offset in (0,2):
+                        a=base+offset
+                        f=(a,a+1,a+3,a+2)
+                        stitches.append(f if side==1 else f[::-1])
+            m.mesh('Cream' if i in (10,11) else 'Wine',points,stitches)
+        for j in range(1,n,2):
+            x,y,z = point(tail[-1],j,0.)
+            m.ball('Wine',(x,y,z-.34),(.57,.61,.8),n=6)
+            for twist in (-1,1):
+                m.tube('Cream' if j in (3,17) else 'Wine',
+                       (x,y+.2*twist,z-.6),
+                       (x+.6*cos(j)+twist*.42,y+.7*sin(j)+.48*twist,z-6.1+sin(j*3+side)),
+                       .27,n=5)
+
+def office_chair(m,x,y):
+    """Upholstered workstation chair within the 65 x 68 cm collision box."""
+    def pad(mat,profile,cy=0,steps=24):
+        # Section data: height, fore-aft centre, half-depth and half-width.
+        # Rounded rectangle sections allow the lumbar and shoulder contours
+        # to be shaped separately from the outer moulded shell.
+        def curve(a):
+            return (1 if a>=0 else -1)*abs(a)**.58
+        loop = [(curve(cos(tau*i/steps)),curve(sin(tau*i/steps))) for i in range(steps)]
+        verts,faces=[],[]
+        for z,dx,depth,width in profile:
+            start=len(verts)
+            verts.extend((x+dx+u*depth,y+cy+v*width,z) for u,v in loop)
+            if start:
+                for i in range(steps):
+                    a,b=start+i,start+(i+1)%steps
+                    faces.append((a-steps,b-steps,b,a))
+        faces.extend((list(reversed(range(steps))),list(range(start,start+steps))))
+        m.mesh(mat,verts,faces)
+
+    # Five sloped feet with split rubber casters and inset metal hubs.
+    for i in range(5):
+        a=tau*i/5
+        u,v=cos(a),sin(a)
+        def at(r,d,z):
+            return x+u*r-v*d,y+v*r+u*d,z
+        m.tube('Graphite',at(0,0,15),at(27,0,9),2.6,12)
+        m.tube('Steel',at(5,0,17),at(26,0,12.3),.58,8)
+        m.tube('Graphite',at(27,0,4),at(27,0,10),2.3,12)
+        for d in (-1,1):
+            m.tube('Black',at(27,d,4.2),at(27,d*3.1,4.2),4.2,16)
+            m.tube('Steel',at(27,d*3.08,4.2),at(27,d*3.45,4.2),1.72,12)
+    for mat,lo,hi,r in [('Black',10,24,5.1),('Steel',23,39,3.55),
+                       ('Graphite',38,45,7.),('Steel',19,20,5.25)]:
+        m.tube(mat,(x,y,lo),(x,y,hi),r,20)
+    m.tube('Steel',(x,y,41),(x-7,y+24,39),.72)
+    m.ball('Black',(x-7,y+24,39),(3,4,1.55),n=12)
+
+    pad('Black',[(41,-2,16,19),(43,-2,22,24),(46,-3,25.5,27),(49,-3,26,27),
+                 (52,-3,25,26),(53,-2,18,19)])
+    pad('Teal',[(48,-3,23,25),(50,-4,25,25.5),(53,-4,25.5,25.2),(55,-4,24,24),
+                (56.7,-5,20,21),(57,-6,15,12)])
+    pad('Graphite',[(46,16,4,18),(51,18,5,26),(61,19,6,26),(77,17,6.6,24),
+                    (92,20,6,22),(108,23,6.1,27.5),(116,24,5.7,26),
+                    (121,25,5,19),(122,25,3,14)])
+    pad('Teal',[(52,15,4,20),(57,13,5.2,25),(70,10,5.3,23),(79,11,5.4,21),
+                (94,15,5.6,19),(107,18,5.6,26),(115,19,5.4,23.5),(120,20,4.5,16),
+                (121,21,3.6,12)])
+    # The back is visible from the entrance. A wishbone supports the
+    # lumbar shell, with a pivot on either side under the armrests.
+    for side in (-1,1):
+        m.tube('Graphite',(x+18,y+side*22,49),(x+25,y,68),2.8)
+        m.tube('Black',(x+25,y,68),(x+29,y+side*14,109),2.25)
+        m.tube('Steel',(x+29,y+side*14,107),(x+29,y+side*14,111),2.4)
+        m.tube('Steel',(x+18,y+side*26,53),(x+18,y+side*27.3,53),3.45,20)
+        m.tube('Graphite',(x+18,y+side*27.2,53),(x+18,y+side*28,53),2.3,16)
+        m.tube('Graphite',(x+2,y+side*22,45),(x+2,y+side*30,52),2.6)
+        m.tube('Graphite',(x+2,y+side*30,51),(x+2,y+side*30,68),2.6)
+        m.tube('Steel',(x+2,y+side*30,58),(x+2,y+side*30,60),2.78)
+        pad('Black',[(66,1,11,3),(68,0,16.3,3.93),(70,0,17,4),
+                     (72,0,16.45,3.85),(73,0,14,2.95)],side*30,20)
+        m.tube('Steel',(x+25,y+side*10,120),(x+25,y+side*10,130),1.1)
+    pad('Black',[(124,23,4,13),(125,23,6,18),(129,23,7,21),
+                 (136,23,6,20),(139,23,4.5,16),(140,23,3,12)])
+    pad('Teal',[(125,19,2,11),(127,18,4,16),(132,18,5,17),
+                (136,19,4,15),(138,19,2,11)])
+
 def decor(m):
     B,T=m.box,m.tube
     wlg_sign.make(m)
@@ -71,34 +221,14 @@ def decor(m):
     for y in range(421,530,24):
         T('Brass',(662,y,164),(671,y,164),1.14)
         T('Brass',(671,y,164),(671,y,171),1.3)
-    for i in range(2):
-        B('Wine',(665+3*i,492+i*4,119+9*i),(4,16,92-18*i),1.6)
-        for j in range(3): B('Cream',(668.4+3*i,492+i*4,81+18*i+4*j),(.7,16,1))
+    scarf(m)
     # Banded hearth pad and accessories. The animated stove and basket live in C++.
     B('Tile',(82,680,.38),(159,178,.76),.35)
     for y in (593,767): B('Brass',(82,y,.81),(158,1,.22))
     B('Brass',(160,680,.81),(1,174,.22))
-    for y in (567,579):
-        T('Graphite',(25,y,1),(25,y,89),1.5)
-        T('Brass',(25,y,87),(25,y,99),2.25)
-        B('Graphite',(25,y,11),(3,10,20),.5)
-    T('Graphite',(25,573,.4),(25,573,3),13)
+    details.fire_tools(m)
     # One chair pulled in at the second PC. The stream seat stays clear of the pawn.
-    x,y=120,452
-    T('Graphite',(x,y,6),(x,y,46),4)
-    for i in range(5):
-        a=tau*i/5
-        foot=(x+32*cos(a),y+32*sin(a),6)
-        T('Steel',(x,y,14),foot,2.8)
-        m.ball('Black',foot,(5,4,5))
-    B('Black',(x,y,48),(54,62,12),5)
-    B('Teal',(x-2,y,53),(51,56,8),3.6)
-    B('Black',(x+24,y,86),(12,61,83),5.4,tilt=-8)
-    B('Teal',(x+20,y,88),(10,56,76),4.6,tilt=-8)
-    B('Black',(x+30,y,131),(17,41,20),7)
-    for d in (-1,1):
-        T('Graphite',(x+6,y+d*28,49),(x+6,y+d*31,70),2.5)
-        B('Black',(x+4,y+d*31,71),(34,8,7),2)
+    office_chair(m,120,452)
     B('Walnut',(17,211,171),(52,54,6),.68)
     for y in (192,230):
         T('Graphite',(1,211,149),(31,y,168),1.35)
@@ -127,7 +257,7 @@ def preview_props(m):
                 T('Black',shell(h,d*edge(h)),shell(u,d*edge(u)),1.74)
                 if i%2==0: m.ball('Brass',shell(h,d*(edge(h)+.102)),(.9,.9,.9),8)
     m.mesh('Graphite',vs,faces)
-    T('Graphite',(85,685,142),(85,685,292),12,36)
+    T('Graphite',(85,685,142),(85,685,architecture.height(85)+7),12,36)
     for z in (145,152,214,261): T('Black',(85,685,z-2),(85,685,z+2),14,36)
     for z in (64,15): m.ball('Graphite',(85,685,z),(61,82,6),40)
     for y in (627,743): T('Black',(85,y,13),(85,y,63),8)

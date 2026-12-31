@@ -192,6 +192,11 @@ class Model:
             accessors.append(acc)
             return len(accessors)-1
 
+        if __package__:
+            from . import textile
+        else:
+            import textile
+        fabric=[]
         for mat, groups in self.pieces.items():
             color,rough,metal = self.swatches[mat]
             rgb = np.array(list(bytes.fromhex(color)))/255.
@@ -199,11 +204,17 @@ class Model:
                        metallicFactor=metal,roughnessFactor=rough)
             if mat=='Portrait':
                 pbr['baseColorTexture'] = dict(index=0)
+            if mat in textile.KNIT or mat in textile.WEAVE:
+                fabric.append((mat,textile.bake(mat,color)))
+                pbr.update(baseColorFactor=[1.,1.,1.,1.],roughnessFactor=.93,metallicFactor=0.,
+                           baseColorTexture=dict(index=len(fabric)))
             material = dict(name='M_'+self.name[7:]+'_'+mat,pbrMetallicRoughness=pbr)
             if mat in self.emission:
                 material['emissiveFactor'] = self.emission[mat]
             materials.append(material)
             pos, normals, uv, joints, weights = [np.concatenate(k) for k in list(zip(*groups))[:5]]
+            if mat in textile.KNIT or mat in textile.WEAVE:
+                uv=textile.mapping(mat,pos,uv)
             offsets = np.cumsum([0]+[len(g[0]) for g in groups])
             triangles = np.concatenate([g[5]+offset for g,offset in zip(groups,offsets)])
             assert np.isfinite(pos).all() and np.min(np.linalg.norm(normals,axis=1))>.99, mat
@@ -229,6 +240,10 @@ class Model:
             atlas = add((HERE/self.texture).read_bytes())
             doc['images'] = [dict(name='T_'+self.name[7:]+'_Portrait',bufferView=atlas,mimeType='image/png')]
             doc['textures'] = [dict(source=0)]
+            for mat,tile in fabric:
+                name='T_'+self.name[7:]+'_'+mat+'_Yarn'
+                doc['textures'].append(dict(source=len(doc['images'])))
+                doc['images'].append(dict(name=name,bufferView=add(tile),mimeType='image/png'))
         doc['buffers'] = [dict(byteLength=len(data))]
         meta = json.dumps(doc,separators=(',',':')).encode('utf-8')
         meta += b' '*(-len(meta)%4)
@@ -685,7 +700,8 @@ class Model:
             self.oval(mat,(0,123.,z),(r,r,1.21),self.spine,32,18)
 
     def sweater(self):
-        self.lathe('Graphite',[(76.,14,9,0),(76.6,19.6,13.4,0),(81.,21.,13.4,0),
+        self.swatches['SnowKnit']=self.swatches['Graphite']
+        self.lathe('SnowKnit',[(76.,14,9,0),(76.6,19.6,13.4,0),(81.,21.,13.4,0),
             (84.,22.3,14.2,0),(86.,22.,14.,0),(90.,20.3,13.6,0),
             (94.,20.9,13.4,0),(99.,19.46,13.1,.2),(108.,19.5,13.96,.6),
             (115.,21.,15.4,1.5),(119.,21.9,15.,1.5),(126.,22.,12.98,1.4),
@@ -696,22 +712,7 @@ class Model:
                          (135.6,10.4,9.,0),(136.6,8.7,8.,0),(136.,6.,6.,0)],self.spine,n=64,folds=.06)
         for y in (76.1,78.):
             self.lathe('Lilac',[(y,21.45,14.4,0),(y+.54,21.48,14.4,0)],self.spine,n=64)
-        # Embroidered asterisk and satellite diamonds around the amethyst.
-        def embroidery(path,r,mat):
-            def stitch(point):
-                x,y = point
-                z = np.interp(y,[91,99,108,115,119,126],[13.6,13.3,14.56,16.9,16.5,14.38])
-                return (x,y,z*np.sqrt(max(.01,1-(x/20.5)**2))+.76)
-            self.rope(mat,[stitch(q) for q in path],r,self.spine,10,5,.65)
-        for a in np.arange(6)*pi/3:
-            d = V(sin(a),cos(a))
-            u = V(cos(a),-sin(a))
-            c = V(0.,107.)
-            embroidery([c+d*i for i in (3.,5.,8.,11.,13.)],.66,'Pearl')
-            for sign in (-1,1):
-                embroidery([c+d*7.5,c+d*9.+u*sign*1.49,c+d*10.5+u*sign*2.73],.62,'Pearl')
-            p = c+d*9.6+u*5.54
-            embroidery([p+d*1.65,p+u*1.13,p-d*1.65,p-u*1.13,p+d*1.65],.4,'Lilac')
+        # The six branches are knitted into the chest texture around the pin.
         self.oval('Plum',(0,107.,14.85),(4.1,4.1,1.26),self.spine)
         self.oval('Lilac',(0,107.,15.72),(3.24,3.24,1.15),self.spine)
         self.rope('Graphite',[(-14.,145.,3.),(-16.,138.,7.7),(-14.,127.,12.),

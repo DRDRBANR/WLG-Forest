@@ -7,12 +7,14 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'Loft'))
 from geometry import Model, ATLAS, SURFACE, unit
 import interior
+import cabin_decor as decor
 
 QA=HERE.parents[1]/'Local/CabinQA'
 rng=random.Random(3107)
 SURFACE.update({
     # Keep the original embers and porch berries independent of the loft neon.
     'Crimson':('f84226',.28,0,(1.,.075,.012)),
+    'Floor':('ffffff',.72), 'Rug':('ffffff',.94), 'DoorPlank':('e2d7c6',.63),
     'Timber':('b99677',.86), 'Sapwood':('d9b990',.75), 'Heartwood':('95724d',.87),
     'Resin':('785039',.78), 'Sash':('284949',.53), 'Ice':('c3d6e0',.29,.15),
     'Powder':('e4edf5',.84), 'Needles':('184337',.75), 'Frost':('acc3d4',.85),
@@ -27,7 +29,9 @@ def log(m,p,q,r,mat='Timber',ends=True,n=16):
     w=np.cross(d,v)
     verts,uv,faces=[],[],[]
     phase=rng.random()*tau
-    s=rng.uniform(.02,.07)
+    # A short window return should not squeeze a whole tree into one metre.
+    span=min(.94,np.linalg.norm(b-a)/975.)
+    s=rng.uniform(.02,.98-span)
     j=rng.uniform(.01,.53)
     for k in range(5):
         ctr=a+(b-a)*k/4
@@ -35,7 +39,7 @@ def log(m,p,q,r,mat='Timber',ends=True,n=16):
             t=tau*i/n
             rad=r*(1+.024*sin(t*3+phase)+.013*sin(t*5+phase+.3*k)+.009*cos(3*k+t))
             verts.append(ctr+rad*(cos(t)*w+sin(t)*v))
-            uv.append((s+.89*k/4,j+.45*i/n))
+            uv.append((s+span*k/4,j+.45*i/n))
             h=k*(n+1)+i
             if i<n and k<4: faces.append((h,h+n+1,h+n+2,h+1))
     m.mesh(mat,verts,faces,True,uv)
@@ -81,12 +85,8 @@ def walls(m):
             z=298+21*i
             log(m,(x,-y,z),(x,y,z),13.3,ends=False)
         B('Walnut',(x,0,286),(22,709,12),.65)
-    B('Bark',(0,0,-12),(856,720,19),.5)
-    for i in range(40):
-        y=-351+18*i
-        cut=rng.uniform(-241,247)
-        for a,b in [(-425,cut),(cut,425)]:
-            B('Oak',((a+b)*.5,y,-1.62),(b-a-.15,17.93,3.24),.135)
+    decor.floor(m,rng)
+    interior.advance_grain(m,80)  # Keep the timber on the unaffected props.
     for d in (-1,1):
         B('Walnut',(0,d*341,6),(818,5,12),.4)
         B('Walnut',(-405,d*172,6),(5,337,12),.4)
@@ -97,17 +97,8 @@ def walls(m):
         for z in (14,198): B('Graphite',(420,y,z),(42,17,7),.38)
     B('Rafter',(420,0,222),(44,186,16),1.2)
     B('Brass',(420,0,.62),(35,155,1.3),.3)
-    # Open leaf held against the right-hand porch stop. No blocker in the doorway.
-    for i in range(9): B('Rafter',(446+16.2*i,92,104),(16.12,8,207),.6)
-    for z in (26,172):
-        B('Walnut',(511,86,z),(144,6,14),.4)
-        B('Graphite',(483,82,z),(91,2,6),.5)
-        for x in (446,465,489,516): m.ball('Steel',(x,80.8,z),(1.2,.6,1.2),8)
-    m.tube('Brass',(563,88,102),(563,75,102),2)
-    m.tube('Brass',(563,75,102),(545,75,102),1.6)
-    for i in range(9):
-        x=449+i*15
-        B('Walnut',(x,86,33+16*i),(20,4,8),.32,tilt=45)
+    # The moving front door is owned by the game. Keep the sill and frame.
+    interior.advance_grain(m,20)
     for d in (-1,1):
         window(m,(420,217*d),True,124)
         window(m,(60,d*355),False,210)
@@ -189,7 +180,7 @@ def lantern(m,p):
 def porch(m):
     B,T=m.box,m.tube
     B('Walnut',(500,0,-12),(160,544,20))
-    for i in range(9): B('Rafter',(429+18*i,0,-1.9),(17.9,548,3.8),.36)
+    for i in range(9): B('Rafter',(445.5+16*i,0,-1.9),(15.9,548,3.8),.36)
     for j in range(2):
         x=610+j*44
         z=-8-j*8
@@ -218,16 +209,8 @@ def porch(m):
         for j in range(17):
             y=d*rng.uniform(148,369)
             m.ball('Powder',(551+rng.uniform(-34,28),y,-21),(36,rng.uniform(20,46),rng.uniform(20,33)),10)
-    # Hanging fir swag above the door with small amber bulbs, berries and cones.
-    for k in range(45):
-        y=k*6-132
-        z=263-19*sin(pi*k/44)**2
-        if k: T('Bark',last,(446,y,z),1.2,6)
-        last=(446,y,z)
-        for j in range(4):
-            leaf=(451+rng.uniform(-3,4),y+rng.uniform(-11,11),z+rng.uniform(-10,6))
-            T('Needles' if j%2 else 'Leaf',last,leaf,2.1,5)
-        if k%4==0: m.ball('Crimson' if k%8 else 'Amber',(454,y,z-3),(2.7,2.7,2.7),10)
+    import cabin_garland
+    cabin_garland.garland(m)
     interior.advance_grain(m,2)  # Former porch skids.
 
 def make():
@@ -235,15 +218,16 @@ def make():
     for name,fn in [('Log_shell',walls),('Pitched_roof',roof),('Porch',porch),('Interior',interior.make)]:
         m.layer=name
         fn(m)
-    params=dict(scene='Cabin',plan=False,images=[HERE/'T_Cabin_Timber.png',HERE.parent/'Loft/T_Loft_Grain.png'],
-                bindings={'Timber':0, **dict.fromkeys(ATLAS,1)},glass='Pane')
+    params=dict(scene='Cabin',plan=False,images=[HERE/'T_Cabin_Timber.png',HERE.parent/'Loft/T_Loft_Grain.png',
+                                            HERE/'T_Cabin_Floor.png'],
+                bindings={'Timber':0, 'DoorPlank':1, 'Floor':2, 'Rug':2, **dict.fromkeys(ATLAS,1)},glass='Pane')
     m.write(HERE/'SM_WLG_Cabin.glb',**params)
     QA.mkdir(exist_ok=True,parents=True)
     m.write(QA/'Layers.glb',layered=True,**params)
     leaf=Model()
     interior.door(leaf)
     leaf.write(HERE/'SM_WLG_CabinDoor.glb',scene='CabinDoor',plan=False,
-               images=[HERE.parent/'Loft/T_Loft_Grain.png'], bindings=dict.fromkeys(ATLAS,0))
+               images=[HERE.parent/'Loft/T_Loft_Grain.png'], bindings={'DoorPlank':0, **dict.fromkeys(ATLAS,0)})
 
 if __name__=='__main__': make()
 

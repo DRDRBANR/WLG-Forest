@@ -10,16 +10,16 @@ WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMus
                   "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
                   "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
                   "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
-                  "WLGChatFilm.h", "WLGFireFilm.h", "WLGTelevision.h", "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
-                  "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
+                  "WLGChatFilm.h", "WLGFireFilm.h", "WLGTelevision.h", "WLGStream.h", "WLGLoft.h", "WLGCabinFire.h", "WLGCabin.h", "WLGCabinDoor.h", "WLGComputer.h", "WLGRetro.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRangerPose.h", "WLGRanger.h", "WLGCast.h",
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",
                   "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGSledRun.h", "WLGSledScene.h",
                   "WLGBlizzard.h", "WLGIceRim.h", "WLGFrozenKey.h", "WLGKeyHelpers.h",
                   "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
-                  "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
+                  "WLGWaltz.h", "WLGHomeGuests.h", "WLGFirewood.h", "WLGHomeFinale.h",
                   "WLGTea.h", "WLGPets.h", "WLGLastLook.h", "WLGHoliday.h",
-                  "WLGEntrance.h", "WLGSwarm.h", "WLGTrailShot.h", "WLGWinter.h")
+                  "WLGEntrance.h", "WLGRadioCheck.h", "WLGCabinLights.h", "WLGSwarm.h", "WLGTrailShot.h", "WLGSnowDrift.h", "WLGSnowAngel.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
@@ -336,7 +336,7 @@ def apply(plugin, vendor):
     rules = ue.parent / "WLGNativeForest.Build.cs"
     files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
                         '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "SlateCore", "MeshDescription", '
-                        '"StaticMeshDescription", "ProceduralMeshComponent"')
+                        '"StaticMeshDescription", "ProceduralMeshComponent", "MediaAssets", "AudioMixer"')
     # This dependency belongs to the staged story plugin, including incremental
     # upgrades. Do not rewrite an editor-saved .uproject or the Native template.
     descriptor = "WLGNativeForest.uplugin"

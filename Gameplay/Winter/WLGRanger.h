@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGContact.h"
+#include "WLGRangerPose.h"
 
 #include "CoreMinimal.h"
 #include "Camera/CameraActor.h"
@@ -209,6 +210,7 @@ class FWLGRanger
         Standing = Old;
         Old->SetActorHiddenInGame(true);
         Keeper = C;
+        WLGRangerPose::Set(C,WLGRangerPose::EPosture::Lake);
         auto* L = NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
         L->SetupAttachment(C);
         L->SetMobility(EComponentMobility::Movable);

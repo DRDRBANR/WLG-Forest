@@ -116,11 +116,19 @@ public:
         {
             // The open barn is outdoors for weather. Its deck and sill share a tagged mesh.
             const auto* Floor=M->CurrentFloor.HitResult.GetComponent();
-            const bool OnBoards=Floor && Floor->ComponentHasTag(TEXT("WLG_MillFloor"));
+            const bool OnBoards=Floor && (Floor->ComponentHasTag(TEXT("WLG_MillFloor")) ||
+                                           Floor->ComponentHasTag(TEXT("WLG_CabinFloor")));
             WLGRecordings::Foot(Pawn->GetWorld(),Outside && !OnBoards,Gait.Running>.48);
         }
         if (Exhale>0. && !Recovery.IsValid())
-            Recovery=WLGRecordings::Play(Pawn->GetWorld(),Exhale>.84 ? TEXT("FX_DenisRecover_01") : TEXT("FX_DenisRecover_02"),WLGSoundMix::Effects);
+        {
+            // Both recovery takes sit 14 dB below the effects bus. Exhale
+            // still drives the original choice of take and the visible mist.
+            constexpr float RecoveryGain=.20f;
+            Recovery=WLGRecordings::Play(Pawn->GetWorld(),
+                Exhale>.84 ? TEXT("FX_DenisRecover_01") : TEXT("FX_DenisRecover_02"),
+                WLGSoundMix::Effects,false,nullptr,RecoveryGain);
+        }
         if (!Camera.IsValid()) return;
         const double K=FMath::Clamp(double(CWLGWalkBob.GetValueOnGameThread()),0.,1.);
         Camera->SetRelativeLocation(Neutral+K*FVector(Gait.Fore,Gait.Side,Gait.Up));

@@ -33,6 +33,7 @@ def _lantern(m,x,y,z,s=1):
 
 
 def _washroom(m):
+    import cabin_decor as decor
     b,t=m.box,m.tube
     # Tongue-and-groove enclosure, matching plank returns and a moulded cap.
     for y in (46,319):
@@ -40,7 +41,8 @@ def _washroom(m):
             b('Rafter',(-397+15*i,y,115),(14.9,7,230),.45)
     b('Rafter',(-401,183,115),(6,271,230))
     for y in (50,210,315):
-        b('Walnut',(-241,y,115),(12,16,230),.55)
+        decor.jamb(m,y)
+    advance_grain(m,3)
     for k in range(6):
         b('Oak',(-241,225.5+k*15,115),(8,14.9,230),.4)
     b('Walnut',(-241,130,221.5),(13,148,17),.7)
@@ -49,11 +51,7 @@ def _washroom(m):
     for z in (8,185):
         b('Walnut',(-233,265,z),(5,112,12),.5)
         b('Walnut',(-321,41,z),(158,4,12),.5)
-    b('Teal',(-384,125,39),(23,52,78),4)
-    b('Cream',(-384,125,80),(26,54,5),1)
-    m.ball('Cream',(-358,125,30),(30,24,16))
-    m.ball('Walnut',(-358,125,43),(30,24,5))
-    t('Cream',(-358,125,0),(-358,125,29),15,16)
+    decor.washstand(m)
     # Door stops sit behind the leaf. The hinge pin belongs to the leaf,
     # mounting plates to the stationary right jamb.
     b('Walnut',(-238,61,106),(6,11,212),.4)
@@ -85,17 +83,21 @@ DOOR_BLOCK=((-3.,-70.2,106.),(9.,141.,207.))
 
 
 def door(m):
+    import cabin_decor as decor
     b,t=m.box,m.tube
     # Door leaf pivots around +Y jamb. Carve a crescent through the central
     # board from the difference between two circular profiles.
     def pt(d,u,z):
         return d-5,.4-u,z
     def board(mat,d,u,z,w,h,depth=4):
-        b(mat,pt(d,u,z),(depth,w,h),.38)
+        if mat=='DoorPlank':
+            decor.door_panel(m,pt(d,u,z),u,(depth,w,h))
+        else:
+            b(mat,pt(d,u,z),(depth,w,h),.38)
     for i in (0,1,2,5,6,7):
-        board('Oak',0,9+17.6*i,106,17.4,207)
-    board('Oak',0,70.6,70,35,135)
-    board('Oak',0,70.6,190.5,35,38)
+        board('DoorPlank',0,9+17.6*i,106,17.4,207)
+    board('DoorPlank',0,70.6,70,35,135)
+    board('DoorPlank',0,70.6,190.5,35,38)
     # The cutout is a void through a single solid board. Each horizontal
     # contour contributes two rails and a continuous inner edge reveal.
     vertices,faces=[],[]
@@ -116,7 +118,7 @@ def door(m):
                 faces.extend([(k,k+1,k+2,k+3),(k+4,k+7,k+6,k+5)])
                 if count>1:
                     faces.append((k+1,k+5,k+6,k+2) if idx==0 else (k,k+3,k+7,k+4))
-    m.mesh('Oak',vertices,faces,smooth=False)
+    m.mesh('DoorPlank',vertices,faces,smooth=False,uv=decor.door_uv(vertices,70.6))
     for z in (27,183):
         board('Walnut',2.9,70.6,z,140.5,11,3.8)
         board('Graphite',5.3,25,z,51,6,1.3)
@@ -145,28 +147,10 @@ def _stove(m,rng):
         for y in (-149,-71):
             t('Black',(x,y,1),(x,y,22),6)
             t('Brass',(x,y,2),(x,y,4),6.3)
-    b('Graphite',(-336,-110,66),(85,94,97),5)
-    for z in (20,110):
-        b('Black',(-336,-110,z),(93,102,6),1.4)
-        b('Brass',(-336,-110,z+3.1),(91,100,1.1),.5)
-    b('Black',(-293,-110,69),(5,80,61),2.3)
-    b('Brass',(-290,-110,69),(2,75,56),.9)
-    b('Black',(-288,-110,69),(3,72,53),1)
-    b('Wine',(-286,-110,69),(1,66,47))
-    for k in range(24):
-        y=rng.uniform(-137,-83)
-        z=rng.uniform(48,58)
-        m.ball('Crimson' if k%4 else 'Amber',(-284,y,z),(2,4,2.4),8)
-    for k in range(9):
-        y=-136+k*6.4
-        z=rng.uniform(7,15)
-        m.ball('Crimson',(-284,y,57+z*.55),(2,4.7,z),10)
-        m.ball('Amber',(-283,y,53+z*.55),(1.8,2,z*.78),8)
-    for y in range(-134,-84,8): t('Black',(-281,y,45),(-281,y,93),1.45,8)
-    for z in (47,54,91): t('Graphite',(-280,-144,z),(-280,-76,z),1.5)
-    for y in range(-131,-85,8): b('Black',(-293,y,31),(4,3.2,10),1)
-    t('Brass',(-291,-70,67),(-278,-70,67),2.2)
-    t('Bark',(-277,-70,65),(-277,-70,84),2.5)
+    import cabin_stove
+    cabin_stove.firebox(m)
+    # Retain the former stove's 24 pairs and 9 heights for the bookshelf seed.
+    for _ in range(57): rng.random()
     # Blackened flue rises through the roof. Snow ring and cone rain cap.
     t('Graphite',(-336,-110,112),(-336,-110,465),13,24)
     for z in (117,171,279,364,428,464):
@@ -177,14 +161,8 @@ def _stove(m,rng):
     for mat,z,r in (('Black',476,23),('Snow',478,22)):
         points=[(-336+r*cos(i*tau/20),-110+r*sin(i*tau/20),z) for i in range(20)]
         m.mesh(mat,points+[(-336,-110,z+10)],[(i,(i+1)%20,20) for i in range(20)]+[tuple(range(19,-1,-1))],False)
-    # Copper kettle and bent, insulated wire handle.
-    m.ball('Brass',(-317,-137,124),(15,14,12),18)
-    t('Black',(-317,-137,133),(-317,-137,135),9)
-    m.ball('Black',(-317,-137,137),(3,3,2.8),10)
-    t('Brass',(-317,-147,123),(-317,-158,137),3)
-    arc=[(-317,-137+12*cos(i*pi/14),128+19*sin(i*pi/14)) for i in range(15)]
-    for i,(p,q) in enumerate(zip(arc,arc[1:])):
-        t('Black' if 3<=i<=10 else 'Steel',p,q,1.6,7)
+    import cabin_decor as decor
+    decor.kettle(m)
 
 
 def _books(m,rng):
@@ -203,7 +181,11 @@ def _books(m,rng):
             h=rng.uniform(23,36)
             mat=rng.choice(('Teal','Wine','Cobalt','Bark','Ochre','Bottle'))
             x=-358-rng.random()*4
-            b(mat,(x-13,y+w/2,z+h/2),(26,w-.25,h),.45)
+            # Recessed paper block, rounded spine and two projecting covers.
+            b('Paper',(x-13.4,y+w/2,z+h/2),(24.4,w-1.32,h-1.2),.27)
+            b(mat,(x-1.22,y+w/2,z+h/2),(2.44,w-.25,h),.93)
+            for d in (-1,1):
+                b(mat,(x-13,y+w/2+d*(w*.5-.42),z+h/2),(26,.57,h),.15)
             for dz in (3,h-4,h-6): b('Brass',(x,y+w/2,z+dz),(.35,w-.35,.74))
             y+=w
     for z in (57,62,67,72): b('Paper',(-375,-221,z),(28,33,4.5),.5)
@@ -214,6 +196,7 @@ def _books(m,rng):
         y=-224+12*cos(i*pi/6)
         z=160+12*sin(i*pi/6)
         t('Bark',(-361,y,z),(-360,y,z),.87,8)
+    m.ball('Brass',(-359.9,-224,160),(1.2,1.3,1.3),10)
     for y,z in ((-232,165),(-220,169)):
         t('Black',(-359.9,-224,160),(-359.9,y,z),.68,6)
 
@@ -227,36 +210,12 @@ def _bench(m):
     b('Walnut',(44,-303,29),(200,63,16),2)
     b('Rafter',(44,-334,60),(203,9,68),1.5)
     b('Oak',(44,-334,91),(206,13,6),1.4)
-    for x in (-2,90):
-        b('Saddle',(x,-302,41),(90,55,13),5.5)
-        b('Teal',(x,-320,68),(88,14,41),6)
-    for x,mat,yaw in ((-26,'Wine',-8),(109,'Ochre',14)):
-        b(mat,(x,-299,68),(38,16,38),7,yaw=yaw)
-        m.ball('Brass',(x,-290,68),(1.9,1,1.9),8)
-    # Wool throw hanging over the lip and a stump with a lantern.
-    b('Wine',(54,-294,48),(54,53,2),.65)
-    b('Wine',(54,-268,30),(54,3,37),.72)
-    for x in (31,35,73,77):
-        b('Ochre',(x,-294,49.05),(1.6,53,.28))
-        b('Ochre',(x,-266.3,30),(1.6,.33,37))
-    for x in range(29,82,3): t('Cream',(x,-267,12),(x,-267,5+x%4),.6,6)
+    import cabin_decor as decor
+    decor.upholstery(m)
     t('Walnut',(-96,-292,0),(-96,-292,54),25,20)
     t('Oak',(-96,-292,54),(-96,-292,58),27,20)
     _lantern(m,-96,-292,58)
-    # Woven wool rug in front of the bench.
-    for i,(mat,edge) in enumerate((('Wine',0),('Ochre',5),('Teal',7),('Cream',14),('Wine',16))):
-        b(mat,(35,-171,.24+.06*i),(271-edge*2,139-edge*2,.4))
-    def diamond(mat,x,y,w,h,z):
-        m.mesh(mat,[(x-w,y,z),(x,y-h,z),(x+w,y,z),(x,y+h,z)],[(0,1,2,3)],False)
-    for x in range(-55,126,60):
-        for i,mat in enumerate(('Ochre','Teal','Cream','Wine','Ochre')):
-            diamond(mat,x,-171,29-i*5,49-i*9,.74+i*.05)
-    for i in range(15):
-        for s in (-1,1):
-            diamond('Ochre',-77+i*16,-171+s*59,5.4,3.3,.74)
-    for x in (-104,174):
-        for y in range(-236,-104,3):
-            b('Cream',(x,y,.17),(10+y%4,1.4,.28))
+    decor.rug(m)
 
 
 def _winter_gear(m):
@@ -283,12 +242,9 @@ def _winter_gear(m):
     b('Oak',(94,316,71),(136,48,6),.7)
     b('Rafter',(94,316,17),(132,38,5),.5)
     _lantern(m,91,310,74,.76)
-    for x,y,z,mat in ((47,323,74,'Bottle'),(60,327,74,'Teal'),(118,312,74,'Wine')):
-        t(mat,(x,y,z),(x,y,z+17),5.2)
-        m.ball(mat,(x,y,z+17),(5.2,5.2,4),10)
-        t(mat,(x,y,z+17),(x,y,z+26),2.25)
-        t('Brass',(x,y,z+25),(x,y,z+28),2.65)
-        t('Paper',(x,y,z+6),(x,y,z+13),5.4)
+    import cabin_decor as decor
+    for x,y,mat,scale in ((47,323,'Bottle',1.),(60,327,'Teal',.86),(118,312,'Wine',1.06)):
+        decor.bottle(m,x,y,74,mat,scale)
     for i in range(4): b('Teal' if i%2 else 'Wine',(127,319,22+5*i),(35,25,4.8),.6,yaw=i*3)
 
 

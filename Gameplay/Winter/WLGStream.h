@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CanvasItem.h"
+#include "Fonts/CompositeFont.h"
+#include "ImageUtils.h"
 #include "CanvasTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
@@ -12,11 +14,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "Misc/Compression.h"
+#include "Misc/CoreDelegates.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WLGChatFilm.h"
 #include "WLGPrologue.h"
 #include "WLGWords.h"
+#include "WLGIceRim.h"
 
 namespace WLGStream
 {
@@ -32,9 +36,48 @@ namespace WLGStream
         Violet(.59f,.39f,1.f), Coral(1.f,.095f,.087f), Mint(.19f,.86f,.68f),
         Grey(.44f,.52f,.68f);
 
+    inline FString ApartmentFile(const TCHAR* Filename)
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+        FPaths::NormalizeDirectoryName(Root);
+        for (int I=0;I<6;++I)
+        {
+            const FString Path=Root/TEXT("Design/Exports/LS_Apartment/Art")/Filename;
+            if (FPaths::FileExists(Path)) return Path;
+            Root=FPaths::GetPath(Root);
+        }
+        return {};
+    }
+
+    inline FSlateFontInfo CaptionFont(int32 Points)
+    {
+        static TSharedPtr<FCompositeFont> Face=[]() -> TSharedPtr<FCompositeFont>
+        {
+            const FString Path=ApartmentFile(TEXT("Nunito-Bold.ttf"));
+            if (Path.IsEmpty()) return {};
+            auto Family=MakeShared<FCompositeFont>(FName(TEXT("Bold")),Path,
+                EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+            const FSlateFontInfo EngineFace(GEngine->GetLargeFont(),20,TEXT("Bold"));
+            if (const FCompositeFont* F=EngineFace.GetCompositeFont())
+                Family->FallbackTypeface.Typeface=F->DefaultTypeface;
+            // The font data owns engine resources. Release it while Slate and
+            // the UObject system are still available, before CRT teardown.
+            FCoreDelegates::OnEnginePreExit.AddLambda([] { Face.Reset(); });
+            return Family;
+        }();
+        return Face.IsValid() ? FSlateFontInfo(Face,float(Points),TEXT("Bold")) :
+                               FSlateFontInfo(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+    }
+
     struct FLine : FCanvasTextStringViewItem
     {
-        using FCanvasTextStringViewItem::FCanvasTextStringViewItem;
+        // Canvas reads UFont for cache type and blending, even for a standalone
+        // Slate composite. Keep the engine UFont and use Slate for the glyphs.
+        FLine(const FVector2D& Pos, FStringView InText, const FSlateFontInfo& Face, const FLinearColor& Tint)
+            : FCanvasTextStringViewItem(Pos,InText,GEngine->GetLargeFont(),Tint)
+        {
+            SlateFontInfo=Face;
+        }
         using FCanvasTextStringViewItem::GetTextSize;
     };
 
@@ -46,7 +89,7 @@ namespace WLGStream
         if (S.IsEmpty() || Height < 6. || MaxWidth < 4.) return;
         const float DPI = C->Canvas->GetDPIScale();
         const int32 Points = FMath::Max(1,FMath::RoundToInt(Height*.64));
-        FSlateFontInfo Font(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+        FSlateFontInfo Font=CaptionFont(Points);
         FLine Line(FVector2D::ZeroVector,FStringView(S),Font,Color);
         FVector2D Size = Line.GetTextSize(DPI)/DPI;
         if (Size.X > MaxWidth)
@@ -59,11 +102,10 @@ namespace WLGStream
         P.Y = FMath::RoundToDouble(P.Y*DPI)/DPI;
         if (Backdrop)
         {
-            const FVector2D Pad(.55*Height,.19*Height);
-            C->K2_DrawTexture(nullptr,P-Pad,Size+Pad*2.,FVector2D::ZeroVector,{1.,1.},
-                              FLinearColor(.006f,.009f,.018f,.74f),BLEND_Translucent);
+            const FVector2D Pad(.56*Height,.14*Height);
+            FWLGIceRim::Wash(C,P-Pad,Size+Pad*2.,FLinearColor(.003f,.012f,.026f,.86f),.15);
         }
-        else if (Center && Color.GetLuminance()>.08f) Line.EnableShadow(FLinearColor::Black,{1.,1.});
+        if ((Center || Backdrop) && Color.GetLuminance()>.08f) Line.EnableShadow(FLinearColor::Black,{1.,1.});
         C->DrawItem(Line,P);
     }
 
@@ -133,7 +175,19 @@ namespace WLGStream
 
     struct FDesk
     {
-        FPanel Feed, Top, Bottom, Chat;
+        FPanel Feed, Game, Top, Bottom, Chat;
+        bool ProfileReady=false;
+        static bool Artwork(FPanel& Panel,const TCHAR* File)
+        {
+            if (!Panel.Screen.IsValid()) return false;
+            auto* InkScreen=Cast<UMaterialInstanceDynamic>(Panel.Screen->GetMaterial(0));
+            const FString Path=ApartmentFile(File);
+            if (!InkScreen || Path.IsEmpty()) return false;
+            auto* Image=FImageUtils::ImportFileAsTexture2D(Path);
+            if (!Image) return false;
+            InkScreen->SetTextureParameterValue(TEXT("SlateUI"),Image);
+            return true;
+        }
         int32 LastSecond = -1, LastLevel = -2, LastChat = -1, LastLanguage = -1;
         TStrongObjectPtr<UTexture2D> Reel;
         int32 ChatFrame = -1;
@@ -147,13 +201,17 @@ namespace WLGStream
             if (!Plane || !Material) return false;
             // A cold editor may still be compiling this material on the opening shot.
             Material->EnsureIsComplete();
-            // Desk.glb FX_Screen_L, FX_Screen_C and FX_Chat. Clear the modelled
-            // icons and keep the moon, lake and pause symbol between the bars.
+            // Cover the baked screens. Keep the stream overlays in front of the game.
             const FVector Centre(160.,415.9,108.);
             if (!Feed.Attach(Owner,Plane,Material,{215.877,406.851,108.},-108.56,1.2,30.5,1024,568) ||
-                !Top.Attach(Owner,Plane,Material,Centre+FVector(0.,0.,12.75),-90.,.8,5.,768,70) ||
-                !Bottom.Attach(Owner,Plane,Material,Centre-FVector(0.,0.,12.5),-90.,.4,5.5,768,76) ||
+                !Top.Attach(Owner,Plane,Material,Centre+FVector(0.,0.,12.75),-90.,1.4,5.,768,70) ||
+                !Bottom.Attach(Owner,Plane,Material,Centre-FVector(0.,0.,12.5),-90.,1.4,5.5,768,76) ||
                 !Chat.Attach(Owner,Plane,Material,{104.123,406.851,108.},-71.44,.8,30.5,WLGChatFilm::Width,WLGChatFilm::Height)) return false;
+            ProfileReady=Artwork(Feed,TEXT("Tabula.png"));
+            const bool Retro=Game.Attach(Owner,Plane,Material,Centre,-90.,1.2,30.5,1024,568)
+                             && Artwork(Game,TEXT("Retro.png"));
+            if (!Retro && Game.Screen.IsValid()) Game.Screen->SetVisibility(false);
+            UE_LOG(LogTemp,Display,TEXT("WLG_LOFT desk tabula=%d retro=%d"),int(ProfileReady),int(Retro));
             Update(Owner,FWLGPrologue{});
             return true;
         }
@@ -165,7 +223,7 @@ namespace WLGStream
                 LastLanguage=WLGWords::Language;
                 LastSecond=LastChat=-1;
                 LastLevel=-2;
-                Feed.Paint(Owner,[](UCanvas* C)
+                if (!ProfileReady) Feed.Paint(Owner,[](UCanvas* C)
                 {
                     Text(C,TEXT("ПОДПИСКИ"),{64.,68.},64.,750.,Violet,false);
                     static const TCHAR* Names[] = { TEXT("Mandarin"), TEXT("north_star"), TEXT("tyho"), TEXT("sneg") };
@@ -238,7 +296,7 @@ namespace WLGStream
             using namespace WLGChatFilm;
             constexpr int32 Last=UE_ARRAY_COUNT(Offsets)-1;
             if (LastChat<0) LoadChat();
-            const float Time=Flow.T-FWLGPrologue::ReplyAt;
+            const float Time=Flow.SpeechTime()-FWLGPrologue::ReplyAt;
             const bool Playing=Flow.Answer && Flow.PlayingShot();
             const int32 Frame=Playing ? FMath::Clamp(FMath::FloorToInt(Time*FPS),0,Last) : (Flow.Answer ? Last : 0);
             // Match the room's exposure only while both surfaces show the

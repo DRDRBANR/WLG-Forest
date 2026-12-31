@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WLGFieldHUD.h"
+#include "WLGMillLock.h"
 
 // Side cutaway of the mill padlock. The hook, pin travel and spring compression
 // share one contact point. The lock state, input and timing live in WLGMillLock.
@@ -98,9 +99,9 @@ private:
                 Face(Centre+B*118.,Centre+A*118.,Left,0x36434a,0x36434a,L);
             }
             Plate(-338.,151.,460.,258.,0x261815,0x0d1114);
-            Plate(-334.,155.,452.,246.,0xe9a954,0x4f2e16);
-            Plate(-329.,162.,442.,211.,0x97552a,0xc58237);
-            Plate(-329.,164.,442.,8.,0x49250e,0x98562a);
+            Plate(-334.,155.,452.,246.,0xf3c78c,0x503322);
+            Plate(-329.,162.,442.,211.,0x21394d,0x54788b);
+            Plate(-329.,164.,442.,8.,0x102336,0x769aaf);
             for (double X : {-208.,-8.})
             {
                 Plate(X-26.,143.,52.,8.,0xf4c376,0x6a371c);
@@ -121,8 +122,8 @@ private:
             // Stamped fir above the rotating cylinder.
             for (double Side : {-1.,1.})
                 for (int I=0;I<3;++I)
-                    Bar({-274.,187.+I*9.},{-274.+Side*(10.+I*5.),200.+I*9.},3.,0x462913,0xffcf78);
-            Bar({-274.,187.},{-274.,224.},3.,0x462913,0xfac070);
+                    Bar({-274.,187.+I*9.},{-274.+Side*(10.+I*5.),200.+I*9.},3.,0x143044,0xf5ebcf);
+            Bar({-274.,187.},{-274.,224.},3.,0x143044,0xf5ebcf);
             const V Hub(-274.,287.);
             Disc(Hub,48.,0x120e0a,0xf4b963,42);
             Disc(Hub,45.,0xe7a04d,0x4a2a19,42);
@@ -140,8 +141,8 @@ private:
         void Pins(double HookX,double HookY)
         {
             Plate(-219.,176.,294.,174.,0x553218,0xffcd79);
-            Plate(-216.,179.,288.,166.,0x5f3c29,0xb58142);
-            Plate(-216.,267.,288.,78.,0x122127,0x607880);
+            Plate(-216.,179.,288.,166.,0x0b1c2a,0x405e71);
+            Plate(-216.,267.,288.,78.,0x102035,0x496b7d);
             Plate(-216.,267.,288.,2.,0xe5c375,0x71431b);
             Plate(-216.,302.,341.,44.,0x091014,0x17232b);
             Plate(-216.,346.,341.,3.,0x583922,0xefbc70);
@@ -151,6 +152,9 @@ private:
                 // station. Only the single pin in reach of the hook is lifted.
                 const double X=-188.+58.*I;
                 const double Contact=1.-FMath::SmoothStep(9.,29.,FMath::Abs(HookX-X));
+                // A reflection follows the hook, including when using the mouse.
+                if (Contact>.12)
+                    Disc({X,186.},2.+Contact*2.,0xfffce5,0xeeba75,10);
                 const double End=313.-Contact*FMath::Max(0.,313.-HookY);
                 constexpr double Length[]={31.,25.,36.,27.,33.};
                 const double Split=End-Length[I], Shoulder=Split-36.;
@@ -222,10 +226,47 @@ private:
         }
     };
 
+    static void Frost(const Painter& P,double L,double T,double W,double H,uint32 Ink)
+    {
+        FWLGIceRim::Wash(P.C,{P.X+L*P.K,P.Y+T*P.K},{W*P.K,H*P.K},P.Color(Ink),.16);
+    }
+
 public:
+    // These lights extinguish on the very frame that a pick breaks.
+    static void Handoff(UCanvas* Canvas,const FWLGMillLock& Lock)
+    {
+        if (!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0) return;
+        const Painter P{Canvas,Scale(Canvas),Canvas->SizeX*.5,Canvas->SizeY*.86};
+        Frost(P,-171.,-32.,342.,64.,WLGHuntPanel::Ink);
+        if (Lock.DashaInFrame())
+        {
+            if (Lock.Time<FWLGMillLock::Unlock)
+                P.Text(TEXT("Даша"),0.,0.,29.,270.,HUD::Paper,true);
+            else
+            {
+                P.Text(TEXT("Даша"),0.,-13.,19.,270.,HUD::Paper,true);
+                P.Text(TEXT("С первой попытки!"),0.,11.,25.,312.,HUD::Gold,true);
+            }
+            return;
+        }
+        P.Text(TEXT("Чатерс"),-69.,0.,25.,148.,HUD::Paper,true);
+        P.Text(FString::Printf(TEXT("%d / %d"),Lock.ShownAttempt(),FWLGMillLock::Tries),
+               78.,-10.,21.,110.,HUD::Paper,true);
+        for (int I=0;I<FWLGMillLock::Tries;++I)
+        {
+            const bool Spent=I<Lock.ChatBroken;
+            const bool Live=!Spent && I+1==Lock.ShownAttempt();
+            const double X=22.+I*28.;
+            const double R=Live ? 7.+1.2*FMath::Sin(9.*Lock.Time) : Spent ? 2. : 4.;
+            const uint32 Ink=Live ? HUD::Gold : Spent ? 0x7792a8ff : HUD::Paper;
+            P.Rule(X,13.-R,X,13.+R,2.,Ink);
+            P.Rule(X-R*.73,13.,X+R*.73,13.,2.,Ink);
+        }
+    }
+
     static V ButtonCenter(V Size)
     {
-        return {Size.X*.5,Size.Y*.405+252.*FMath::Min(Size.X/1020.,Size.Y/760.)};
+        return {Size.X*.5,Size.Y*.405+273.*FMath::Min(Size.X/1020.,Size.Y/760.)};
     }
 
     static bool OverButton(V Size,V Pointer)
@@ -253,34 +294,30 @@ public:
         M.Tool(X,Height,Turn,Snap,Stress);
         Canvas->K2_DrawTriangle(nullptr,MoveTemp(M.Tris));
 
-        P.Box(-378.,428.,756.,66.,HUD::Dark);
-        P.Box(-378.,428.,756.,1.5,HUD::LineInk);
+        Frost(P,-385.,430.,770.,68.,WLGHuntPanel::Ink);
         auto Key=[&](const TCHAR* Name,double L,bool Down)
         {
-            P.Box(L,444.,36.,34.,Down ? HUD::Gold : 0x375058ff);
-            P.Box(L,478.,36.,2.,Down ? HUD::Paper : 0x19262eff);
-            P.Text(Name,L+18.,461.,22.,26.,Down ? 0x15222cff : HUD::Paper,true);
+            Frost(P,L,446.,35.,36.,Down ? HUD::Gold : 0x46647de6);
+            P.Text(Name,L+17.5,464.,23.,26.,Down ? 0x102238ff : HUD::Paper,true);
         };
-        Key(TEXT("A"),-355.,Axis<-.05);
-        Key(TEXT("D"),-314.,Axis>.05);
-        P.Text(TEXT("Двигать отмычку"),-264.,450.,21.,180.,HUD::Paper);
-        P.Text(TEXT("Клавиши или мышь"),-264.,474.,17.,180.,HUD::Muted);
-        P.Box(-58.,444.,1.,34.,HUD::LineInk);
-        Key(TEXT("E"),-35.,Turn>.1);
-        P.Text(TEXT("Повернуть замок"),16.,450.,21.,182.,HUD::Paper);
-        P.Text(TEXT("Нажми или удерживай"),16.,474.,17.,191.,HUD::Muted);
-        P.Box(216.,444.,1.,34.,HUD::LineInk);
+        Key(TEXT("A"),-363.,Axis<-.05);
+        Key(TEXT("D"),-320.,Axis>.05);
+        P.Text(TEXT("Двигать отмычку"),-270.,453.,21.,193.,HUD::Paper);
+        P.Text(TEXT("Клавиши или мышь"),-270.,477.,17.,193.,HUD::Muted);
+        Key(TEXT("E"),-43.,Turn>.1);
+        P.Text(TEXT("Повернуть замок"),7.,453.,21.,201.,HUD::Paper);
+        P.Text(TEXT("Нажми или удерживай"),7.,477.,17.,201.,HUD::Muted);
         Key(TEXT("X"),238.,false);
-        P.Text(TEXT("Выйти"),287.,461.,21.,75.,HUD::Paper);
+        P.Text(TEXT("Выйти"),288.,464.,21.,76.,HUD::Paper);
         if (!Offer) return;
         const V Center=ButtonCenter({double(Canvas->SizeX),double(Canvas->SizeY)});
-        const Painter Button{Canvas,K,Center.X-HalfWidth*K,Center.Y-HalfHeight*K};
+        const Painter Button{Canvas,K,Center.X,Center.Y};
         const double Pulse=.5+.5*FMath::Sin(5.*FPlatformTime::Seconds());
-        const double Margin=4.+Pulse*3.;
-        Button.Box(-Margin,-Margin,432.+Margin*2.,68.+Margin*2.,0x100f16d8);
-        Button.Box(0.,0.,432.,68.,Hover ? HUD::Paper : 0xffdf9aff);
-        Button.Box(14.,11.,46.,46.,0x15222cff);
-        Button.Text(TEXT("F"),37.,34.,29.,38.,HUD::Paper,true);
-        Button.Text(TEXT("Объединить чаты"),80.,34.,31.,332.,0x15222cff);
+        Frost(Button,-HalfWidth,-HalfHeight,2.*HalfWidth,2.*HalfHeight,
+              Hover ? 0x274867ff : WLGHuntPanel::Ink);
+        Frost(Button,-196.,-21.,42.,42.,Hover ? HUD::Gold : HUD::Paper);
+        Button.Text(TEXT("F"),-175.,0.,26.,31.,0x102238ff,true);
+        Button.Text(TEXT("Отдать управление чату"),27.,0.,26.+1.2*Pulse,337.,
+                    Hover ? HUD::Gold : HUD::Paper,true);
     }
 };
