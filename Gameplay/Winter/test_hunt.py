@@ -212,7 +212,7 @@ struct PaintProbe {
     void Rect(double x,double y,double w,double h,unsigned color) {
         if (color==0x07121ee5) { cardX=x; cardY=y; cardWidth=w; cardHeight=h; }
         if (color==WLGHuntPanel::FTaskCorner::Back) {
-            CHECK((color&255)>90 && (color&255)<180 && cardWidth==0);
+            CHECK((color&255)>195 && (color&255)<255 && cardWidth==0);
             cardX=x; cardY=y; cardWidth=w; cardHeight=h;
         }
     }
@@ -259,8 +259,8 @@ static void panel() {
             CHECK(p.titleH>36.*layout.K);
         }
         else if (step!=S::Done && step!=S::Question && step!=S::Yes && step!=S::Invite) {
-            CHECK(p.cardX==layout.W-288*layout.K && p.cardY==18*layout.K);
-            CHECK(p.cardWidth==270*layout.K && p.cardHeight<=77*layout.K);
+            CHECK(p.cardX==layout.W-359*layout.K && p.cardY==18*layout.K);
+            CHECK(p.cardWidth==341*layout.K && p.cardHeight<=77*layout.K);
         }
         if (h.Lesson()) {
             CHECK(p.titles==0 && !p.labels.empty());
@@ -308,7 +308,7 @@ static void panel() {
                 CHECK(frame.strokes==2 && frame.cardX>x && frame.cardY<y);
                 x=frame.cardX; y=frame.cardY;
             }
-            CHECK(std::abs(x-layout.W+288.*layout.K)<.01 && std::abs(y-18.*layout.K)<.01);
+            CHECK(std::abs(x-layout.W+359.*layout.K)<.01 && std::abs(y-18.*layout.K)<.01);
         }
     }
 }

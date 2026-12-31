@@ -235,7 +235,25 @@ def _kilim(m):
         m.mesh(mat,verts,faces,smooth=False)
 
 
+def _remote(m):
+    # A two-piece remote on the right cushion. Soft keys sit above the lip.
+    x, y = 452.45, 302.4
+    m.box('Graphite', (x, y, 47.49), (5.5, 18.2, 1.8), .68)
+    m.box('Black', (x, y, 48.26), (5.32, 18, .47), .21)
+    m.box('Wine', (x, y-9.08, 47.6), (3.3, .32, .72), .12)
+    m.tube('Brass', (x, y-2, 48.45), (x, y-2, 48.78), 1.82, n=20)
+    m.tube('Graphite', (x, y-2, 48.76), (x, y-2, 48.92), 1.63, n=20)
+    m.tube('Cream', (x, y-2, 48.89), (x, y-2, 49.06), .82, n=16)
+    for i, mat in enumerate(('Wine', 'Ochre', 'Teal', 'Cobalt')):
+        m.box(mat, (x-1.89+1.26*i, y-5.22, 48.61), (.96, .8, .36), .15)
+    for row in range(4):
+        for col in (-1, 0, 1):
+            m.box('Graphite', (x+col*1.52, y+1.62+row*1.71, 48.61), (1.25, 1, .41), .18)
+    m.ball('Wine', (x-1.5, y-7.35, 48.51), (.69, .69, .32), n=10)
+
+
 def make(m):
+    _remote(m)
     _kilim(m)
     _base(m)
     _back(m)

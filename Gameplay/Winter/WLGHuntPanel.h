@@ -17,8 +17,8 @@ namespace WLGHuntPanel
 
     struct FTaskCorner
     {
-        static constexpr double Width=270.;
-        static constexpr unsigned Back=0x0d18249a;
+        static constexpr double Width=341.;
+        static constexpr unsigned Back=0x12161ddc;
         double K,X,Y;
         FTaskCorner(double W,double H)
         {
@@ -39,8 +39,7 @@ namespace WLGHuntPanel
         {
             const double Pulse=1.-Ease(.18,1.05,Age);
             if (Pulse<=0.) return;
-            P.Rect(X,Y,Width*K,2.*K*Pulse,(Accent&0xffffff00u)|unsigned(230.*Pulse));
-            P.Rect(X,Y,Width*K,56.*K,(Accent&0xffffff00u)|unsigned(37.*Pulse));
+            P.Rect(X,Y,Width*K,56.*K,(Accent&0xffffff00u)|unsigned(16.*Pulse));
         }
     };
     struct FLayout
@@ -98,7 +97,7 @@ namespace WLGHuntPanel
         if (Notice) Corner.Notify(Age);
         const double Fly=Reverse ? Ease(1.16,FWLGHunt::RevealSeconds,Q.Age) : 1.;
         const double Centre=1.-Fly;
-        const double WidthNow=Corner.Width-104.*Centre;
+        const double WidthNow=Corner.Width-175.*Centre;
         if (Reverse)
         {
             const double Scale=1.+Centre*(1.12+.14*(1.-Ease(.0,.18,Q.Age)));
@@ -131,7 +130,6 @@ namespace WLGHuntPanel
             if (Dialogue)
             {
                 P.Rect(X,Y,Width,Height,Ink);
-                P.Rect(X,Y,3.*K,Height,Accent);
                 P.Label(Head,X+18.*K,Y+18.*K,15.*K,Width-34.*K,Accent,false);
                 P.Label(Line,X+18.*K,Y+49.*K,24.*K,Width-34.*K,Cream,false);
                 if (Wide) P.Label(TEXT("ты же не в Тарков играешь!"),X+18.*K,Y+78.*K,24.*K,Width-34.*K,Cream,false);
@@ -140,10 +138,9 @@ namespace WLGHuntPanel
             {
                 P.Rect(X,Y,Width,Height,Corner.Back);
                 Corner.Flash(P,Age,Accent);
-                P.Rect(X,Y,2.*K,Height,Accent);
-                P.Label(Head,X+13.*K,Y+16.*K,17.*K,244.*K,Accent,false);
-                P.Label(Line,X+13.*K,Y+40.*K,15.5*K,244.*K,Cream,false);
-                if (Tip) P.Label(TEXT("ЛКМ   Поймать золотого чатерса"),X+13.*K,Y+61.*K,15.*K,244.*K,Gold,false);
+                P.Label(Head,X+15.*K,Y+15.*K,15.*K,310.*K,Muted,false);
+                P.Label(Line,X+15.*K,Y+39.*K,21.*K,310.*K,Cream,false);
+                if (Tip) P.Label(TEXT("ЛКМ   Поймать золотого чатерса"),X+15.*K,Y+62.*K,17.*K,310.*K,Cream,false);
             }
             return;
         }
@@ -164,8 +161,6 @@ namespace WLGHuntPanel
         if (Q.Talking())
         {
             Box(0,0,776,Height,Ink);
-            Box(0,0,776,1,Edge);
-            Box(0,0,4,Height,Gold);
             // Echo the brass spruce on his cap.
             for (int J=0; J<3; ++J)
                 for (int Side : {-1,1})
@@ -215,7 +210,6 @@ namespace WLGHuntPanel
         if (Reverse) Box(0,0,WidthNow,TaskHeight,0x07121ee5);
         else Box(0,0,WidthNow,TaskHeight,Corner.Back);
         if (Notice) Corner.Flash(P,Age,Accent);
-        Box(0,0,2,TaskHeight,Accent);
         // Keep the entire line intact. Only the ink changes in the ambush.
         const double TitleH=18*K;
         const double Offset=Reverse ? (WidthNow-P.PrefixEnd(TEXT("Охота на уток"),0.,TitleH)/K)*.5 : 13.;
@@ -240,8 +234,7 @@ namespace WLGHuntPanel
         else
         {
             if (Reverse && Q.Age<.52) return;
-            Box(15+37.*Centre,37.5,5,5,Accent);
-            TextAt(Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),29+35.*Centre,40,Run ? 21 : 15.5,229,Run ? Alarm : Cream);
+            TextAt(Run ? TEXT("БЕГИ") : TEXT("найти и поймать сачком утку"),14+49.*Centre,40,Run ? 23 : 21,307,Run ? Alarm : Cream);
         }
         if (Q.Step==S::Search)
         {
@@ -250,7 +243,7 @@ namespace WLGHuntPanel
             TextAt(Q.Calls ? TEXT("Крякнуть ещё раз") : TEXT("Крякнуть в манок"),54,61,15,204,Gold);
         }
         else if (Q.Calling())
-            TextAt(Q.Step==S::Listen ? TEXT("Прислушайся…") : TEXT("Иди на голос утки"),29,61,15,229,Gold);
+            TextAt(Q.Step==S::Listen ? TEXT("Прислушайся…") : TEXT("Иди на голос утки"),14,61,18,305,Cream);
         if (Carry)
             P.Label(TEXT("Чатерсы   •   ты не правильно играешь. Денис!!!"),
                     L.W*.5,L.H-85*K,25*K,785*K,Cream,true,true);

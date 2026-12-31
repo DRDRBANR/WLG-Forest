@@ -360,6 +360,11 @@ public:
                        *Pawn->GetActorLocation().ToString(),int32(PC->IsMoveInputIgnored()));
             }
         }
+        if (WLGRecordings::Bank().Advance && (Quest.Line()>=0 || Before==S::Question || Before==S::Yes || Before==S::Invite))
+        {
+            Quest.Age=10.f;
+            VoiceTime=0.f;
+        }
         Quest.Tick(Dt,I);
         if (Before!=Quest.Step)
         {

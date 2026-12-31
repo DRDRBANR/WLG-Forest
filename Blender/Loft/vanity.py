@@ -160,4 +160,10 @@ def make(m):
         for i, mat in enumerate(('Teal', 'Cream', 'Wine')):
             x = 752 + 20 * i
             m.tube(mat, (x, 865, z + 11), (x, 895, z + 11), 9, n=16)
+            # Spiral hems on the ends of the six hand-rolled towels.
+            def hem(j):
+                a, r = j*tau/16, 1.85+j*.19
+                return x+r*cos(a), 864.89, z+11+r*sin(a)
+            for k in range(36):
+                m.tube('Saddle' if mat == 'Cream' else 'Paper', hem(k), hem(k+1), .16, n=5)
             m.tube('Walnut', (x, 864.8, z + 11), (x, 865.1, z + 11), 1.8)

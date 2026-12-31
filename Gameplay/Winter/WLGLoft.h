@@ -19,6 +19,7 @@
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshAttributes.h"
 #include "WLGStream.h"
+#include "WLGTelevision.h"
 
 // All coordinates in this set are local centimetres. The whole set moves with
 // its one transient root. No map packages, shared meshes or materials are edited.
@@ -28,6 +29,7 @@ class FWLGLoft
     using FPaint = UMaterialInterface;
     TWeakObjectPtr<AActor> Set;
     WLGStream::FDesk Monitors;
+    FWLGTelevision Television;
     TWeakObjectPtr<UPointLightComponent> Fire;
     TWeakObjectPtr<FPart> CoalGlow;
     TWeakObjectPtr<UProceduralMeshComponent> Twig[2];
@@ -146,6 +148,25 @@ class FWLGLoft
                     Data.CreateTriangle(Group,Tri);
                     const FVertexInstanceID Other[] = {Prev[I-1],Row[I],Row[I-1]};
                     Data.CreateTriangle(Group,Other);
+                    // Inward normals for the continuous cast-iron firebox.
+                    auto Lining=[&](const FVertexInstanceID* Face)
+                    {
+                        FVertexInstanceID Back[3];
+                        for (int32 K=0;K<3;++K)
+                        {
+                            const auto Front=Face[2-K];
+                            const auto Id=Data.CreateVertexInstance(Data.GetVertexInstanceVertex(Front));
+                            Normals[Id]=-Normals[Front];
+                            Tangents[Id]=Tangents[Front];
+                            Signs[Id]=1.f;
+                            Colors[Id]=FVector4f(.5f,.5f,.5f,1.f);
+                            UV.Set(Id,0,UV.Get(Front,0));
+                            Back[K]=Id;
+                        }
+                        Data.CreateTriangle(Group,Back);
+                    };
+                    Lining(Tri);
+                    Lining(Other);
                 }
             }
             Prev = MoveTemp(Row);
@@ -378,9 +399,9 @@ class FWLGLoft
         // Kitchen, island, bar counter and stools.
         Solid({403.,867.5,46.},{378.,65.,92.});
         Solid({409.,642.5,46.},{218.,115.,92.});
-        Solid({116.5,796.,51.},{193.,48.,102.});
-        Solid({69.,849.,38.},{42.,42.,76.});
-        Solid({158.,849.,38.},{42.,42.,76.});
+        // Walking lane at h=171, then v=857 behind the counter (capsule r=32).
+        Solid({74.,793.,51.},{108.,42.,102.});
+        Solid({50.,849.,38.},{42.,42.,76.});
         // Two workstations. Leave the space at the streaming rig walkable.
         Solid({53.,211.,41.},{80.,194.,82.},true);
         Solid({53.,440.,41.},{80.,194.,82.});
@@ -408,10 +429,8 @@ class FWLGLoft
         Glow(369.,158.,317.,7.2f,467.f);
         Glow(369.,459.,317.,6.4f,442.f);
         Glow(369.,778.,317.,3.2f,385.f);
-        D.Lamp({173.,392.,131.},2.4f,207.f,{.25f,.53f,1.f},42.f);
-        // The two groups of three candles stand just below the edges of the TV.
-        for (double X : {42.,303.})
-            D.Lamp({X,420.,74.},.35f,102.f,{1.f,.39f,.102f},9.f);
+        // Soft bounce from the fireplace film. No point lights in the speakers.
+        D.Lamp({173.,392.,131.},1.42f,207.f,{1.f,.425f,.142f},42.f);
         // The basket is at (431,102,0) in the stove frame, 235 cm south of this origin.
         D.Lamp({391.,-169.,97.},.82f,154.f,{1.f,.51f,.24f},27.f);
         // Local spill from the two lobes and the clasp, also visible without GI.
@@ -662,12 +681,7 @@ class FWLGLoft
         for (double Y : {-58.,58.})
             D.Bar(P.Iron,{480.,Y,12.},{480.,Y,63.},8.);
         D.Box(P.Black,{507.,0.,39.},{8.,118.,47.});
-        // Empty log cradle and the last flame above the coals.
-        D.Box(P.Black,{503.,0.,92.},{4.,99.,45.});
-        for (int32 J=0; J<5; ++J)
-            for (int32 I=0; I<7; ++I)
-                D.Box((I+2*J)%3 ? P.Coal : P.DarkWood,
-                      {499.,(I-3)*13.2+(J%2?2.:-2.),74.+8.9*J},{4.,12.7,8.35});
+        // The inside is the reverse face of the steel hood, open to the grate.
         for (int32 I=-7; I<=7; ++I)
             D.Bar(P.Black,{447.,I*5.,74.},{507.,I*5.,74.},1.05);
         // Broken charred ends and flakes, with a low pocket for the twig.
@@ -782,6 +796,7 @@ public:
             if (auto* Skyline=Slot(Loft,TEXT("M_Loft_Dusk"))) Skyline->EnsureIsComplete();
         }
         Room(D,Loft);
+        if (!Television.Build(Owner)) UE_LOG(LogTemp,Warning,TEXT("WLG_LOFT television unavailable"));
         City.Build(D,Slot(Loft,TEXT("M_Loft_Dusk")));
         auto* Spare=D.Model(Desk,{512.,10.,0.},-180.);
         D.Frame=FTransform(FVector(0.,-235.,0.));
@@ -836,6 +851,7 @@ public:
         if (!Set.IsValid()) return;
         Clock+=Dt;
         City.Update(Set.Get());
+        Television.Tick(Dt);
         const float Age=TwigTime-FWLGPrologue::ImpactAt;
         UpdateHearth(FMath::Clamp(Coal,0.f,1.f),Age);
         if (!Twig[0].IsValid() || !Twig[1].IsValid()) return;
@@ -871,6 +887,7 @@ public:
 
     void Reset()
     {
+        Television.Reset();
         if (AActor* Owner=Set.Get())
             if (UWorld* World=Owner->GetWorld(); World && !World->bIsTearingDown)
                 Owner->Destroy();

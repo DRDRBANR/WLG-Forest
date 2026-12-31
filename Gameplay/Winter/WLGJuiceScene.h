@@ -285,7 +285,7 @@ public:
         PC->GetPlayerViewPoint(Eye,Look);
         const FVector Aim=Room.TransformPosition({-230.,129.,139.})-Eye;
         const bool Facing=FVector::DotProduct(Look.Vector(),Aim.GetSafeNormal())>.70;
-        const auto Event=Beat.Tick(Dt,Near,Facing,Down,Pressed);
+        const auto Event=Beat.Tick(Dt,Near,Facing,Down,Pressed,WLGRecordings::Bank().Advance);
         UWorld* W=Pawn->GetWorld();
         if (Event.Knock)
         {

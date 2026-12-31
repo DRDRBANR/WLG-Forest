@@ -264,7 +264,7 @@ int main(){
         self.assertNotIn('Foley.Murmur', speech)
         self.assertEqual(source.count('Foley.Glass(World)'),1)
         self.assertIn('if (!Answer && Flow.Answer) Foley.Glass(World)',source)
-        lines = ('Пора сходить за дровами в «Пятёрочку».', 'Чат, я за дровами отойду.',
+        lines = ('Пора сходить за дровами в «Десяточку».', 'Чат, я за дровами отойду.',
                  'Чёрт, опять боты сидят.', 'Очень смешно, чат…', 'Ладно, сидите, скоро вернусь.')
         self.assertEqual(sorted(map(source.index, lines)), list(map(source.index, lines)))
         self.assertNotIn('В чате   •',source)

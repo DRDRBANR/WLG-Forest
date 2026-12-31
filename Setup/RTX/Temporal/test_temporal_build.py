@@ -138,7 +138,7 @@ class TemporalTest(unittest.TestCase):
                 builder.install_story_floor(n, self.project)
                 patched = dest.read_bytes()
                 self.assertEqual(patched, builder.story_floor(old))
-                self.assertIn(b'!Walker->ActorHasTag(TEXT("WLG_Decision")) && WasInputKeyJustPressed(EKeys::R)', patched)
+                self.assertNotIn(b'WasInputKeyJustPressed(EKeys::R)', patched)
                 self.assertIn(b'ActorHasTag(TEXT("WLG_FinaleRoom"))', patched)
                 self.assertEqual(source.read_bytes(), old)
                 backup = self.project / "Saved/Backups" / f"WLGForest-{n.engine_patch.digest(prior)[:16]}.cpp.bak"

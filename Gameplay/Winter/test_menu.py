@@ -17,7 +17,7 @@ class MenuTest(unittest.TestCase):
         menu = (HERE / "WLGMenu.h").read_text(encoding="utf-8")
         layout = menu[menu.index("    static constexpr int Pages"):menu.index("    void Show(")]
         draw = winter[winter.index("        FCanvas* Surface=Canvas->Canvas;"):winter.index("        const FIntPoint Size(Canvas->SizeX")]
-        restore = winter[winter.index("        DrawPixels(Canvas);"):winter.index("    void DrawPixels(")]
+        restore = "        DrawPixels(Canvas);\n"+winter[winter.index("        if (DPI!=1.f) Surface->PopTransform();"):winter.index("    bool Dialogue()")]
         inverse = menu[menu.index("        X=(X-Layout.X)"):menu.index("        if (Point && LastMouse.X")]
         run_cpp = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
         run_cpp(r"""

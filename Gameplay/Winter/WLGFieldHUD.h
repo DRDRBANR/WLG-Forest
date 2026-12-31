@@ -183,40 +183,38 @@ struct FWLGFieldHUD
         WLGHuntPanel::FTaskCorner Corner(C->SizeX,C->SizeY);
         Corner.Notify(Age);
         const FFieldPainter P{C,Corner.K,Corner.X,Corner.Y};
-        const double Height=56.+(Expand ? 21.*(N-1) : 0.);
-        P.Box(0,0,Corner.Width,Height,Corner.Back);
-        const bool Confirm=DoneNow && Age<1.05;
-        const uint32 Accent=Confirm ? Mint : Gold;
-        P.Box(0,0,2,Height,Accent);
-        const double Flash=1.-WLGHuntPanel::Ease(.18,1.05,Age);
-        if (Flash>0.)
-        {
-            P.Box(0,0,Corner.Width,Height,(Accent&0xffffff00u)|uint32(37.*Flash));
-            P.Box(0,0,Corner.Width,2.*Flash,(Accent&0xffffff00u)|uint32(230.*Flash));
-        }
-        P.Text(Title,13,16,18,N>1 ? 199 : 244,Paper);
+        // The small chapter heading stays put. The current action always has
+        // the largest type, including while the previous objective is checked.
         int Focus=0;
         while (Focus<N-1 && (Mask&(1<<Focus))) ++Focus;
-        if (Confirm && !Expand)
-            for (int I=0; I<N; ++I) if (DoneNow&(1<<I)) { Focus=I; break; }
-        if (N>1) P.Text(FString::Printf(TEXT("%d / %d"),Focus+1,N),239,16,13,42,Gold,true);
-        for (int I=0; I<N; ++I)
+        const double Height=Expand ? 39.+27.*N : 70.;
+        const bool Checked=DoneNow!=0 && Age<1.6;
+        P.Box(0,0,Corner.Width,Height,Corner.Back);
+        P.Text(Title,16,17,16,Corner.Width-87,0xddd8cdff);
+        if (N>1) P.Text(FString::Printf(TEXT("%d / %d"),Focus+1,N),Corner.Width-36,17,15,51,Paper,true);
+        for (int I=0;I<N;++I)
         {
             if (!Expand && I!=Focus) continue;
-            const double Y=40.+(Expand ? I*21. : 0.);
             const bool Done=(Mask&(1<<I))!=0;
-            if (Done)
+            const double Y=Expand ? 45.+I*27. : 45.;
+            const double X=Expand ? 37. : 16.;
+            if (Expand && Done)
             {
-                const bool Recent=Confirm && (DoneNow&(1<<I));
-                const double A=Recent ? WLGHuntPanel::Ease(0.,.16,Age) : 1.;
-                const double B=Recent ? WLGHuntPanel::Ease(.14,.37,Age) : 1.;
-                if (A>0.) P.Rule(13,Y,13+3*A,Y+3.*A,2.,Mint);
-                if (B>0.) P.Rule(16,Y+3.,16+6*B,Y+3.-7.*B,2.,Mint);
+                P.Rule(15,Y,19,Y+4.,2.,Mint);
+                P.Rule(19,Y+4.,27,Y-5.,2.,Mint);
             }
-            else P.Box(15,Y-2.5,5,5,I==Focus ? Gold : Muted);
-            const double Slide=!Expand && DoneNow && !Confirm ? 7.*(1.-WLGHuntPanel::Ease(1.05,1.34,Age)) : 0.;
-            P.Text(Rows[I],29,Y+Slide,15.5,229,Confirm && (DoneNow&(1<<I)) ? Mint :
-                   !Done && I==Focus ? Paper : Muted);
+            P.Text(Rows[I],X,Y,I==Focus ? 22. : 18.,Corner.Width-X-13.,
+                   Done ? Mint : I==Focus ? Paper : Muted);
+        }
+        if (Checked && !Expand)
+        {
+            int Last=0;
+            while (Last+1<N && !(DoneNow&(1<<Last))) ++Last;
+            const double Y=Height+19.;
+            P.Box(0,Height+3.,Corner.Width,32.,0x192a29ee);
+            P.Rule(15,Y,19,Y+4.,2.,Mint);
+            P.Rule(19,Y+4.,27,Y-5.,2.,Mint);
+            P.Text(Rows[Last],37,Y,16.,Corner.Width-50.,Mint);
         }
     }
 
@@ -301,15 +299,12 @@ struct FWLGFieldHUD
         const double Width=Count*57.+8.;
         const double Height=Kit.Open ? 81. : 58.;
         const FFieldPainter Plate{Canvas,K,(Canvas->SizeX-Width*K)*.5,Canvas->SizeY-(Height+20.)*K};
-        Plate.Box(0,0,Width,Height,0x0c1926a0);
-        Plate.Box(4,0,Width-8,1,0xc5e1f254);
         int Index=0;
         auto Slot=[&](EItem Item,const TCHAR* Key,bool Active)
         {
             const double DX=5.+57.*Index++;
             const FFieldPainter P{Canvas,K,Plate.X+DX*K,Plate.Y+5.*K};
-            P.Box(0,0,55,48,Active ? 0xffc36d35 : 0x86aec319);
-            if (Active) P.Box(6,46,43,2,Gold);
+            P.Box(0,0,54,Kit.Open ? 73 : 48,Active ? 0x513a2eef : 0x14191ddd);
             Icon(P,Item,Kit.Stored);
             if (Item==EItem::Jar)
                 P.Text(FString::FromInt(Kit.Stored),46,38,14,17,Gold,true);

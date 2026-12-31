@@ -20,6 +20,22 @@ class FWLGRaid
     using B=FWLGRaidBeat;
     B Beat;
     FWLGRaidAudio Sound;
+    TArray<int16> AlarmTrack,PatrolTrack;
+
+    static void LoadTake(const TCHAR* Name,TArray<int16>& Out)
+    {
+        Out.Reset();
+        const auto* Path=WLGRecordings::Bank().Paths.Find(Name);
+        if (!Path) return;
+        TArray<uint8> Samples;
+        int32 Channels=0;
+        if (WLGRecordings::Read(*Path,Samples,Channels) && Channels==1 && Samples.Num()>=4)
+        {
+            Out.SetNumUninitialized(Samples.Num()/2);
+            FMemory::Memcpy(Out.GetData(),Samples.GetData(),Samples.Num());
+            UE_LOG(LogTemp,Display,TEXT("WLG_RAID layer=%s frames=%d"),Name,Out.Num());
+        }
+    }
     FWLGRaidCast People;
     FWLGCitrus FX;
     TWeakObjectPtr<AActor> Set;
@@ -311,13 +327,19 @@ public:
             return true;
         }
 
+        if (Start)
+        {
+            LoadTake(TEXT("FX_Siren_01"),AlarmTrack);
+            LoadTake(TEXT("FX_Guards_01"),PatrolTrack);
+        }
         const double PreviousTime=Beat.Time;
-        const B::FEvents E=Beat.Tick(Start ? 0. : Dt);
+        const B::FEvents E=Beat.Tick(Start ? 0. : Dt,WLGRecordings::Bank().Advance);
         const double T=Beat.Time;
         constexpr double Marks[]={B::Flip,B::Call,B::Hold,B::Spell};
         for (int32 I=0;I<4;++I)
             if (PreviousTime<Marks[I] && T>=Marks[I]) WLGRecordings::Say(Pawn->GetWorld(),52+I);
-        Sound.Tick(Pawn->GetWorld(),T,WLGRecordings::Bank().Paths.Contains(TEXT("VO_52")));
+        Sound.Tick(Pawn->GetWorld(),T,WLGRecordings::Bank().Paths.Contains(TEXT("VO_52")),
+                   {AlarmTrack.GetData(),AlarmTrack.Num()},{PatrolTrack.GetData(),PatrolTrack.Num()});
         const FTransform Frame=Cart();
         Swarm.Escape(Pawn,Dt,Frame,T);
         if (T>=B::Lift)

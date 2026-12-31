@@ -85,6 +85,12 @@ def _books(c, x, z, count, seed):
             c.box(ink, (x, front, z+off), (w-.13, .15, .41))
         if rng.random() < .64:
             c.box(ink, (x, front, z+h*.69), (w-.7, .16, 2.6))
+        if i % 4 == 1:
+            # One exposed ribbon end and a pair of gilded spine ornaments.
+            c.box('Wine', (x+.4, front-1, z+h+.15), (.73, 2.46, .14))
+            c.box('Wine', (x+.4, front+.18, z+h-1.75), (.73, .19, 3.78))
+            for dz in (5., h*.49):
+                c.ball(ink, (x, front+.09, z+dz), (.6, .13, .69), n=6)
         x += w/2 + .14
 
 
@@ -204,7 +210,11 @@ def _radio(c, x, z):
     c.box('Amber', (x+11, 41.99, z+14.8), (14, .3, 5.3))
     for i in range(12):
         c.box('Piping', (x+5+1.06*i, 42.31, z+15.6), (.24, .39, 1.4+i%3*.56))
+    c.box('Wine', (x+12.65, 42.64, z+14.8), (.23, .21, 4.93))
+    for row in range(6):
+        c.box('Walnut', (x-8.8, 42.23, z+5+row*2.4), (21.5, .2, .36))
     for dx in (7, 15):
+        c.box('Cream', (x+dx, 44.45, z+8.87), (.43, .23, 1.76))
         c.pipe('Brass', (x+dx, 41.9, z+7.6), (x+dx, 44, z+7.6), 2.7, 16)
         c.pipe('Graphite', (x+dx, 44, z+7.6), (x+dx, 44.4, z+7.6), 2.29, 16)
 

@@ -73,6 +73,27 @@ struct FWLGPrologue
         }
         return ELine::None;
     }
+    // Advance a single spoken beat. Normal Tick still owns all transitions.
+    void Advance()
+    {
+        switch (Line())
+        {
+        case ELine::Cold: T=3.7f; break;
+        case ELine::Logs: T=StandAt; break;
+        case ELine::Warn: T=ReplyAt; break;
+        case ELine::Bots: T=FunnyAt; break;
+        case ELine::Funny: T=ByeAt; break;
+        case ELine::Bye: T=BroadcastEnd; break;
+        case ELine::Where: T=3.25f; break;
+        case ELine::Chorus: T=6.45f; break;
+        case ELine::Recognized: T=8.75f; break;
+        case ELine::Mill: T=MittensAt; break;
+        case ELine::Gift: T=MittensAt+1.85f; break;
+        case ELine::Mittens: T=CallAt; break;
+        case ELine::Together: T=HitchAt; break;
+        default: break;
+        }
+    }
     void To(EBeat Next) { Beat = Next; T = 0.f; }
     void Tick(float Dt, FInput Input)
     {

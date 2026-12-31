@@ -19,9 +19,8 @@ class FWLGPickScene
     TWeakObjectPtr<APlayerController> Controller;
     TWeakObjectPtr<APawn> Walker;
     bool Gave=false, Clicked=false, Back=false;
-    int BrokenAtStart=0;
+    int BrokenAtStart=0, Dismissed=-1;
     double LastCycle=0.;
-    mutable bool Hover=false;
     mutable FVector2D Pointer=FVector2D(-1.,-1.);
 
     void Release()
@@ -35,10 +34,10 @@ class FWLGPickScene
         Controller.Reset();
         Walker.Reset();
         Pointer=FVector2D(-1.,-1.);
-        Hover=false;
     }
 
 public:
+    bool Caption() const { return Lock.Caption()>=0 && Dismissed!=Lock.Caption(); }
     bool Active() const { return Lock.Active(); }
     void Reset()
     {
@@ -54,11 +53,11 @@ public:
         const bool Offer=Switching || Lock.Offer();
         const FVector2D Size(Canvas->SizeX,Canvas->SizeY);
         if (Offer && Pointer.X<0.)
-            Pointer=(FWLGPickView::ButtonCenter(Canvas)+FVector2D(159.,7.)*FMath::Min(Size.X/1020.,Size.Y/760.))/Size;
+            Pointer=(FWLGPickView::ButtonCenter(Size)+FVector2D(159.,7.)*FMath::Min(Size.X/1020.,Size.Y/760.))/Size;
         const FVector2D P=Pointer*Size;
-        Hover=Offer && FWLGPickView::OverButton(Canvas,P.X,P.Y);
+        const bool Hover=Offer && FWLGPickView::OverButton(Size,Pointer);
         FWLGPickView::Draw(Canvas,Lock.Axis,Lock.Turn,Switching ? LastCycle : Lock.Cycle,Lock.Broken-BrokenAtStart,Offer,Hover);
-        if (const int I=Lock.Caption(); I>=0)
+        if (const int I=Lock.Caption(); Caption())
         {
             static const TCHAR* Lines[]={
                 TEXT("Чатерсы   •   Денис, нет!"), TEXT("Чатерсы   •   Не так!"),
@@ -112,12 +111,18 @@ public:
         const int Move=int(PC->IsInputKeyDown(EKeys::D))-int(PC->IsInputKeyDown(EKeys::A));
         const double Shift=Move*2.35*FMath::Min(Dt,.1f)+DX*.009;
         const int OldPin=FMath::RoundToInt(2.*Lock.Axis);
+        if (WLGRecordings::Bank().Advance) Dismissed=Lock.Caption();
         LastCycle=Lock.Cycle;
-        const auto Event=Lock.Tick(Dt,Start,Exit,Key || (Click && Hover),Shift,Twist || Tap);
+        // Use the pointer after applying this frame's delta, not the last paint.
+        int32 Wd=0,Ht=0;
+        if (Click && Lock.Offer()) PC->GetViewportSize(Wd,Ht);
+        const bool Hit=Click && FWLGPickView::OverButton({double(Wd),double(Ht)},Pointer);
+        const auto Event=Lock.Tick(Dt,Start,Exit,Key || Hit,Shift,Twist || Tap);
         UWorld* W=Pawn->GetWorld();
         if (Event.Start)
         {
             BrokenAtStart=Lock.Broken;
+            Dismissed=-1;
             Controller=PC;
             Walker=Pawn;
             PC->SetIgnoreLookInput(true);

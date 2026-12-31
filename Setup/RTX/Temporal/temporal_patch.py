@@ -10,7 +10,7 @@ WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMus
                   "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
                   "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
                   "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
-                  "WLGChatFilm.h", "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGChatFilm.h", "WLGFireFilm.h", "WLGTelevision.h", "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
                   "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",
@@ -19,7 +19,7 @@ WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMus
                   "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
                   "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
                   "WLGTea.h", "WLGPets.h", "WLGLastLook.h", "WLGHoliday.h",
-                  "WLGEntrance.h", "WLGSwarm.h", "WLGWinter.h")
+                  "WLGEntrance.h", "WLGSwarm.h", "WLGTrailShot.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
@@ -28,7 +28,7 @@ def edit(text, before, after):
     return text.replace(before, after)
 
 
-def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_input=False):
+def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_input=False, old_reset=False):
     """Keep the tagged finale inside the loft. Reproduce earlier guards for migration."""
     guard = b"if (bReset || At.Z < -300.0 ||"
     if source.count(guard) != 1:
@@ -63,6 +63,9 @@ def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_in
     reset = b"const bool bReset = WasInputKeyJustPressed(EKeys::R);"
     if legacy or reset not in updated:
         return updated
+    if not (old_reset or old_input or old_speed or old_room):
+        # R belongs to inventory decisions only. Keep automatic fall recovery.
+        return updated.replace(reset, b'constexpr bool bReset = false;')
     return updated.replace(reset, b'const bool bReset = !Walker->ActorHasTag(TEXT("WLG_Decision")) && '
                                   b'WasInputKeyJustPressed(EKeys::R);')
 

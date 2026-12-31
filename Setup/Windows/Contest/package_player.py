@@ -20,6 +20,8 @@ import native
 import player_install
 import story_install
 
+LOFT = runpy.run_path(str(HERE / "stage_loft.py"))
+
 
 def prepare(project, engine):
     source = project / "Source/WLGForest"
@@ -66,6 +68,12 @@ def put_audio(player):
     for name in ("Voices", "Foley"):
         with (exports / name / (name + ".csv")).open(encoding="utf-8-sig") as file:
             clips.update(ROOT / row["file"] for row in csv.DictReader(file, delimiter=";"))
+    for rel in ("LS_Raid/Audio/FX_Guards_01.wav", "LS_Raid/Audio/FX_Siren_01.wav",
+                "LS_Apartment/Audio/VO_02b_Denis_Ten.wav",
+                "LS_Chatters/Audio/VO_12c_Chatters_Sled.wav"):
+        path = exports / rel
+        if path.is_file():
+            clips.add(path)
     # Forest and Whiteout are cooked SoundWaves. Bells are rendered at runtime.
     clips.update(p for p in exports.glob("LS_*/Audio/MX_*.wav") if p.stem != "MX_Whiteout")
     for path in clips:
@@ -73,20 +81,28 @@ def put_audio(player):
         with wave.open(str(path), "rb") as wav:
             if wav.getframerate() != 48000 or wav.getsampwidth() != 2 or wav.getnchannels() not in (1, 2):
                 raise ValueError(path)
-    for path in clips | {exports / "Voices/Voices.csv"}:
+    for path in clips | {exports / "Voices/Voices.csv", exports / "LS_Apartment/Art/Title.png",
+                         exports / "LS_Apartment/Art/Fireplace.zlib"}:
         dest = player / "WLGForest" / path.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
 
 
-def package(engine):
+def package(engine, loft=None):
     # A new directory keeps test logs, saved settings and stale archives out.
     import tempfile
     (ROOT / "Local").mkdir(exist_ok=True)
     job = Path(tempfile.mkdtemp(prefix="Player-", dir=ROOT / "Local"))
     project = job / "WLGForest"
     print("Working folder", job, flush=True)
+    if loft is None:
+        candidates = sorted((ROOT / "Local").glob("WLG-Loft-*/verified.json"),
+                            key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        if not candidates:
+            raise RuntimeError(r"First run .\WLG-UE.cmd --python Setup\Windows\Contest\stage_loft.py")
+        loft = candidates[0].parent
     prepare(project, engine)
+    LOFT["install"](loft, project)
     params = [str(engine / "Engine/Build/BatchFiles/RunUAT.bat"), "-nocompile",
               "BuildCookRun", "-installed", "-utf8output", f"-project={project / 'WLGForest.uproject'}",
               "-platform=Win64", "-clientconfig=Development", "-build", "-cook",
@@ -117,8 +133,9 @@ def package(engine):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", type=Path, default=Path.home() / "Epic Games/UE_5.9")
+    parser.add_argument("--loft", type=Path, help="Verified isolated UE loft import")
     opts = parser.parse_args()
     if os.name != "nt" or not (opts.engine / "Engine/Build/InstalledBuild.txt").is_file():
         parser.error("Use an installed Windows engine")
     with ue_queue.turn("WLG Windows player"):
-        package(opts.engine.resolve())
+        package(opts.engine.resolve(), opts.loft)

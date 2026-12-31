@@ -10,7 +10,7 @@ private:
     using HUD=FWLGFieldHUD;
     using Painter=HUD::FFieldPainter;
     using V=FVector2D;
-    static constexpr double HalfWidth=189., HalfHeight=30.;
+    static constexpr double HalfWidth=216., HalfHeight=34.;
 
     static double Scale(UCanvas* C) { return FMath::Min(C->SizeX/1020.,C->SizeY/760.); }
 
@@ -223,16 +223,16 @@ private:
     };
 
 public:
-    static V ButtonCenter(UCanvas* Canvas)
+    static V ButtonCenter(V Size)
     {
-        return {Canvas->SizeX*.5,Canvas->SizeY*.405+252.*Scale(Canvas)};
+        return {Size.X*.5,Size.Y*.405+252.*FMath::Min(Size.X/1020.,Size.Y/760.)};
     }
 
-    static bool OverButton(UCanvas* Canvas,double X,double Y)
+    static bool OverButton(V Size,V Pointer)
     {
-        if (!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0) return false;
-        const V D=V(X,Y)-ButtonCenter(Canvas);
-        const double K=Scale(Canvas);
+        if (Size.X<=0. || Size.Y<=0.) return false;
+        const V D=Pointer*Size-ButtonCenter(Size);
+        const double K=FMath::Min(Size.X/1020.,Size.Y/760.);
         return FMath::Abs(D.X)<=HalfWidth*K && FMath::Abs(D.Y)<=HalfHeight*K;
     }
 
@@ -273,11 +273,14 @@ public:
         Key(TEXT("X"),238.,false);
         P.Text(TEXT("Выйти"),287.,461.,21.,75.,HUD::Paper);
         if (!Offer) return;
-        const V Center=ButtonCenter(Canvas);
+        const V Center=ButtonCenter({double(Canvas->SizeX),double(Canvas->SizeY)});
         const Painter Button{Canvas,K,Center.X-HalfWidth*K,Center.Y-HalfHeight*K};
-        Button.Box(0.,0.,HalfWidth*2.,HalfHeight*2.,Hover ? HUD::Paper : HUD::Gold);
-        Button.Box(13.,10.,40.,40.,0x15222cff);
-        Button.Text(TEXT("F"),33.,30.,24.,32.,HUD::Paper,true);
-        Button.Text(TEXT("Отдать управление чату"),69.,30.,24.,291.,0x15222cff);
+        const double Pulse=.5+.5*FMath::Sin(5.*FPlatformTime::Seconds());
+        const double Margin=4.+Pulse*3.;
+        Button.Box(-Margin,-Margin,432.+Margin*2.,68.+Margin*2.,0x100f16d8);
+        Button.Box(0.,0.,432.,68.,Hover ? HUD::Paper : 0xffdf9aff);
+        Button.Box(14.,11.,46.,46.,0x15222cff);
+        Button.Text(TEXT("F"),37.,34.,29.,38.,HUD::Paper,true);
+        Button.Text(TEXT("Объединить чаты"),80.,34.,31.,332.,0x15222cff);
     }
 };

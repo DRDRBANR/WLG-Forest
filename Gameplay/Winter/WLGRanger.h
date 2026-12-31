@@ -222,6 +222,19 @@ class FWLGRanger
         L->SetVolumetricScatteringIntensity(.055f);
         L->RegisterComponent();
         Light = L;
+        // Soft reflected firelight from the camera side of the cheek.
+        auto* Bounce=NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
+        Bounce->SetupAttachment(C);
+        Bounce->SetMobility(EComponentMobility::Movable);
+        Bounce->SetRelativeLocation(FVector(-26.,62.,141.));
+        Bounce->SetIntensityUnits(ELightUnits::Candelas);
+        Bounce->SetIntensity(1.05f);
+        Bounce->SetLightColor(FLinearColor(1.f,.69f,.49f));
+        Bounce->SetSourceRadius(26.f);
+        Bounce->SetAttenuationRadius(129.f);
+        Bounce->SetCastShadows(false);
+        Bounce->SetVolumetricScatteringIntensity(0.f);
+        Bounce->RegisterComponent();
         FindCameras(World);
         UE_LOG(LogTemp,Display,TEXT("WLG_CAST Ranger camp %s"),*Bank.ToString());
     }

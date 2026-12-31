@@ -96,8 +96,7 @@ namespace WLGContact
             const bool Ice=Id==TEXT("IceShards");
             const bool Pier=Id==TEXT("SM_WLG_Pier");
             const bool Drift=Id==TEXT("SM_WLG_Drift");
-            const bool Bird=Id==TEXT("SM_WLG_Duck") && It->ActorHasTag(TEXT("WLG_SouthRidge"));
-            if (!(Wood || Fence || Ice || Pier || Drift || Bird)) continue;
+            if (!(Wood || Fence || Ice || Pier || Drift)) continue;
             if (!Wood && It->IsHidden()) continue;
             auto* Instances=Cast<UInstancedStaticMeshComponent>(C);
             const int32 Count=Instances ? Instances->GetInstanceCount() : 1;
@@ -113,7 +112,6 @@ namespace WLGContact
                 }
                 else if (Fence) Add(T,{0.,0.,49.},{176.,9.,62.});
                 else if (Ice) Add(T,{0.,0.,5.},{39.,24.,10.});
-                else if (Bird) Add(T,{0.,0.,20.},{17.,13.,20.});
                 else if (Drift)
                 {
                     Add(T,{0.,0.,12.},{124.,144.,12.});

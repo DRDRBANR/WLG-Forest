@@ -149,5 +149,8 @@ int main() {
             self.assertIn(b'WalkSpeed = 155.0f', result)
             self.assertIn(b'BriskSpeed = 380.0f', result)
             self.assertEqual(patch['story_floor'](source,old_speed=True),
-                             result.replace(b'BriskSpeed = 380.0f', b'BriskSpeed = 300.0f'))
+                             patch['story_floor'](source,old_reset=True).replace(
+                                 b'BriskSpeed = 380.0f', b'BriskSpeed = 300.0f'))
+            self.assertNotIn(b'WasInputKeyJustPressed(EKeys::R)',result)
+            self.assertIn(b'At.Z < -300.0 && !bStoryRoom',result)
         self.assertTrue({'WLGWalkView.h','WLGContact.h','WLGGait.h'} <= set(patch['WINTER_HEADERS']))

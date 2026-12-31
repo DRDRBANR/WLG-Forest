@@ -192,7 +192,18 @@ def _wall(m):
         tube('Graphite', (x, 834, 78), (x, 831, 78), 3.3)
         box('Cream', (x, 830.8, 80), (.5, .5, 1.5))
     box('Black', (458, 833.8, 78), (13, .7, 6))
-    box('Amber', (458, 833.3, 78), (7, .35, 1))
+    # Four seven-segment digits behind the oven glass. The clock reads 18:05.
+    for h, segments in zip((453.7,456.2,459.8,462.3), ('bc','abcdefg','abcdef','acdfg')):
+        for seg, dx, dz in zip('abcdefg', (0,.81,.81,0,-.81,-.81,0), (1.84,.92,-.92,-1.84,-.92,.92,0)):
+            if seg in segments:
+                size = (.24,.21,1.56) if dx else (1.45,.21,.23)
+                box('Amber', (h+dx, 833.4, 78+dz), size)
+    for z in (77.23,78.77):
+        box('Amber', (458,833.4,z), (.31,.21,.32))
+    for x in (433,444,472,483):
+        for tick in range(-4,5):
+            a = tick*pi/6
+            box('Black', (x+4.57*sin(a),834.04,78+4.57*cos(a)), (.43,.25,.5))
     _pipe(m, 'Steel', [(430, 836, 65), (430, 829, 65), (486, 829, 65), (486, 836, 65)], 1.44)
     box('Wine', (448, 827.5, 49), (22, 1.2, 34), .5)
     tube('Wine', (437, 829, 65), (459, 829, 65), 2)
@@ -341,18 +352,18 @@ def _island(m):
 
 def _bar(m):
     box, tube = m.box, m.tube
-    # Open steel frame with timber slats, brass kick rail and two worn stools.
-    box('Walnut', (116.5, 796, 99.3), (193, 48, 5.4), 1.25)
-    box('Honey', (116.5, 796, 95), (188, 42, 3.2), .6)
-    for x in (30, 203):
-        for y in (780, 812):
+    # Short return, brass foot rail and one stool. Keep the 86 cm entrance clear.
+    box('Walnut', (74, 793, 99.3), (108, 42, 5.4), 1.25)
+    box('Honey', (74, 793, 95), (104, 38, 3.2), .6)
+    for x in (30, 118):
+        for y in (780, 806):
             box('Graphite', (x, y, 47), (5, 5, 94), .34)
-        box('Graphite', (x, 796, 13), (5, 30, 5))
-    tube('Brass', (30, 811, 21), (203, 811, 21), 1.9)
-    for i in range(18):
-        box('Honey', (36.6 + i * 9.4, 781, 53), (8.65, 4, 81), .4)
-    box('Graphite', (116.5, 781, 12), (172, 5, 5))
-    for h in (69, 158):
+        box('Graphite', (x, 793, 13), (5, 26, 5))
+    tube('Brass', (30, 805, 21), (118, 805, 21), 1.9)
+    for i in range(9):
+        box('Honey', (36.4 + i * 9.4, 781, 53), (8.65, 4, 81), .4)
+    box('Graphite', (74, 781, 12), (88, 5, 5))
+    for h in (50,):
         y = 849
         for i in range(4):
             a, b = i * pi / 2 + pi / 4, i * pi / 2 + 3 * pi / 4
@@ -363,11 +374,24 @@ def _bar(m):
         tube('Walnut', (h, y, 67), (h, y, 70), 19, n=20)
         _turned(m, 'Wine', h, y, [(70, 18), (71.2, 19), (74, 19), (75, 18),
                                     (76, 15), (76, 6)], 20)
-    box('Teal', (68, 796, 102.2), (38, 29, .41))
-    _mug(m, 70, 799, 102.41, 'Cream', -1)
-    for h, y, mat in ((175, 786, 'Bottle'), (189, 789, 'Wine'), (179, 798, 'Bottle')):
+    box('Teal', (55, 793, 102.2), (38, 29, .41))
+    _mug(m, 57, 796, 102.41, 'Cream', -1)
+    # A stitched linen mat, a teaspoon and two dried citrus slices.
+    for y in (780,806):
+        for x in range(38,74,3):
+            box('Paper', (x,y,102.46), (1.6,.24,.14))
+    tube('Steel', (67,788,102.68), (67,799,102.68), .38)
+    m.ball('Steel', (67,801,102.78), (1.53,2.4,.42), n=12)
+    for x,y,z in [(43,787,102.42),(46,789,103.12)]:
+        tube('Ochre', (x,y,z), (x,y,z+.7), 4.55, n=20)
+        tube('Cream', (x,y,z+.7), (x,y,z+.76), 4.12, n=20)
+        tube('Orange', (x,y,z+.76), (x,y,z+.85), 3.83, n=20)
+        for i in range(8):
+            a = pi*i/4
+            tube('Cream', (x,y,z+.86), (x+3.89*cos(a),y+3.89*sin(a),z+.86), .088, n=5)
+    for h, y, mat in ((97, 781, 'Bottle'), (112, 783, 'Wine'), (104, 792, 'Bottle')):
         _bottle(m, h, y, 102, mat, 'Cream' if mat == 'Bottle' else 'Ochre')
-    for h in (143, 156):
+    for h in (83, 95):
         _turned(m, 'Teal', h, 803, [(102, 3.5), (113, 4.2), (113, 3.8), (103, 3.1)])
 
 

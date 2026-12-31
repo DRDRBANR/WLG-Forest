@@ -6,13 +6,14 @@ struct FWLGMillLock
 {
     enum class EPhase { Idle, Denis, Chat, Done };
     static constexpr double Interval=2., Arrival=4.10, Bonk=5., Unlock=6.70, Finish=7.50;
+    static constexpr int OfferAfter=8; // Eight two-second attempts before the handoff.
     static constexpr float MaxStep=.15f;
     static constexpr double Lines[]={2.10,3.04,4.08,5.06};
     EPhase Phase=EPhase::Idle;
     double Time=0., Cycle=0., Axis=0., Turn=0.;
     int Broken=0, ChatBroken=0;
     bool Active() const { return Phase==EPhase::Denis || Phase==EPhase::Chat; }
-    bool Offer() const { return Phase==EPhase::Denis && Broken>=3; }
+    bool Offer() const { return Phase==EPhase::Denis && Broken>=OfferAfter; }
 
     struct FEvents
     {
@@ -71,7 +72,7 @@ struct FWLGMillLock
                 Cycle=Clamp(Cycle-Interval,0.,Interval);
                 Turn=0.;
                 Out.Snap=true;
-                Out.Offered=Broken==3;
+                Out.Offered=Broken==OfferAfter;
             }
             return Out;
         }

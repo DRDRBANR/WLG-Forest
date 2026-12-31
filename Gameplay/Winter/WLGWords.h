@@ -31,8 +31,12 @@ namespace WLGWords
         if (Language==Russian || S.IsEmpty()) return S;
         if (Language==Neural) return Cipher(S);
         static const TMap<FString,FString> Dictionary={
+            {TEXT("Пробел   Пропустить"),TEXT("Space   Skip")},
+            {TEXT("[ E ]   Сесть в сани"),TEXT("[ E ]   Sit in the sled")},
+            {TEXT("Чатерсы   •   Денис, ты тяжёлый, а малютки —"),TEXT("Chatters   •   Denis, you’re heavy and we’re tiny!")},
+            {TEXT("иди пешком, а сани для брёвен оставим."),TEXT("Go on foot. Let’s save the sled for the logs.")},
             {TEXT("Бр-р… Что-то холодно стало."),TEXT("Brr… It's getting chilly.")},
-            {TEXT("Пора сходить за дровами в «Пятёрочку»."),TEXT("Time to get firewood at Pyaterochka.")},
+            {TEXT("Пора сходить за дровами в «Десяточку»."),TEXT("Time to get firewood at Desyatochka.")},
             {TEXT("Чат, я за дровами отойду."),TEXT("Chat, I'm stepping out for some firewood.")},
             {TEXT("Чёрт, опять боты сидят."),TEXT("Damn, it's all bots again.")},
             {TEXT("Очень смешно, чат…"),TEXT("Very funny, chat…")},

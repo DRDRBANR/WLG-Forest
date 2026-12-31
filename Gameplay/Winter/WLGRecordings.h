@@ -26,7 +26,7 @@ namespace WLGRecordings
         TArray<FPlaying> Playing;
         TWeakObjectPtr<UAudioComponent> Speech,Music;
         TArray<uint8> Repeat;
-        bool Paused=false;
+        bool Paused=false, Advance=false;
     };
     inline FBank& Bank() { static FBank B; return B; }
 

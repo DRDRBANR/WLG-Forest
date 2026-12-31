@@ -83,6 +83,20 @@
                 Timber(Round,{20.*Side,-19.,55.},{4.,4.,110.});
                 Timber(Cube,{20.*Side,7.,20.},{3.,52.,3.});
             }
+            // Turned feet, apron below the seat and three carved back slats.
+            for (double Side : {-1.,1.})
+            {
+                for (double Y : {-19.,18.})
+                {
+                    Timber(Round,{20.*Side,Y,4.},{5.4,5.4,4.});
+                    Timber(Round,{20.*Side,Y,51.},{5.5,5.5,2.5});
+                }
+                Timber(Cube,{20.*Side,0.,54.},{3.,37.,7.});
+                Timber(Round,{20.*Side,-19.,111.},{5.7,5.7,2.5});
+            }
+            Timber(Cube,{0.,18.,54.},{40.,3.,7.});
+            for (double X : {-10.,0.,10.})
+                Timber(Round,{X,-19.,98.},{2.4,2.4,12.});
             Timber(Cube,{0.,33.,20.},{45.,5.,4.});
             Timber(Cube,{0.,-19.,91.},{42.,4.,6.});
             Timber(Cube,{0.,-19.,106.},{44.,5.,8.});

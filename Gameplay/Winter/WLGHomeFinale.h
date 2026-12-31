@@ -205,6 +205,20 @@ class FWLGHomeFinale
 
 public:
     bool Finished() const { return Beat==EBeat::Finished; }
+    // Display, audio events and skip share the same boundaries, including
+    // the frame in which the first syllable of each line becomes visible.
+    static constexpr double Ducks=.64, Thanks=3.21, GuestsAt=6.23, ChimeAt=9.63;
+    static int LineAt(double Seconds)
+    {
+        if (Seconds<Ducks || Seconds>=8.76) return -1;
+        return Seconds<Thanks ? 0 : Seconds<GuestsAt ? 1 : 2;
+    }
+    static double NextLine(double Seconds)
+    {
+        const int I=LineAt(Seconds);
+        return I<0 ? Seconds : I==0 ? Thanks : I==1 ? GuestsAt : ChimeAt;
+    }
+    bool Speaking() const { return Beat==EBeat::Conversation && LineAt(T)>=0; }
     bool Playing() const { return Finished() || Beat==EBeat::Arrival || Beat==EBeat::Conversation || Beat==EBeat::Evening; }
     double EveningTime() const { return Beat==EBeat::Evening ? T : -1.; }
     void Pause(bool Paused) { Holiday.Pause(Paused); }
@@ -263,12 +277,17 @@ public:
         if (Beat==EBeat::Conversation)
         {
             const double Last=T;
+            if (WLGRecordings::Bank().Advance && Speaking())
+            {
+                Voice.Reset();
+                T=NextLine(T);
+            }
             T+=Dt;
             auto Cross=[&](double At){return Last<At && T>=At;};
-            if (Cross(.64) && !WLGRecordings::Say(W,57)) Voice.Murmur(W,2.38f,8);
-            if (Cross(3.21) && !WLGRecordings::Say(W,58)) Voice.Murmur(W,2.42f,9);
-            if (Cross(6.23) && !WLGRecordings::Say(W,59)) Voice.Question(W);
-            if (Cross(9.63)) Voice.Chime(W);
+            if (Cross(Ducks) && !WLGRecordings::Say(W,57)) Voice.Murmur(W,2.38f,8);
+            if (Cross(Thanks) && !WLGRecordings::Say(W,58)) Voice.Murmur(W,2.42f,9);
+            if (Cross(GuestsAt) && !WLGRecordings::Say(W,59)) Voice.Question(W);
+            if (Cross(ChimeAt)) Voice.Chime(W);
             if (Locked && (!Camera.IsValid() || PC->GetViewTarget()!=Camera.Get())) Release();
             Shot(PC,Pawn);
             if (T>=15.45 && Locked)
@@ -319,12 +338,11 @@ public:
         if (Beat==EBeat::Waiting && Clock>1.5)
             FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Подойди к Ире"),Clock-1.5);
         if (Beat!=EBeat::Conversation) return;
-        const TCHAR* Text=nullptr;
-        if (T>=.52 && T<3.12) Text=TEXT("Ир, меня чуть утки не подстрелили!");
-        if (T>=3.12 && T<6.02) Text=TEXT("А в метели вы с чатом меня спасли.");
-        if (T>=6.15 && T<8.76) Text=TEXT("Ой, а кто с тобой пришёл?");
-        if (!Text) return;
-        const bool Ira=T>=6.15;
+        const int Line=LineAt(T);
+        if (Line<0) return;
+        const TCHAR* Text=Line==0 ? TEXT("Ир, меня чуть утки не подстрелили!") :
+            Line==1 ? TEXT("А в метели вы с чатом меня спасли.") : TEXT("Ой, а кто с тобой пришёл?");
+        const bool Ira=Line==2;
         WLGStream::Text(Canvas,Ira ? TEXT("ИРА") : TEXT("ДЕНИС"),{W*.5,H*.811},H*.029,W*.3,
             Ira ? WLGStream::Violet : FLinearColor(1.f,.72f,.28f),true,true);
         WLGStream::Text(Canvas,Text,{W*.5,H*.866},H*.042,W*.91,WLGStream::Snow,true,true);

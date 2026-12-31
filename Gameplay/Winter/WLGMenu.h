@@ -1,5 +1,11 @@
 #pragma once
 #include "WLGSettings.h"
+#include "WLGRecordings.h"
+#include "ImageUtils.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Kismet/GameplayStatics.h"
 #include "WLGStream.h"
 
@@ -15,6 +21,56 @@ class FWLGMenu
     int Tab=0,Focus=0,Drag=-1,Hover=-1;
     double End=0.,SavedUntil=0.,Repeat=0.;
     bool Ending=false, Leaving=false;
+    enum class ECover { None, Title, Options, About };
+    ECover Cover=ECover::None;
+    TStrongObjectPtr<UTexture2D> Card;
+    int Choice=0;
+    FString Version;
+    static constexpr int TitleItems=6;
+    static const TCHAR* Link(int Index)
+    {
+        if (Index==4) return TEXT("https://t.me/DRDR_BANR");
+        if (Index==5) return TEXT("https://github.com/DRDRBANR/WLG-Forest");
+        return nullptr;
+    }
+    struct FTitleLayout
+    {
+        double X,Y,Step,K,Right,Bottom;
+        FTitleLayout(double W,double H)
+        {
+            K=FMath::Min(W/1280.,H/720.);
+            Right=W-32.*K; Bottom=H-32.*K;
+            X=(W-1280.*K)*.5+133.*K; Y=(H-720.*K)*.5+385.*K; Step=57.*K;
+        }
+        int Hit(double U,double V) const
+        {
+            if (K<=0.) return -1;
+            if (FMath::Abs(V-Bottom)<18.*K)
+            {
+                if (U>=Right-275.*K && U<Right-133.*K) return 4;
+                if (U>=Right-126.*K && U<=Right) return 5;
+            }
+            if (U<X-42.*K || U>X+383.*K) return -1;
+            for (int I=0;I<4;++I)
+                if (FMath::Abs(V-Y-Step*I)<Step*.46) return I;
+            return -1;
+        }
+    };
+    void ReadCard()
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+        FPaths::NormalizeDirectoryName(Root);
+        for (int I=0;I<6;++I)
+        {
+            const FString Path=Root/TEXT("Design/Exports/LS_Apartment/Art/Title.png");
+            if (FPaths::FileExists(Path))
+            {
+                Card.Reset(FImageUtils::ImportFileAsTexture2D(Path));
+                break;
+            }
+            Root=FPaths::GetPath(Root);
+        }
+    }
     bool Open=false,HadCursor=false,OwnPause=false,Accept=false,ReturnAfterSave=false,Error=false;
     TArray<FKey> Held;
     FVector2D LastMouse{-1.,-1.};
@@ -97,8 +153,15 @@ class FWLGMenu
     void Close()
     {
         Revert();
-        Open=false;
         Settings.Edit=Settings.Saved;
+        if (Cover==ECover::Options)
+        {
+            Settings.Audio(Settings.Saved);
+            Cover=ECover::Title;
+            Choice=1;
+            return;
+        }
+        Open=false;
         Settings.Audio(Settings.Saved);
         if (auto* PC=Viewer.Get())
         {
@@ -192,7 +255,8 @@ class FWLGMenu
         }
     }
 public:
-    bool Visible()const {return Open;}
+    bool Visible()const {return Open || Title();}
+    bool Title() const { return Cover!=ECover::None; }
     void AfterCredits(APlayerController* PC)
     {
         if (Ending) return;
@@ -214,9 +278,24 @@ public:
     {
         Viewer=PC;
         Settings.Load(PC);
+        if (!PC->GetWorld()->URL.HasOption(TEXT("WLGReplay")))
+        {
+            Version=TEXT("1.0.2-pre.1");
+            FString ConfigVersion;
+            if (GConfig && GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"),
+                TEXT("ProjectVersion"),ConfigVersion,GGameIni) && !ConfigVersion.IsEmpty() && FPlatformProperties::RequiresCookedData())
+                Version=ConfigVersion;
+            ReadCard();
+            Show(PC);
+            Cover=ECover::Title;
+            Choice=0;
+            UE_LOG(LogTemp,Display,TEXT("WLG_MENU title art=%d"),int32(Card.IsValid()));
+        }
     }
     void Reset()
     {
+        Card.Reset();
+        Cover=ECover::None;
         if (Open && Viewer.IsValid() && Viewer->GetWorld() && !Viewer->GetWorld()->bIsTearingDown) Close();
         Settings.Release();
         Held.Reset();
@@ -238,6 +317,49 @@ public:
             Held.Add(K);
             return true;
         };
+        if (Title())
+        {
+            if (!Open) { Show(PC); if (!Open) return; }
+            WLGRecordings::Tick(false);
+            if (Cover==ECover::About)
+            {
+                if (Key(EKeys::Escape) || Key(EKeys::Enter) || Key(EKeys::LeftMouseButton))
+                    Cover=ECover::Title;
+                return;
+            }
+            if (Cover==ECover::Title)
+            {
+                int32 Wd=0,Ht=0;
+                PC->GetViewportSize(Wd,Ht);
+                double X=0.,Y=0.;
+                const int Over=PC->GetMousePosition(X,Y) ? FTitleLayout(Wd,Ht).Hit(X,Y) : -1;
+                const FVector2D Mouse(X,Y);
+                if (Over>=0 && !LastMouse.Equals(Mouse,.5)) Choice=Over;
+                LastMouse=Mouse;
+                if (Key(EKeys::Up) || Key(EKeys::W)) Choice=(Choice+TitleItems-1)%TitleItems;
+                if (Key(EKeys::Down) || Key(EKeys::S) || Key(EKeys::Tab)) Choice=(Choice+1)%TitleItems;
+                const int Pick=Key(EKeys::LeftMouseButton) ? Over : Key(EKeys::Enter) ? Choice : -1;
+                if (Pick<0) return;
+                UE_LOG(LogTemp,Display,TEXT("WLG_MENU title pick=%d"),Pick);
+                if (Pick==0) { Cover=ECover::None; Card.Reset(); Close(); }
+                else if (Pick==1)
+                {
+                    Cover=ECover::Options;
+                    Settings.BeginEdit();
+                    Drag=Hover=-1;
+                    Focus=Tab=0;
+                }
+                else if (Pick==2) Cover=ECover::About;
+                else if (Pick==3) UKismetSystemLibrary::QuitGame(PC,PC,EQuitPreference::Quit,false);
+                else if (const TCHAR* URL=Link(Pick))
+                {
+                    FString Failure;
+                    FPlatformProcess::LaunchURL(URL,nullptr,&Failure);
+                    if (!Failure.IsEmpty()) UE_LOG(LogTemp,Warning,TEXT("WLG_MENU link failed %s"),*Failure);
+                }
+                return;
+            }
+        }
         if (Ending)
         {
             if (Leaving) return;
@@ -264,7 +386,7 @@ public:
                 PC->SetInputMode(FInputModeGameOnly());
                 PC->FlushPressedKeys();
                 const FString Level=UGameplayStatics::GetCurrentLevelName(W,true);
-                UGameplayStatics::OpenLevel(W,FName(*Level),true);
+                UGameplayStatics::OpenLevel(W,FName(*Level),true,TEXT("WLGReplay"));
             }
             return;
         }
@@ -452,6 +574,78 @@ public:
         constexpr const TCHAR* En[]={TEXT("Game"),TEXT("Display"),TEXT("Graphics"),TEXT("Effects"),TEXT("Audio")};
         const double Now=FPlatformTime::Seconds();
         auto Shade=[&](uint32 Ink){C->K2_DrawTexture(nullptr,{0,0},{double(C->SizeX),double(C->SizeY)},{0,0},{1,1},P.Color(Ink),BLEND_Translucent);};
+        if (Title())
+        {
+            const double W=C->SizeX,H=C->SizeY;
+            const FTitleLayout L(W,H);
+            Shade(0x0b192bff);
+            if (auto* Art=Card.Get())
+            {
+                // Keep the entire lettering in view even on a 4:3 monitor.
+                const double Ratio=double(Art->GetSizeX())/Art->GetSizeY();
+                const double AH=FMath::Min(H,W/Ratio);
+                const double AW=AH*Ratio;
+                C->K2_DrawTexture(Art,{(W-AW)*.5,(H-AH)*.5},{AW,AH},{0.,0.},{1.,1.},FLinearColor::White,BLEND_Opaque);
+            }
+            if (Cover==ECover::Title)
+            {
+                const double K=L.K;
+                if (!Card.IsValid())
+                    WLGStream::RawText(C,T(TEXT("Я на пять минут"),TEXT("Back in five")),{L.X,H*.31},60*K,W*.45,P.Color(White),false);
+                const FString Labels[]={T(TEXT("Начать игру"),TEXT("Start game")),T(TEXT("Настройки"),TEXT("Settings")),
+                    T(TEXT("Авторы и о проекте"),TEXT("About & credits")),T(TEXT("Выйти"),TEXT("Exit"))};
+                for (int I=0;I<4;++I)
+                {
+                    const bool Active=Choice==I;
+                    const double Y=L.Y+I*L.Step;
+                    if (Active)
+                    {
+                        const double R=(9.+1.2*FMath::Sin(3.*Now))*K;
+                        const FVector2D A(L.X-24.*K,Y);
+                        for (int D=0;D<4;++D)
+                        {
+                            const double Angle=D*UE_PI*.5;
+                            const FVector2D Dir(FMath::Cos(Angle),FMath::Sin(Angle));
+                            C->K2_DrawLine(A,A+R*Dir,float(3.*K),P.Color(0xffcb82ff));
+                        }
+                    }
+                    WLGStream::RawText(C,Labels[I],{L.X,Y},(Active ? 34. : 29.)*K,382.*K,
+                                       P.Color(Active ? 0xffcf91ff : 0xfff0daff),false);
+                }
+                // Place the signature and two live links on the snow. The
+                // offset ink follows the glyphs even over the bright doorway.
+                auto Imprint=[&](const FString& S,double X,double Y,double Font,double Width,uint32 Ink)
+                {
+                    for (int I=0;I<4;++I)
+                    {
+                        const FVector2D Offset((I&1) ? 1. : -1.,(I&2) ? 1. : -1.);
+                        WLGStream::RawText(C,S,FVector2D(X,Y)+Offset*K,Font*K,Width*K,P.Color(0x102038ee));
+                    }
+                    WLGStream::RawText(C,S,{X,Y},Font*K,Width*K,P.Color(Ink));
+                };
+                Imprint(FString(TEXT("DRDR_BANR   ·   v"))+Version,L.Right-137.*K,L.Bottom-33.*K,20.,274.,White);
+                for (int I=4;I<TitleItems;++I)
+                {
+                    const double X=L.Right-(I==4 ? 204. : 63.)*K;
+                    const bool Active=Choice==I;
+                    Imprint(I==4 ? TEXT("Telegram ↗") : TEXT("GitHub ↗"),X,L.Bottom,23.,I==4 ? 136. : 119.,Active ? Gold : White);
+                    if (Active)
+                        C->K2_DrawLine({X-47.*K,L.Bottom+15.*K},{X+47.*K,L.Bottom+15.*K},float(2.*K),P.Color(Gold));
+                }
+                return;
+            }
+            if (Cover==ECover::About)
+            {
+                Shade(0x061025e9);
+                P.Label(T(TEXT("Я на пять минут"),TEXT("Back in five")),560,116,52,785,White,true);
+                P.Label(T(TEXT("Новогодняя игра-открытка для WELOVEGAMES"),TEXT("A New Year’s game for WELOVEGAMES")),560,192,25,885,Gold,true);
+                P.Label(T(TEXT("Денис отлучился за дровами. Чат пошёл с ним."),TEXT("Denis went for firewood. Chat came along.")),560,243,24,905,White,true);
+                P.Label(T(TEXT("Автор игры  ·  DRDR_BANR"),TEXT("Game by DRDR_BANR")),560,345,29,730,White,true);
+                P.Label(TEXT("Unreal Engine 5.9     Blender     Logic Pro"),560,396,21,750,Muted,true);
+                P.Label(T(TEXT("Вернуться в меню"),TEXT("Back to menu")),560,513,25,555,Gold,true);
+                return;
+            }
+        }
         if (Ending)
         {
             Shade(0x07141fff);
@@ -482,17 +676,15 @@ public:
         P.Box(0,8,1120,610,0x040a1240);
         P.Box(0,0,1120,610,0x0a1a26f2);
         P.Box(0,0,312,610,0x15313df4);
-        P.Box(0,0,1120,2,0x9ce1dca0);
         P.Box(312,0,1,610,Stroke);
         P.Flake(52,42,19,Gold);
         P.Label(TEXT("W L G"),86,42,23,200,Gold);
-        P.Label(T(TEXT("Пауза"),TEXT("Paused")),38,91,47,251,White);
+        P.Label(Title() ? T(TEXT("Настройки"),TEXT("Settings")) : T(TEXT("Пауза"),TEXT("Paused")),38,91,Title() ? 37 : 47,251,White);
         for (int I=0;I<Pages;++I)
         {
             const double Y=161+48*I;
             const bool Select=I==Tab;
             if (Select || Hover==I) P.Box(22,Y-22,269,44,Select ? 0x325563ff : 0x284955ff);
-            if (Select) P.Box(22,Y-22,4,44,Gold);
             P.Icon(I,52,Y,Select ? Gold : Muted);
             P.Label(T(Ru[I],En[I]),82,Y,23,164,Select ? White : Muted);
             if (Select) P.Chevron(269,Y,1,Gold);
@@ -501,7 +693,8 @@ public:
         P.Box(0,460,312,150,0x0b1c28ff);
         P.Box(23,471,268,44,Hover==Resume ? 0x325563ff : 0x193743ff);
         const bool Dirty=Settings.Edit.Differs(Settings.Saved);
-        if (Dirty) P.Label(T(TEXT("Сохранить и играть"),TEXT("Save and resume")),42,493,22,232,White);
+        if (Title()) P.Label(Dirty ? T(TEXT("Сохранить и назад"),TEXT("Save and return")) : T(TEXT("В меню"),TEXT("Back")),42,493,22,232,White);
+        else if (Dirty) P.Label(T(TEXT("Сохранить и играть"),TEXT("Save and resume")),42,493,22,232,White);
         else
         {
             P.Label(T(TEXT("Продолжить"),TEXT("Resume")),42,493,23,180,White);
@@ -564,7 +757,6 @@ public:
         const bool Video=Modal==EModal::Video;
         Shade(0x030c17c5);
         P.Box(284,186,552,239,0x112b37ff);
-        P.Box(284,186,552,2,Gold);
         P.Label(Video ? T(TEXT("Сохранить режим экрана?"),TEXT("Keep display settings?")) :
             T(TEXT("Выйти из игры?"),TEXT("Quit game?")),560,237,31,499,White,true);
         P.Label(Video ? T(TEXT("Вернуть прежний режим через "),TEXT("Reverting in "))+FString::FromInt(FMath::Max(0,FMath::CeilToInt(End-Now)))+T(TEXT(" с"),TEXT(" s")) :

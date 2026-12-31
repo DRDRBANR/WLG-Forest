@@ -71,7 +71,7 @@ public:
         Puff.Age=2.;
     }
 
-    void Tick(APlayerController* PC, APawn* Pawn, double Dt, bool Free, bool Outside, bool Footsteps=true)
+    void Tick(APlayerController* PC, APawn* Pawn, double Dt, bool Free, bool Outside, bool Footsteps=true, bool AllowJump=true)
     {
         auto* C=Cast<ACharacter>(Pawn);
         if (!C || !C->GetCharacterMovement()) { if (Walker.IsValid()) Reset(); return; }
@@ -96,7 +96,7 @@ public:
              (M->IsMovingOnGround() || M->IsFalling()) && Dt>0. &&
              Delta.SizeSquared()<FMath::Square(14.+Dt*1150.);
         if (Pressed && (!Space || !Free)) { C->StopJumping(); Pressed=false; }
-        if (Free && !Held && Space && M->IsMovingOnGround() && C->CanJump())
+        if (Free && AllowJump && !Held && Space && M->IsMovingOnGround() && C->CanJump())
         {
             C->Jump();
             Pressed=true;

@@ -675,10 +675,11 @@ private:
                 const double Span=FMath::Lerp(26.-5.*Row,43.-13.*Row,Clear);
                 Offset.Y=Side*Span+2.*FMath::Cos(Phase);
             }
+            Offset.X+=Tug*(33.+Row*6.);
             FVector Chest = Eye + Frame.TransformVectorNoScale(Offset);
-            Chest.Z = Frame.GetLocation().Z + Eyes - 5. + Row*16. + 7.*FMath::Sin(Phase);
+            Chest.Z = Frame.GetLocation().Z + Eyes - 5. + Row*16. + 7.*FMath::Sin(Phase)-Tug*(14.+Row*3.);
             FRotator Back = (Eye-Chest).Rotation();
-            Back.Pitch = -7. + Speed * 15.;
+            Back.Pitch = -7. + Speed * 15.+Tug*26.;
             Back.Roll = 6.*FMath::Sin(Phase);
             const double Join=FMath::SmoothStep(.055*I,.68+.05*I,Hook);
             if (Join<1.)
@@ -1227,6 +1228,8 @@ public:
         return !Lost && !Joined;
     }
     USplineComponent* RoadSpline() const { return Sled.IsValid() ? Track.Get() : nullptr; }
+    double Tug=0.;
+    const FTransform* SeatFrame=nullptr;
     FTransform Cart() const { return Sled->GetComponentTransform(); }
     const USceneComponent* CargoBed() const { return Sled.Get(); }
 
@@ -1531,7 +1534,7 @@ public:
         const FVector CarryStep = Foot-Last;
         Racing=Descent!=nullptr;
         const bool PullingOut=Intro>=FWLGPrologue::PullAt && Intro<FWLGPrologue::OnRoadAt;
-        ContactFrame(Pawn,Dt,Snap,!Racing && !Carrying && !Frozen && !PullingOut);
+        ContactFrame(Pawn,Dt,Snap,!Racing && !Carrying && !Frozen && !PullingOut && !SeatFrame);
         if (Racing)
         {
             Base=Descent->Frame.GetLocation();
@@ -1546,9 +1549,10 @@ public:
             Last=Foot;
             OnRoad=AtBottom=true;
         }
-        const FTransform Frame = Racing ? Descent->Frame : Intro<FWLGPrologue::OnRoadAt ? Clearing(Pawn,Foot,Intro,Start) :
+        const FTransform Frame = SeatFrame ? *SeatFrame : Racing ? Descent->Frame : Intro<FWLGPrologue::OnRoadAt ? Clearing(Pawn,Foot,Intro,Start) :
             Frozen && !Start ? Sled->GetComponentTransform() :
             Follow(Pawn, Foot, Dt, Start, Snap, Dock);
+        if (SeatFrame) { Last=Foot; Speed=0.; }
         if (Frozen) { Last=Foot; Speed=0.; AtBottom=true; }
         NetReady=Lure && !Lost && !Joined;
         FirstBot=NeedBot && !Reds.IsEmpty();

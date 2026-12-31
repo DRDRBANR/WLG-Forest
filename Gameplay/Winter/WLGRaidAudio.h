@@ -101,10 +101,22 @@ namespace WLGRaidDSP
         }
     };
 
+    // External takes start on the grille cue. Convert mono 48 kHz pairs
+    // to the existing renderer's 24 kHz clock, including after a dialogue seek.
+    struct FTake
+    {
+        const int16* Data=nullptr;
+        int Count=0;
+        float At(int I) const
+        {
+            return 2*I+1<Count ? (float(Data[2*I])+Data[2*I+1])/65536.f : 0.f;
+        }
+    };
     struct FRenderer
     {
         FVoice Voice;
         bool Recorded=false;
+        FTake Alarm,Guards;
         FSplash First,Second;
         FNoise Noise{0x3371ac1u};
         FBand Low,Wood,Mid,High;
@@ -171,8 +183,9 @@ namespace WLGRaidDSP
             const float N=Noise.Next();
             const float L=Low.Filter(N), W=Wood.Filter(N), M=Mid.Filter(N), H=High.Filter(N);
             const float Duck=1.f-.79f*(Gate(T,5.08f,6.70f,.25f,.31f)+Gate(T,7.99f,13.88f,.16f,.31f));
-            const float Steps=.62f*Running(T,1.25f,9.40f,3.8f,L+.57f*W,M+.57f*H)
-                +.54f*Running(T,1.41f,9.40f,3.53f,L+.62f*W,M+.61f*H)
+            const float Patrol=Guards.Data ? Guards.At(I) : .62f*Running(T,1.25f,9.40f,3.8f,L+.57f*W,M+.57f*H)
+                +.54f*Running(T,1.41f,9.40f,3.53f,L+.62f*W,M+.61f*H);
+            const float Steps=Patrol
                 +.76f*Running(T,3.20f,5.3f,4.14f,L+.61f*W,M+.60f*H)
                 +.91f*Running(T,6.90f,11.82f,3.88f,L+.76f*W,M+.56f*H);
             const float Boards=Gate(T,6.15f,7.87f,.67f,.28f)*(.55f*W+.28f*M+.21f*H)
@@ -191,7 +204,7 @@ namespace WLGRaidDSP
                 *Gust*(2.5f*L+1.1f*W+.67f*M+.29f*H);
             const float Landing=2.3f*Clunk(T-20.95f,75.f,1.4f*L+.6f*W)+Clunk(T-21.14f,123.f,W)
                 +Gate(T,20.95f,22.07f,.02f,1.03f)*(1.77f*W+1.14f*M+.92f*H);
-            return (Recorded ? 0.f : Voice.Shout(I))+Duck*(Siren(T)+.87f*Steps+.78f*Boards+Falling)+(.48f+.52f*Duck)*Flare
+            return (Recorded ? 0.f : Voice.Shout(I))+Duck*((Alarm.Data ? Alarm.At(I) : Siren(T))+.87f*Steps+.78f*Boards+Falling)+(.48f+.52f*Duck)*Flare
                 +.89f*Splash+.76f*Lift+.73f*Wind+Landing;
         }
 
@@ -223,7 +236,7 @@ public:
         Previous=-1;
     }
 
-    void Tick(UWorld* W,double Time,bool HasVoices=false)
+    void Tick(UWorld* W,double Time,bool HasVoices=false,WLGRaidDSP::FTake Alarm={},WLGRaidDSP::FTake Guards={})
     {
         constexpr int Hz=WLGRaidDSP::Rate, EndSample=WLGRaidDSP::Length;
         if (!W || W->bIsTearingDown || !W->bAllowAudioPlayback || !(Time>=0. && Time<23.))
@@ -240,6 +253,8 @@ public:
         {
             Mix.Cursor=Now;
             Mix.Recorded=HasVoices;
+            Mix.Alarm=Alarm;
+            Mix.Guards=Guards;
             auto* NewWave=NewObject<USoundWaveProcedural>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
             NewWave->SetSampleRate(Hz);
             NewWave->NumChannels=1;

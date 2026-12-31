@@ -1,10 +1,48 @@
 """Build the prologue room. Requires Python 3, numpy and Pillow. Run preview.py in Blender next."""
 from math import sin,cos,pi,tau,sqrt,asin
-import random
 from geometry import Model, HERE
 import architecture, chester, kitchen, library_wall, vanity, wlg_sign
 
 QA=HERE.parents[1]/'Local'/'LoftQA'
+
+def television(m):
+    """Centimetres in loft plan space. The front is +v, the console top z=53."""
+    B,T=m.box,m.tube
+    # Tapered rear housing, an inset connector well and top ventilation slots.
+    B('Graphite',(392,21.5,134.5),(224,7,130),1.25)
+    B('Black',(392,16.3,124),(170,5.2,89),2.1)
+    B('Graphite',(392,13.4,121),(132,2.4,77),.84)
+    B('Black',(466,13.6,108),(13,1.3,19),.5)
+    for z in (102,106,110,114):
+        B('Steel',(466,12.88,z),(4,.32,1.85),.12)
+        B('Black',(466,12.68,z),(3.4,.15,1.25))
+    for i in range(32):
+        B('Black',(330+4*i,21.4,199.52),(2.65,2.05,.14),.045)
+    # Dark, glossy cover glass behind the lip. FWLGTelevision places a
+    # 216 x 121.5 cm image at (392,26.1,135), 3 mm in front of this glass.
+    B('Screen',(392,25.25,135),(217.6,1.1,123),.26)
+    for side in (-1,1):
+        B('Black',(392+side*109.75,25.72,135),(3.2,1.96,122.4),.35)
+        B('Steel',(392+side*111.46,25.38,135),(.24,1.11,122.3),.08)
+        B('Graphite',(392+side*108.23,26.52,135),(.56,.58,121.62),.1)
+    B('Black',(392,25.76,197.44),(222.66,1.88,3.32),.34)
+    B('Graphite',(392,25.84,72.18),(222.66,2.2,4.24),.32)
+    B('Black',(392,26.93,71.5),(216,.4,1.7),.12)
+    B('Steel',(392,27.2,71.5),(6.2,.27,.54),.08)
+    B('Screen',(491,27.21,71.5),(4.4,.49,1.06),.17)
+    T('Amber',(491,27.42,71.5),(491,27.52,71.5),.23,10)
+    # Split metal stands sit on four rubber feet, clear of the soundbar.
+    for side in (-1,1):
+        h=392+side*76
+        B('Black',(h,20,71),(10,6,6),.85)
+        for depth,v in ((-1,8),(1,44)):
+            end=(h+side*(8+3*depth),v,55.12)
+            T('Graphite',(h,20,70),end,1.86,10)
+            B('Black',(end[0],v,53.42),(10,6,.84),.21)
+            B('Steel',(end[0],v,54.28),(9.7,5.8,1.05),.29)
+    B('Graphite',(392,37,57),(123,13,8),1.3)
+    B('Black',(392,43.46,57),(119,.52,5.3),.18)
+    B('Amber',(394,43.79,57),(2.35,.2,.39))
 
 def media(m):
     B,T=m.box,m.tube
@@ -23,42 +61,7 @@ def media(m):
             for a,depth,scale in (('Black',40,1),('Brass',40.3,.89),('Graphite',40.7,.847)):
                 T(a,(x,39,z),(x,depth,z),scale*r,24)
             m.ball('Black',(x,40,z),(r*.38,2,r*.38))
-    # Thin screen with the blue-hour forest as a paper-cut standby picture.
-    B('Graphite',(392,19,136),(229,6,130),1.25)
-    B('Black',(392,22,136),(227,1.5,128),.3)
-    B('Twilight',(392,23,136),(224,.6,126))
-    T('Moon',(439,23.32,155),(439,23.45,155),21,52)
-    rng=random.Random(75)
-    for i in range(61):
-        x=rng.uniform(282,501)
-        z=rng.uniform(127,197)
-        T('Moon',(x,23.31,z),(x,23.41,z),rng.uniform(.14,.55),6)
-    for j,key in enumerate(('Pine','Snow','Fir','Screen')):
-        y=23.54+j*.2
-        heights=[rng.uniform(118-10*j,153-13*j)+10*sin(k*.6+j) for k in range(17)]
-        for k in range(16):
-            x=280+k*14
-            m.mesh(key,[(x,y,73),(x,y,heights[k]),(x+14,y,heights[k+1]),(x+14,y,73)],[(0,1,2,3)],False)
-    for i in range(29):
-        x=288+i*7.35
-        z=rng.uniform(100,164)-52*sin(i*pi/28)**3
-        if z<103: continue
-        for k in range(3):
-            y=24.36+.02*i
-            w=(z-78)*(.056+k*.042)
-            m.mesh('Fir',[(x-w,y,z-3.1*w),(x,y,z-(z-82)*.15*k),(x+w,y,z-3.1*w)],[(0,1,2)],False)
-        B('Fir',(x,24.31,(z+73)/2-4),(.74,.08,z-81))
-    for x in (318,466):
-        for d in (-1,1): T('Graphite',(x,20,76),(x+d*9,20+d*13,54),1.7)
-    B('Graphite',(392,37,57),(123,13,8),1.3)
-    B('Amber',(394,43.6,57),(3,.22,.52))
-    for x in (262,523):
-        for j in range(3):
-            r=3+j%2
-            pt=(x+j*5-5,34-j*6,53)
-            top=60+4*j
-            T('Cream',pt,(*pt[:2],top),r)
-            m.ball('Amber',(*pt[:2],top+1.4),(.85,.85,2.2),8)
+    television(m)
 
 def decor(m):
     B,T=m.box,m.tube

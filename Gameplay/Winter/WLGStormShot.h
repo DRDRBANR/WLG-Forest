@@ -271,7 +271,7 @@ class FWLGStormShot
             Radio=Prop(Receiver);
             Radio->SetVisibility(false);
         }
-        Rover.Build(Owner);
+
         auto* L=NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
         L->SetupAttachment(Root);
         L->SetMobility(EComponentMobility::Movable);
@@ -388,6 +388,7 @@ class FWLGStormShot
     }
 
 public:
+    bool Speaking() const { return Started && T>=Hiss+.47 && T<End-.13; }
     FWLGStormMusic Music;
     void Reset()
     {
@@ -427,13 +428,14 @@ public:
             return true;
         }
         const double Prev=T;
+        if (WLGRecordings::Bank().Advance && Speaking()) T=End;
         T+=FMath::Min(.1,double(Dt));
         Sound.Tick(Dt);
         auto* World=Pawn->GetWorld();
         if (Prev<Hiss) Music.Fade(T/(Hiss-.20));
         if (Prev<Hiss && T>=Hiss) Sound.Radio(World);
         if (Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) Sound.Question(World);
-        if (Prev<Hiss+2.03 && T>=Hiss+2.03 && !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) Sound.Question(World);
+        if (T<End && Prev<Hiss+2.03 && T>=Hiss+2.03 && !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) Sound.Question(World);
         if (Prev<Hiss+3.68 && T>=Hiss+3.68) Sound.Radio(World);
         if (Cinematic)
         {
@@ -448,7 +450,15 @@ public:
             const double Run=118.*(T-5.73);
             const FVector Car=Snow(405.,Run);
             const double Slope=(Snow(405.,Run+24.)-Snow(405.,Run-24.)).Rotation().Pitch;
-            Rover.Drive(Car,Run,Slope);
+            // The whole courier, including wheels and its headlamp, first
+            // exists when the camera starts following the crossing.
+            constexpr double Arrival=3.68;
+            if (Prev<Arrival && T>=Arrival && Set.IsValid())
+            {
+                Rover.Build(Set.Get());
+                UE_LOG(LogTemp,Display,TEXT("WLG_ROVER reveal t=%.2f"),T);
+            }
+            if (T>=Arrival) Rover.Drive(Car,Run,Slope);
             if (auto* L=Fill.Get())
             {
                 L->SetWorldLocation(Feet+FVector(113.,29.-66.*FMath::SmoothStep(8.7,10.,T),198.));

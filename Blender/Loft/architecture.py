@@ -92,8 +92,48 @@ def make(m):
     B('Black',(728,654,98),(2,6,19),.8)
     T('Brass',(727,654,101),(720,654,101),1.25)
     T('Brass',(720,654,101),(720,669,101),1.3)
+    # Strap hinges, escutcheon screws, a mortise and the reverse lever.
+    for z in (21, 107, 192):
+        B('Graphite',(729.3,729,z),(1.6,19,4.7),.38)
+        T('Brass',(727.8,739,z-4),(727.8,739,z+4),1.85)
+        for v in (722,732):
+            T('Brass',(728.7,v,z),(728.1,v,z),.71)
+    for z in (90.9,105.1):
+        T('Brass',(727.2,654,z),(726.6,654,z),.52)
+    T('Brass',(727.2,654,95),(726,654,95),1.56)
+    T('Black',(726.1,654,95),(725.9,654,95),.71)
+    B('Brass',(741,654,98),(1.3,6,18),.45)
+    T('Black',(741,654,101),(748,654,101),1.45)
+    T('Brass',(748,654,101),(748,669,101),1.3)
     B('Walnut',(1042,560,95),(46,90,6),.5)
     for y in (527,593): T('Graphite',(1061,y,51),(1024,y,92),2.4)
+    # A stack of correspondence on the entry shelf, held down by a key.
+    for i, mat in enumerate(('Paper','Ochre','Paper')):
+        B(mat,(1041+2*i,549-i,98.18+.36*i),(23,15,.36),.12)
+    for sign in (-1,1):
+        T('Honey',(1045+sign*11,540,99.1),(1045,549,99.1),.115,6)
+    T('Wine',(1045,549,99.04),(1045,549,99.44),1.6,12)
+    T('Brass',(1034,577,98.4),(1044,577,98.4),.41,8)
+    for h in (1034.5,1036,1037):
+        B('Brass',(h,578,98.4),(.6,2.1,.78))
+    for j in range(12):
+        def tip(t):
+            return 1046.5+2.6*cos(t),577+2.6*sin(t),98.4
+        T('Brass',tip(j*tau/12),tip((j+1)*tau/12),.4,6)
+    # A small enamel night landscape leans against the wall over the shelf.
+    B('Walnut',(1061,574,114),(3,39,32),.6)
+    B('Brass',(1059.5,574,114),(.6,36,29),.23)
+    B('Twilight',(1059,574,114),(.55,34,27))
+    T('Snow',(1058.7,584,122),(1058.4,584,122),2.82,20)
+    for h,mat,trees in [(1058.32,'Pine',[(562,18),(571,20),(578,12),(585,13)]),
+                        (1058.1,'Fir',[(566,14),(574,11),(582,9),(587,16)])]:
+        for y,ht in trees:
+            for i in range(3):
+                z=101+ht*i*.22
+                w=4.2-i*.94
+                verts=[(h,y-w,z),(h,y+w,z),(h,y,z+ht*.56)]
+                m.mesh(mat,verts,[(0,1,2),(2,1,0)],smooth=False)
+    B('Snow',(1057.95,574,101.5),(.27,34,2))
     # Fluted porcelain corridor lights and a brass rail on the partition.
     for h,v,z in ((1058,555,184),(655,378,185),(655,556,185)):
         s=-1 if h>900 else 1

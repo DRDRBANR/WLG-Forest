@@ -46,7 +46,7 @@ struct FWLGKnock
         Done=Given=Keep;
         Held=true;
     }
-    FEvents Tick(double Dt,bool InReach,bool Facing,bool Down,bool Pressed)
+    FEvents Tick(double Dt,bool InReach,bool Facing,bool Down,bool Pressed,bool Advance=false)
     {
         FEvents Out;
         const bool Edge=!Held && (Down || Pressed);
@@ -80,6 +80,8 @@ struct FWLGKnock
         if (Playing() && !Out.Knock)
         {
             const double Previous=Time;
+            const int Line=Caption();
+            if (Advance && Line>=0) Time=Line<3 ? Starts[Line+1] : 13.46;
             Time+=Dt;
             auto Crossed=[&](double T){return Previous<T && Time>=T;};
             Out.Open=Crossed(Hinge);

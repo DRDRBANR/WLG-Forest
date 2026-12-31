@@ -51,10 +51,15 @@ struct FWLGRaidBeat
         bool Timber=false, Rack=false, OrangeA=false, OrangeB=false;
         bool Fly=false, Land=false, Place=false, Storm=false;
     };
-    FEvents Tick(double Dt)
+    FEvents Tick(double Dt,bool Advance=false)
     {
         if (!Active() || Dt<=0.) return {};
         const double Before=Time;
+        if (Advance && Caption()>=0)
+        {
+            constexpr double Next[]={Call,Hold,Spell,13.84};
+            Time=Next[Caption()];
+        }
         Time+=Dt>.1 ? .1 : Dt;
         auto Pass=[&](double Mark){ return Before<Mark && Time>=Mark; };
         Done=Time>=End;

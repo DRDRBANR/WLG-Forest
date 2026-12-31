@@ -339,6 +339,7 @@ class FWLGEntrance
 
     void Speak(UWorld* World, ELine Line)
     {
+        if (Line==ELine::Logs && WLGRecordings::Play(World,TEXT("VO_02b"),WLGSoundMix::Voice)) return;
         // 04b was added between the original 04 and 05 in the second take.
         if (Line==ELine::Funny)
         {
@@ -369,7 +370,7 @@ class FWLGEntrance
         switch (Flow.Line())
         {
         case ELine::Cold: return TEXT("Бр-р… Что-то холодно стало.");
-        case ELine::Logs: return TEXT("Пора сходить за дровами в «Пятёрочку».");
+        case ELine::Logs: return TEXT("Пора сходить за дровами в «Десяточку».");
         case ELine::Warn: return TEXT("Чат, я за дровами отойду.");
         case ELine::Bots: return TEXT("Чёрт, опять боты сидят.");
         case ELine::Funny: return TEXT("Очень смешно, чат…");
@@ -791,7 +792,7 @@ public:
         FVector Local=P-Origin;
         if (Inside() && (Local.X>565. || Local.X< -610. || FMath::Abs(Local.Y)>455. || Local.Z<0.))
         {
-            // R on the walk controller resets to the old exterior PlayerStart.
+            // Recover a misplaced controller without leaving the loft.
             const bool ExitSide=Flow.Beat>=EBeat::Radio;
             Place(PC,Origin+(ExitSide ? FVector(-355.,0.,0.) : FireStart),FRotator(-15.,ExitSide ? 180. : 0.,0.));
             P=Pawn->GetActorLocation();
@@ -809,6 +810,7 @@ public:
         const bool Use=PC->IsInputKeyDown(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::E);
         // A slow first outdoor frame must not propel Denis through the doorway.
         const float Step = Flow.Beat==EBeat::ReturnLook && Flow.T<1.f ? FMath::Min(Dt,1.f/30.f) : Dt;
+        if (WLGRecordings::Bank().Advance && Before!=ELine::None) Flow.Advance();
         Flow.Tick(Step,{Use,InReach(P),Crossed});
         if (Inside()) Loft.UpdateMonitors(Flow);
         InHall=Local.X< -85.;
