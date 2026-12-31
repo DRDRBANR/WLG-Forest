@@ -1,4 +1,10 @@
-# WLG · Зимний лес 0.4.3
+# WLG · «За дровами с огоньком»
+
+<p align="center">
+  <img src="Preview/WLG-Logo.png" width="360" alt="Логотип игры «За дровами с огоньком»">
+</p>
+
+## Зимний лес 0.4.3
 
 Для работы с картой в полноценном редакторе Win64 запустите [Open-WLG-Editor.cmd](Open-WLG-Editor.cmd). [Инструкция для редактора и Play In Editor](Setup/RTX/Temporal/README_RU.md) описывает подготовку отдельного проекта, проверку NVIDIA + TSR и сохранение правок.
 
