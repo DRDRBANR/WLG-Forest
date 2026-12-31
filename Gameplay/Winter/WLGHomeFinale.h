@@ -28,7 +28,8 @@ class FWLGHomeFinale
     TWeakObjectPtr<APawn> Walker;
     TWeakObjectPtr<ACameraActor> Camera;
     FTransform Start=FTransform::Identity;
-    double Fov=85., Clock=0., T=0.;
+    double Fov=85., Clock=0., T=0., SpeechTime=0.;
+    double FireAt=-1.;
     bool Locked=false, Hidden=false;
 
     void TakeView(APlayerController* PC,APawn* Pawn,bool Cuts)
@@ -182,6 +183,7 @@ class FWLGHomeFinale
             Aim=FMath::Lerp(S.StartAim,S.EndAim,U);
             Aim.Z-=3.5*FMath::SmoothStep(24.,25.7,T);
             Field=FMath::Lerp(S.First,S.Last,U);
+            Guests.Wood.Shot(T,Eye,Aim,Field,Index);
             if (Aspect>16./9.) Field=FMath::RadiansToDegrees(2.*FMath::Atan(
                 FMath::Tan(FMath::DegreesToRadians(Field*.5))*Aspect*9./16.));
         }
@@ -204,9 +206,26 @@ class FWLGHomeFinale
     }
 
 public:
+    FWLGFirewood& Firewood() { return Guests.Wood; }
     bool Finished() const { return Beat==EBeat::Finished; }
+    // Display, audio events and skip share the same boundaries, including
+    // the frame in which the first syllable of each line becomes visible.
+    static constexpr double Ducks=.64, Thanks=3.21, GuestsAt=6.23, ChimeAt=9.63;
+    static int LineAt(double Seconds)
+    {
+        if (Seconds<Ducks || Seconds>=8.76) return -1;
+        return Seconds<Thanks ? 0 : Seconds<GuestsAt ? 1 : 2;
+    }
+    static double NextLine(double Seconds)
+    {
+        const int I=LineAt(Seconds);
+        return I<0 ? Seconds : I==0 ? Thanks : I==1 ? GuestsAt : ChimeAt;
+    }
+    bool Speaking() const { return Beat==EBeat::Conversation && LineAt(SpeechTime)>=0; }
     bool Playing() const { return Finished() || Beat==EBeat::Arrival || Beat==EBeat::Conversation || Beat==EBeat::Evening; }
     double EveningTime() const { return Beat==EBeat::Evening ? T : -1.; }
+    double RoomTime() const { return Clock; }
+    double FireTime() const { return FireAt<0. ? -1. : Clock-FireAt; }
     void Pause(bool Paused) { Holiday.Pause(Paused); }
 
     void Reset()
@@ -263,17 +282,31 @@ public:
         if (Beat==EBeat::Conversation)
         {
             const double Last=T;
+            const double BeforeSpeech=SpeechTime;
+            if (WLGRecordings::Bank().Advance && Speaking())
+            {
+                Voice.Reset();
+                SpeechTime=NextLine(SpeechTime);
+            }
             T+=Dt;
-            auto Cross=[&](double At){return Last<At && T>=At;};
-            if (Cross(.64) && !WLGRecordings::Say(W,57)) Voice.Murmur(W,2.38f,8);
-            if (Cross(3.21) && !WLGRecordings::Say(W,58)) Voice.Murmur(W,2.42f,9);
-            if (Cross(6.23) && !WLGRecordings::Say(W,59)) Voice.Question(W);
-            if (Cross(9.63)) Voice.Chime(W);
+            SpeechTime+=Dt;
+            const int Line=LineAt(SpeechTime);
+            if (Line>=0 && Line!=LineAt(BeforeSpeech) && !WLGRecordings::Say(W,57+Line))
+            {
+                if (Line==0) Voice.Murmur(W,2.38f,8);
+                else if (Line==1) Voice.Murmur(W,2.42f,9);
+                else Voice.Question(W);
+            }
+            if (Last<ChimeAt && T>=ChimeAt) Voice.Chime(W);
             if (Locked && (!Camera.IsValid() || PC->GetViewTarget()!=Camera.Get())) Release();
             Shot(PC,Pawn);
+            // Without a montage, leave late in the conversation. Never use
+            // elapsed time at the door or skippable speech to trigger flight.
+            if (!Locked && T>=11.45 && FireAt<0.) FireAt=Clock;
             if (T>=15.45 && Locked)
             {
                 Beat=EBeat::Evening;
+                FireAt=Clock;
                 T=0.;
                 if (WLGRecordings::Bank().Music.IsValid())
                 {
@@ -306,7 +339,7 @@ public:
             UE_LOG(LogTemp,Display,TEXT("WLG_HOME credits finished"));
             return;
         }
-        Guests.Tick(Pawn,Clock,T);
+        if (Beat!=EBeat::Finished) Guests.Tick(Pawn,Clock,T,FireTime());
     }
 
     void Draw(UCanvas* Canvas) const
@@ -319,14 +352,13 @@ public:
         if (Beat==EBeat::Waiting && Clock>1.5)
             FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Подойди к Ире"),Clock-1.5);
         if (Beat!=EBeat::Conversation) return;
-        const TCHAR* Text=nullptr;
-        if (T>=.52 && T<3.12) Text=TEXT("Ир, меня чуть утки не подстрелили!");
-        if (T>=3.12 && T<6.02) Text=TEXT("А в метели вы с чатом меня спасли.");
-        if (T>=6.15 && T<8.76) Text=TEXT("Ой, а кто с тобой пришёл?");
-        if (!Text) return;
-        const bool Ira=T>=6.15;
-        WLGStream::Text(Canvas,Ira ? TEXT("ИРА") : TEXT("ДЕНИС"),{W*.5,H*.811},H*.029,W*.3,
-            Ira ? WLGStream::Violet : FLinearColor(1.f,.72f,.28f),true,true);
-        WLGStream::Text(Canvas,Text,{W*.5,H*.866},H*.042,W*.91,WLGStream::Snow,true,true);
+        const int Line=LineAt(SpeechTime);
+        if (Line<0) return;
+        const TCHAR* Text=Line==0 ? TEXT("Ир, меня чуть утки не подстрелили!") :
+            Line==1 ? TEXT("А в метели вы с чатом меня спасли.") : TEXT("Ой, а кто с тобой пришёл?");
+        const bool Ira=Line==2;
+        WLGStream::Text(Canvas,Ira ? TEXT("ИРА") : TEXT("ДЕНИС"),{W*.5,H*.824},H*.029,W*.3,
+            Ira ? FLinearColor(.91f,.86f,1.f) : FLinearColor(.75f,.91f,1.f),true,true);
+        WLGStream::Text(Canvas,Text,{W*.5,H*.903},H*.042,W*.86,WLGStream::Snow,true,true);
     }
 };

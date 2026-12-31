@@ -8,7 +8,9 @@ struct FWLGRaidBeat
     static constexpr double Call=8.15, Hold=9.88, Spell=11.85;
     static constexpr double First=14.84, Second=15.23, Takeoff=16.05;
     static constexpr double Impact=20.95, Recover=21.52, End=23.;
-    double Time=0.;
+    static constexpr double Starts[]={Flip,Call,Hold,Spell};
+    static constexpr double Stops[]={6.73,9.78,11.74,13.83};
+    double Time=0., SpeechLead=0.;
     bool Started=false, Done=false;
 
     bool Active() const { return Started && !Done; }
@@ -40,24 +42,31 @@ struct FWLGRaidBeat
     }
     int Caption() const
     {
-        if (Time>=Flip && Time<6.73) return 0;
-        if (Time>=Call && Time<9.78) return 1;
-        if (Time>=Hold && Time<11.74) return 2;
-        if (Time>=Spell && Time<13.83) return 3;
+        const double Speech=Time+SpeechLead;
+        for (int I=0;I<4;++I)
+            if (Speech>=Starts[I] && Speech<Stops[I]) return I;
         return -1;
     }
     struct FEvents
     {
         bool Timber=false, Rack=false, OrangeA=false, OrangeB=false;
         bool Fly=false, Land=false, Place=false, Storm=false;
+        int Line=-1;
     };
-    FEvents Tick(double Dt)
+    FEvents Tick(double Dt,bool Advance=false)
     {
         if (!Active() || Dt<=0.) return {};
         const double Before=Time;
+        const double BeforeSpeech=Time+SpeechLead;
+        const int Current=Caption();
+        if (Advance && Current>=0)
+            SpeechLead=(Current<3 ? Starts[Current+1] : Stops[3])-Time;
         Time+=Dt>.1 ? .1 : Dt;
+        int Line=-1;
+        for (int I=0;I<4;++I)
+            if (BeforeSpeech<Starts[I] && Time+SpeechLead>=Starts[I]) Line=I;
         auto Pass=[&](double Mark){ return Before<Mark && Time>=Mark; };
         Done=Time>=End;
-        return {Pass(Lift),Pass(Loaded),Pass(First),Pass(Second),Pass(Takeoff),Pass(Impact),Pass(Recover),Done};
+        return {Pass(Lift),Pass(Loaded),Pass(First),Pass(Second),Pass(Takeoff),Pass(Impact),Pass(Recover),Done,Line};
     }
 };

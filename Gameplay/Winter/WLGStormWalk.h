@@ -19,7 +19,11 @@ struct FWLGStormWalk
     TWeakObjectPtr<APlayerController> Held;
     TWeakObjectPtr<UCharacterMovementComponent> Boots;
     FWLGFoley Breath[2];
-    TWeakObjectPtr<UAudioComponent> WindTrack;
+    TWeakObjectPtr<UAudioComponent> WindTrack, Reunion;
+    bool Together=false;
+    double GuideDistance=0.,LastRing=-100.;
+    int GuideRing=0;
+    static constexpr float Shelter=.065f;
     FVector Previous=FVector::ZeroVector, Clearing=FVector::ZeroVector;
     double Clock=0., SnowVeil=0., Step=0., NextWind=0.;
     float Speed=0.f;
@@ -60,6 +64,8 @@ struct FWLGStormWalk
     {
         Unlock();
         RestoreSpeed();
+        if (WindTrack.IsValid()) WindTrack->FadeOut(.25f,0.f);
+        if (Reunion.IsValid()) WLGRecordings::FadeMusic(.4f);
         Helpers.Reset();
         for (auto& Sound:Breath) Sound.Reset();
         *this=FWLGStormWalk{};
@@ -77,10 +83,25 @@ struct FWLGStormWalk
         }
     }
 
+    void Reunite(UWorld* World)
+    {
+        if (Together) return;
+        Together=true;
+        if (WindTrack.IsValid()) WindTrack->AdjustVolume(2.15f,Shelter);
+        for (auto& Sound:Breath) Sound.FadeWind();
+        WLGRecordings::FadeMusic(.65f);
+        Reunion=WLGRecordings::Play(World,TEXT("MX_Reunion"),WLGSoundMix::Music,true,nullptr,.2187f);
+    }
+
     void Air(UWorld* World, float Dt, bool Wind)
     {
         Clock+=Dt;
         for (auto& Sound:Breath) Sound.Tick(Dt);
+        if (!Wind && Reunion.IsValid())
+        {
+            WLGRecordings::FadeMusic(1.09f);
+            Reunion.Reset();
+        }
         if (!Wind && WindTrack.IsValid())
         {
             WindTrack->FadeOut(1.f,0.f);
@@ -88,8 +109,8 @@ struct FWLGStormWalk
         }
         if (Wind && Clock>=NextWind)
         {
-            WindTrack=WLGRecordings::Play(World,TEXT("FX_Wind_01"),WLGSoundMix::Effects);
-            if (!WindTrack.IsValid()) Breath[Gust%2].Wind(World,Gust);
+            WindTrack=WLGRecordings::Play(World,TEXT("FX_Wind_01"),WLGSoundMix::Effects,false,nullptr,Together ? Shelter : 1.f);
+            if (!WindTrack.IsValid()) Breath[Gust%2].Wind(World,Gust,Together ? Shelter : 1.f);
             NextWind=Clock+(WindTrack.IsValid() ? 35.82 : 5.97);
             ++Gust;
         }
@@ -105,10 +126,24 @@ struct FWLGStormWalk
         }
     }
 
-    void Trail(APawn* Pawn,float Dt)
+    void Trail(APawn* Pawn,float Dt,const FVector& Door,FWLGFoley& Reply)
     {
         const FVector P=Pawn->GetActorLocation();
-        Tracks(Pawn,Dt,FVector::Dist2D(P,Previous),66.);
+        const double Cm=FVector::Dist2D(P,Previous);
+        Tracks(Pawn,Dt,Cm,66.);
+        // Only forward progress earns an answer from the guides. No bell
+        // loop while idle, backtracking or within earshot of the door cue.
+        const double Left=FVector::Dist2D(P,Door);
+        if (Cm<450.*Dt+4.) GuideDistance+=FVector::Dist2D(Previous,Door)-Left;
+        constexpr double Marks[]={525.,1860.,3460.};
+        if (Together && Cm>.01 && Left>1710. && GuideRing<int(UE_ARRAY_COUNT(Marks)) &&
+            GuideDistance>=Marks[GuideRing] && Clock-LastRing>=9.)
+        {
+            using Bell=WLGFoleyDSP::EStormBell;
+            Reply.StormBell(Pawn->GetWorld(),GuideRing==1 ? Bell::Sweep : Bell::Trail,GuideRing==1 ? .44f : .52f);
+            LastRing=Clock;
+            ++GuideRing;
+        }
         Previous=P;
     }
 

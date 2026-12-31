@@ -128,78 +128,6 @@
         LastSmile=Amount;
     }
 
-    // The prologue leaves the stream seat empty for first-person movement.
-    // Match the second workstation's chair in Blender/Loft, with the lift
-    // lowered until both boots meet the floor. All pads share one component.
-    void StreamChair()
-    {
-        auto* Loft=LoadObject<UStaticMesh>(nullptr,
-            TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/StaticMeshes/SM_WLG_Loft.SM_WLG_Loft"));
-        if (!Loft) return;
-        auto* C=Part<UProceduralMeshComponent>();
-        C->SetRelativeTransform(Denis.Mesh->GetRelativeTransform());
-        C->SetCastShadow(true);
-        enum { Black,Teal,Graphite };
-        FProcMeshSection Sections[3];
-        auto Pad=[&](int32 Material,FVector Centre,FVector Size,double R,FRotator Rotation=FRotator::ZeroRotator)
-        {
-            auto& S=Sections[Material];
-            const FVector Half=Size*.5,Core=Half-FVector(R);
-            const FQuat Q=Rotation.Quaternion();
-            // Project a small grid from each side onto rounded edges.
-            auto Sample=[&](int32 I,int32 Axis)
-            {
-                return (I<3 ? -1. : 1.)*(Core[Axis]+R*.5*(I<3 ? 2-I : I-3));
-            };
-            for (int32 A=0;A<3;++A) for (int32 Side:{-1,1})
-            {
-                const int32 U=(A+1)%3,V=(A+2)%3;
-                for (int32 J=0;J<6;++J) for (int32 I=0;I<6;++I)
-                {
-                    FVector P;
-                    P[A]=Side*Half[A]; P[U]=Sample(I,U); P[V]=Sample(J,V);
-                    const FVector Root=P.BoundToBox(-Core,Core);
-                    const FVector N=(P-Root).GetSafeNormal();
-                    const int32 K=S.ProcVertexBuffer.AddDefaulted();
-                    auto& D=S.ProcVertexBuffer[K];
-                    D.Position=Centre+Q.RotateVector(Root+R*N);
-                    D.Normal=Q.RotateVector(N);
-                    D.UV0={P[U]/Size[U]+.5,P[V]/Size[V]+.5};
-                    S.SectionLocalBox+=D.Position;
-                    if (!I || !J) continue;
-                    const int32 H=Side>0 ? K-1 : K-6,W=Side>0 ? K-6 : K-1;
-                    S.ProcIndexBuffer.Append({uint32(K-7),uint32(H),uint32(K),
-                        uint32(K-7),uint32(K),uint32(W)});
-                }
-            }
-        };
-        Pad(Graphite,{0.,0.,25.},{8.,8.,33.},3.9);
-        for (int32 I=0;I<5;++I)
-        {
-            const FRotator R(0.,I*72.,0.);
-            Pad(Graphite,R.RotateVector({16.,0.,10.}),{34.,5.,5.},2.4,FRotator(-14.,I*72.,0.));
-            Pad(Black,R.RotateVector({32.,0.,5.}),{10.,8.,10.},3.9,R);
-        }
-        Pad(Black,{0.,-3.,35.},{62.,54.,12.},5.);
-        Pad(Teal,{0.,-1.,40.},{56.,51.,8.},3.6);
-        Pad(Black,{0.,-30.,83.},{61.,12.,86.},5.4,{0.,0.,-8.});
-        Pad(Teal,{0.,-26.,84.},{56.,10.,76.},4.6,{0.,0.,-8.});
-        Pad(Black,{0.,-35.,128.},{41.,17.,20.},7.);
-        Pad(Teal,{0.,-28.,128.},{34.,7.,14.},3.3);
-        for (double Side:{-1.,1.})
-        {
-            Pad(Graphite,{29.*Side,-8.,48.},{5.,5.,26.},2.4);
-            Pad(Black,{30.*Side,-8.,61.5},{9.,25.,7.},3.3);
-        }
-        const FName Names[]={TEXT("M_Loft_Black"),TEXT("M_Loft_Teal"),TEXT("M_Loft_Graphite")};
-        for (int32 I=0;I<3;++I)
-        {
-            C->SetMaterial(I,Loft->GetMaterial(Loft->GetMaterialIndex(Names[I])));
-            C->SetProcMeshSection(I,Sections[I]);
-        }
-        C->RegisterComponent();
-    }
-
     void SitAtDesk()
     {
         auto& Local=Denis.Mesh->BoneSpaceTransforms;
@@ -246,7 +174,6 @@
             Seated=true;
             if (!Denis.Build(Visitors.Get(),TEXT("Player"),{402.,239.,0.},152.)) return;
             SitAtDesk();
-            StreamChair();
             Fill(Visitors.Get(),{340.,183.,171.},5.2f,171.f,{1.f,.69f,.46f});
             Fill(Visitors.Get(),{465.,258.,182.},2.2f,151.f,{.48f,.66f,1.f});
             const bool Ready=BuildPortrait();

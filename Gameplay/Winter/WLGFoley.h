@@ -17,7 +17,7 @@ namespace WLGFoleyDSP
     constexpr int Rate = 24000;
     constexpr float Pi = 3.14159265f;
     enum class ECue { Murmur, Glass, Crack, Portal, Radio, Question, Chime, Wind, Boot,
-                      FrozenTap, IceStrain, IceBreak, Quench, StormBell, Count };
+                      FrozenTap, IceStrain, IceBreak, Quench, StormBell, IceStep, LakeSplit, Count };
 
     inline float Ease(float T)
     {
@@ -292,6 +292,42 @@ namespace WLGFoleyDSP
 
     inline void Render(std::int16_t* Out, int Count, ECue Kind, int Variant)
     {
+        if (Kind==ECue::IceStep || Kind==ECue::LakeSplit)
+        {
+            // A heel transfers its weight to the toe, with a thin sheet resonance.
+            // The break is a separate, longer cluster of fractures and water.
+            const bool Break=Kind==ECue::LakeSplit;
+            FNoise N{0x405bd1u+std::uint32_t(Variant)*857u};
+            const float Tune=1.f+N.Next()*.083f;
+            FBand Sheet,Skate,Slush;
+            Sheet.Tune((Break ? 102.f : 251.f)*Tune,Break ? 45.f : 76.f);
+            Skate.Tune((Break ? 1910.f : 2490.f)*Tune,850.f);
+            Slush.Tune(531.f*Tune,420.f);
+            float Grain=0.f;
+            for (int I=0;I<Count;++I)
+            {
+                const float T=float(I)/Rate;
+                const float Air=N.Next();
+                const float Bass=Sheet.Filter(Air),Fine=Skate.Filter(Air),Mid=Slush.Filter(Air);
+                const float U=T-(Break ? .106f : .078f);
+                const float Heel=std::exp(-(Break ? 13.f : 44.f)*T);
+                const float Toe=U>0.f ? Ease(U*690.f)*std::exp(-(Break ? 16.f : 31.f)*U) : 0.f;
+                const float Press=Heel+.58f*Toe;
+                if (N.Next()>.991f) Grain=.75f+.25f*N.Next();
+                Grain*=.987f;
+                const float Ring=std::sin(2.f*Pi*Tune*T*(Break ? 643.f-172.f*T : 1217.f-116.f*T));
+                float V=Press*(.82f*Bass+.27f*Mid+.18f*Fine+.12f*Ring);
+                V+=Grain*Fine*.41f*Ease(T*23.f)*std::exp(-T*9.f);
+                if (Break)
+                {
+                    const float Water=Ease((T-.13f)*7.f)*Ease((.96f-T)*1.6f);
+                    V+=Water*(.61f*Mid+.36f*Bass+.23f*Fine*Grain);
+                    V+=.73f*Fine*(Toe+Heel)*Grain;
+                }
+                Out[I]=Sample(V*Ease(float(I)/29.f)*Ease(float(Count-1-I)/340.f));
+            }
+            return;
+        }
         if (Kind == ECue::StormBell) { StormBells(Out,Count,EStormBell(Variant)); return; }
         if (Kind == ECue::Question) { Question(Out,Count); return; }
         if (Kind == ECue::Murmur) { Murmur(Out,Count,Variant); return; }
@@ -457,15 +493,21 @@ public:
     void Crack(UWorld* W) { Play(W, ECue::Crack, .49f); }
     void Quench(UWorld* W) { Play(W, ECue::Quench, 1.06f); }
     void Portal(UWorld* W) { Play(W, ECue::Portal, 1.1f); }
-    void StormBell(UWorld* W, WLGFoleyDSP::EStormBell Cue)
+    void StormBell(UWorld* W, WLGFoleyDSP::EStormBell Cue,float Gain=1.f)
     {
         // With cuts skipped the door may appear immediately after joining.
         // Let that first phrase finish instead of cutting or doubling it.
         const auto& Playing=Clips[int32(ECue::StormBell)];
         if (Playing.Source.IsValid() && Playing.Left>CleanupDelay) return;
-        Play(W, ECue::StormBell, WLGFoleyDSP::BellPhrase(Cue).Duration, int32(Cue));
+        Play(W, ECue::StormBell, WLGFoleyDSP::BellPhrase(Cue).Duration, int32(Cue),Gain);
     }
     void Chime(UWorld* W, float Gain=1.f) { Play(W, ECue::Chime, 1.77f, 0, Gain); }
+    // A missing VO recording can fall back to either of these two local cues.
+    void StopGreeting()
+    {
+        Clips[int32(ECue::Murmur)].Clear();
+        Clips[int32(ECue::Chime)].Clear();
+    }
     void Radio(UWorld* W) { Play(W, ECue::Radio, .43f); }
     void Question(UWorld* W) { Play(W, ECue::Question, 1.49f); }
     void Wind(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Wind, 7.3f, Variant, Gain); }
@@ -473,8 +515,13 @@ public:
     {
         if (auto* C=Clips[int32(ECue::Wind)].Source.Get()) C->FadeOut(.94f,0.f);
     }
-    void Boot(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Boot, .39f, Variant, Gain); }
+    void Boot(UWorld* W, int32 Variant, float Gain=1.f) { Play(W, ECue::Boot, .39f, Variant, Gain*.891251f); }
     void FrozenTap(UWorld* W, int32 Variant) { Play(W, ECue::FrozenTap, .14f, Variant); }
+    void IceStep(UWorld* W,int32 Variant,bool Running)
+    {
+        Play(W,ECue::IceStep,.245f,Variant,Running ? .41f : .33f);
+    }
+    void LakeSplit(UWorld* W) { Play(W,ECue::LakeSplit,.96f,0,.68f); }
     void IceStrain(UWorld* W) { Play(W, ECue::IceStrain, .50f); }
     void IceBreak(UWorld* W) { Play(W, ECue::IceBreak, .88f); }
 

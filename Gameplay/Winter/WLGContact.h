@@ -93,11 +93,17 @@ namespace WLGContact
             const bool Wood=Young || Id==TEXT("StoryRowanA") || Id==TEXT("StoryRowanB") ||
                             Id==TEXT("StoryWillowA") || Id==TEXT("StoryWillowB");
             const bool Fence=Id==TEXT("D_Fence");
-            const bool Ice=Id==TEXT("IceShards");
+            // Older cooked levels keep an instanced rim of first-pass shards.
+            // Retire both the mesh and its collision before building obstacles.
+            if (Id==TEXT("IceShards"))
+            {
+                C->SetVisibility(false,true);
+                C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                continue;
+            }
             const bool Pier=Id==TEXT("SM_WLG_Pier");
             const bool Drift=Id==TEXT("SM_WLG_Drift");
-            const bool Bird=Id==TEXT("SM_WLG_Duck") && It->ActorHasTag(TEXT("WLG_SouthRidge"));
-            if (!(Wood || Fence || Ice || Pier || Drift || Bird)) continue;
+            if (!(Wood || Fence || Pier || Drift)) continue;
             if (!Wood && It->IsHidden()) continue;
             auto* Instances=Cast<UInstancedStaticMeshComponent>(C);
             const int32 Count=Instances ? Instances->GetInstanceCount() : 1;
@@ -112,8 +118,6 @@ namespace WLGContact
                         FVector(Radius*.02,Radius*.02,1.76*FMath::Abs(T.GetScale3D().Z)));
                 }
                 else if (Fence) Add(T,{0.,0.,49.},{176.,9.,62.});
-                else if (Ice) Add(T,{0.,0.,5.},{39.,24.,10.});
-                else if (Bird) Add(T,{0.,0.,20.},{17.,13.,20.});
                 else if (Drift)
                 {
                     Add(T,{0.,0.,12.},{124.,144.,12.});

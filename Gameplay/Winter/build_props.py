@@ -6,7 +6,7 @@ coverage of Models.tsv and route clearance can be checked before opening a map.
 import math
 from typing import NamedTuple
 
-RETIRED = {"Gate", "MittenL", "MillSign", "Ad", "Arrow", "Fork", "Loop", "BentFir", "Log",
+RETIRED = {"Journal", "Gate", "MittenL", "MillSign", "Ad", "Arrow", "Fork", "Loop", "BentFir", "Log",
            "CardBlank", "CardDryer", "CardNet", "MiniDryer", "MiniJar", "MiniNet",
            "Table", "ForkTool", "Pasta", "Plate", "Robe", "WC", "Wand"}
 
@@ -139,7 +139,6 @@ def plan(doc):
     pier = put("Pier", anchors["jaeger"].at(-.94,0,doc["lake"]["water"]-anchors["jaeger"].p[2]))
     ranger = put("Ranger", pier.at(.24,-.48,.434))
     put("Call", ranger.at(.365,.309,.982))
-    put("Journal", pier.at(.65,.44,.434,-13))
     for side in (-1,1):
         lamp(pier.at(-1.68,.97*side,1.35), 1.65, 3.4)
     for hide in doc["duck_hides"]:

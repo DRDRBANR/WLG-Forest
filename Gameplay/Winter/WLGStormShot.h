@@ -9,6 +9,9 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Math/Float16.h"
+#include "StaticMeshResources.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -179,10 +182,10 @@ public:
         Lamp->RegisterComponent();
     }
 
-    void Drive(FVector P,double Run,double Pitch)
+    void Drive(FVector P,double Run,double Pitch,double Roll)
     {
         if (auto* C=Chassis.Get())
-            C->SetWorldLocationAndRotation(P,FRotator(Pitch+.7*FMath::Sin(Run*.13),90.,.6*FMath::Sin(Run*.19)));
+            C->SetWorldLocationAndRotation(P,FRotator(Pitch+.7*FMath::Sin(Run*.13),90.,Roll+.6*FMath::Sin(Run*.19)));
         const FQuat Turn=FQuat(FVector::RightVector,Run/11.5)*FQuat(FVector::ForwardVector,UE_DOUBLE_PI*.5);
         for (auto& Ref : Wheels) if (auto* W=Ref.Get()) W->SetRelativeRotation(Turn);
     }
@@ -200,7 +203,8 @@ class FWLGStormShot
     TWeakObjectPtr<UStaticMeshComponent> Radio;
     TWeakObjectPtr<UPointLightComponent> Fill;
     FWLGStormRover Rover;
-    FWLGFoley Sound;
+    FWLGFoley Sound,RadioVoice;
+    bool Answered=false;
     EMovementMode PriorMode=MOVE_Walking;
     uint8 PriorCustom=0;
     // The NVIDIA host constructs Winter before /Script/Engine is registered.
@@ -229,6 +233,115 @@ class FWLGStormShot
         return P;
     }
 
+    // Long wind ridges with a steep lee face and a spread-out tail.
+    // The strips leave a clear crossing at X=405 and a footpath along Y=0.
+    static double DriftHeight(double X,double Y)
+    {
+        const double D=FMath::Abs(Y);
+        const double Bend=22.*FMath::Sin(.013*X)+9.*FMath::Sin(.029*X+.8);
+        auto Ridge=[](double Offset,double Lee,double Tail)
+        {
+            return 1.-FMath::SmoothStep(0.,Offset<0. ? Lee : Tail,FMath::Abs(Offset));
+        };
+        double H;
+        if (Y<0.)
+            H=(25.+11.*FMath::Sin(.012*X+.8))*Ridge(D-237.-Bend-.14*X,103.,176.)+
+              15.*Ridge(D-352.+.3*Bend+.12*X,91.,148.)*Ridge(X+140.,195.,260.);
+        else
+            H=(19.+8.*FMath::Cos(.011*X+1.))*Ridge(D-274.+.72*Bend+.19*X,116.,165.)+
+              11.*Ridge(D-187.+.08*X,67.,104.)*Ridge(X-76.,227.,193.);
+        const double Ends=FMath::SmoothStep(-400.,-244.,X)*(1.-FMath::SmoothStep(148.,300.,X));
+        const double Rim=FMath::SmoothStep(100.,177.,D)*(1.-FMath::SmoothStep(399.,500.,D));
+        return H*Ends*Rim-1.2;
+    }
+
+    void BuildBanks(AActor* Owner)
+    {
+        // Sample only the terrain, once, before spawning the courier. Never
+        // project onto a branch or reuse the mitten prop with its round base.
+        const FVector Up(0.,0.,190.);
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(WLGStormBank),true,Walker.Get());
+        FHitResult Hit;
+        if (!Owner->GetWorld()->LineTraceSingleByChannel(Hit,Ground+Up,Ground-Up,ECC_Visibility,Query)) return;
+        auto* Floor=Cast<UStaticMeshComponent>(Hit.GetComponent());
+        if (!Floor || !Floor->GetStaticMesh() ||
+            (!Floor->ComponentHasTag(TEXT("WLG_SnowGround")) &&
+             Floor->GetStaticMesh()->GetFName()!=TEXT("Land_Story"))) return;
+        auto* Powder=Floor->GetMaterial(0);
+        if (!Powder) return;
+        bool HalfUV=false;
+        if (const auto* Render=Floor->GetStaticMesh()->GetRenderData(); Render && !Render->LODResources.IsEmpty())
+            HalfUV=!Render->LODResources[0].VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
+        auto Stored=[HalfUV](double Coord,double Span)
+        {
+            const float V=float(.5+Coord/Span);
+            return HalfUV ? double(float(FFloat16(V))) : double(V);
+        };
+        const FVector Base(100.*FMath::RoundToDouble(Ground.X*.01),
+                           100.*FMath::RoundToDouble(Ground.Y*.01),Ground.Z);
+        constexpr int32 Sub=8, W=7*Sub+1, H=4*Sub+1;
+        TArray<FVector> P,N;
+        TArray<FVector2D> UV;
+        TArray<FProcMeshTangent> Tangent;
+        TArray<int32> Faces;
+        P.Reserve(2*W*H); UV.Reserve(2*W*H);
+        Faces.Reserve(12*(W-1)*(H-1));
+        for (int32 South : {-500,100})
+        {
+            double Z[5][8];
+            for (int32 J=0;J<5;++J)
+            for (int32 I=0;I<8;++I)
+            {
+                const FVector At=Base+FVector(-400.+100.*I,South+100.*J,0.);
+                FHitResult Land;
+                // Retry just inside the triangle if the trace misses a shared vertex.
+                const FVector Bias(.12,.08,0.);
+                if (!Floor->LineTraceComponent(Land,At+Up,At-Up,Query) &&
+                    !Floor->LineTraceComponent(Land,At+Bias+Up,At+Bias-Up,Query)) return;
+                Z[J][I]=Land.ImpactPoint.Z-Base.Z;
+            }
+            // Follow the same one-metre triangles and powder UVs as
+            // Land_Story. The outer row ends below the snow on all sides.
+            for (int32 J=0;J<H;++J)
+            for (int32 I=0;I<W;++I)
+            {
+                const int32 A=FMath::Min(I/Sub,6),B=FMath::Min(J/Sub,3);
+                const double U=double(I)/Sub-A,V=double(J)/Sub-B;
+                const double X=-400.+100.*I/Sub,Y=South+100.*J/Sub;
+                const double Bed=U+V<=1. ?
+                    Z[B][A]*(1.-U-V)+Z[B][A+1]*U+Z[B+1][A]*V :
+                    Z[B+1][A+1]*(U+V-1.)+Z[B][A+1]*(1.-V)+Z[B+1][A]*(1.-U);
+                const int32 K=P.Emplace(X,Y,Bed+DriftHeight(X,Y));
+                const double X0=Base.X-400.+100.*A,Y0=Base.Y+South+100.*B;
+                UV.Emplace(FMath::Lerp(Stored(X0,38400.),Stored(X0+100.,38400.),U),
+                           FMath::Lerp(Stored(Y0,32000.),Stored(Y0+100.,32000.),V));
+                if (I && J) Faces.Append({K-W-1,K-1,K-W,K-W,K-1,K});
+            }
+        }
+        N.Reserve(P.Num()); Tangent.Reserve(P.Num());
+        for (int32 K=0;K<P.Num();++K)
+        {
+            const int32 I=K%W,J=(K/W)%H;
+            const FVector X=P[K+int32(I<W-1)]-P[K-int32(I>0)];
+            const FVector Y=P[J<H-1 ? K+W : K]-P[J>0 ? K-W : K];
+            N.Add(FVector::CrossProduct(X,Y).GetSafeNormal());
+            Tangent.Emplace(X.GetSafeNormal(),false);
+        }
+        auto* Banks=NewObject<UProceduralMeshComponent>(Owner,NAME_None,RF_Transient);
+        Banks->SetupAttachment(Owner->GetRootComponent());
+        Banks->SetMobility(EComponentMobility::Movable);
+        Banks->SetWorldLocation(Base);
+        Banks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Banks->SetGenerateOverlapEvents(false);
+        Banks->SetCanEverAffectNavigation(false);
+        Banks->SetReceivesDecals(false);
+        Banks->SetCastShadow(false);
+        Banks->SetMaterial(0,Powder);
+        Banks->CreateMeshSection(0,P,Faces,N,UV,{},Tangent,false);
+        Owner->AddInstanceComponent(Banks);
+        Banks->RegisterComponent();
+    }
+
     void Dress(AActor* Owner)
     {
         auto* Root=NewObject<USceneComponent>(Owner,NAME_None,RF_Transient);
@@ -248,30 +361,14 @@ class FWLGStormShot
             C->RegisterComponent();
             return C;
         };
-        auto* Drift=LoadObject<UStaticMesh>(nullptr,
-            TEXT("/Game/WLG_Story/Props/Drift/SM_WLG_Drift/StaticMeshes/SM_WLG_Drift.SM_WLG_Drift"));
-        if (Drift)
-        {
-            // A shallow trough underfoot and taller banks to either side.
-            // Keep the crossing and the player's final position clear.
-            auto Bank=[&](double X,double Y,double Yaw,FVector Size)
-            {
-                auto* C=Prop(Drift);
-                C->SetWorldTransform(FTransform(FRotator(0.,Yaw,0.),Snow(X,Y)-FVector(0.,0.,2.),Size));
-            };
-            Bank(88.,-102.,-19.,{1.15,.88,.87});
-            Bank(151.,53.,32.,{.9,.76,.44});
-            Bank(230.,-44.,-59.,{.61,.62,.35});
-            Bank(-57.,96.,-31.,{.68,.78,.62});
-            Bank(266.,-255.,48.,{.72,1.1,1.24});
-        }
+        BuildBanks(Owner);
         if (auto* Receiver=LoadObject<UStaticMesh>(nullptr,
             TEXT("/Game/WLG_Story/Props/Radio/SM_WLG_Radio/StaticMeshes/SM_WLG_Radio.SM_WLG_Radio")))
         {
             Radio=Prop(Receiver);
             Radio->SetVisibility(false);
         }
-        Rover.Build(Owner);
+
         auto* L=NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
         L->SetupAttachment(Root);
         L->SetMobility(EComponentMobility::Movable);
@@ -388,6 +485,7 @@ class FWLGStormShot
     }
 
 public:
+    bool Speaking() const { return Started && !Answered && T>=Hiss+.41 && T<End-.13; }
     FWLGStormMusic Music;
     void Reset()
     {
@@ -415,6 +513,7 @@ public:
         if (auto* C=Camera.Get(); C && C->GetWorld() && !C->GetWorld()->bIsTearingDown) C->Destroy();
         if (auto* A=Set.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
         Sound.Reset();
+        RadioVoice.Reset();
         *this=FWLGStormShot{};
     }
 
@@ -427,13 +526,20 @@ public:
             return true;
         }
         const double Prev=T;
+        if (WLGRecordings::Bank().Advance && Speaking())
+        {
+            Answered=true;
+            RadioVoice.Reset();
+        }
         T+=FMath::Min(.1,double(Dt));
         Sound.Tick(Dt);
+        RadioVoice.Tick(Dt);
         auto* World=Pawn->GetWorld();
         if (Prev<Hiss) Music.Fade(T/(Hiss-.20));
         if (Prev<Hiss && T>=Hiss) Sound.Radio(World);
-        if (Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) Sound.Question(World);
-        if (Prev<Hiss+2.03 && T>=Hiss+2.03 && !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) Sound.Question(World);
+        if (!Answered && Prev<Hiss+.47 && T>=Hiss+.47 && !WLGRecordings::Say(World,56)) RadioVoice.Question(World);
+        if (!Answered && T<End && Prev<Hiss+2.03 && T>=Hiss+2.03 &&
+            !WLGRecordings::Bank().Paths.Contains(TEXT("VO_56"))) RadioVoice.Question(World);
         if (Prev<Hiss+3.68 && T>=Hiss+3.68) Sound.Radio(World);
         if (Cinematic)
         {
@@ -448,7 +554,21 @@ public:
             const double Run=118.*(T-5.73);
             const FVector Car=Snow(405.,Run);
             const double Slope=(Snow(405.,Run+24.)-Snow(405.,Run-24.)).Rotation().Pitch;
-            Rover.Drive(Car,Run,Slope);
+            // The whole courier, including wheels and its headlamp, first
+            // exists when the camera starts following the crossing.
+            constexpr double Arrival=3.68;
+            if (Prev<Arrival && T>=Arrival && Set.IsValid())
+            {
+                Rover.Build(Set.Get());
+                UE_LOG(LogTemp,Display,TEXT("WLG_ROVER reveal t=%.2f"),T);
+            }
+            if (T>=Arrival)
+            {
+                // Local right points along -X. Both tyre rows follow the
+                // crossfall rather than burying the uphill wheels in snow.
+                const double Roll=(Snow(429.,Run)-Snow(381.,Run)).Rotation().Pitch;
+                Rover.Drive(Car,Run,Slope,Roll);
+            }
             if (auto* L=Fill.Get())
             {
                 L->SetWorldLocation(Feet+FVector(113.,29.-66.*FMath::SmoothStep(8.7,10.,T),198.));
@@ -473,9 +593,9 @@ public:
 
     void Draw(UCanvas* Canvas) const
     {
-        if (!Canvas || !Started || T<Hiss+.41 || T>=End-.13) return;
+        if (!Canvas || !Speaking()) return;
         const double W=Canvas->SizeX,H=Canvas->SizeY;
         WLGStream::Text(Canvas,TEXT("Ира   •   Денис, ты опять в кооп один пошёл?"),
-                        {W*.5,H*.83},H*.036,W*.88,WLGStream::Snow,true,true);
+                        {W*.5,H*.878},H*.036,W*.88,WLGStream::Snow,true,true);
     }
 };

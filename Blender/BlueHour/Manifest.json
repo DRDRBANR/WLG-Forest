@@ -492,9 +492,9 @@
     "use": "Переход между квартирой и лесом",
     "path": "01_Home/Portal.glb",
     "sk": "Skeletal/SK_Portal.glb",
-    "triangles": 5902,
+    "triangles": 31346,
     "size_cm": [
-      32.933,
+      36.92,
       129.3,
       226.95
     ],
@@ -505,6 +505,7 @@
       "M_Enamel",
       "M_Grip",
       "M_HmBalsam",
+      "M_HmFirTip",
       "M_HmWalnut"
     ],
     "nodes": [
@@ -2334,7 +2335,7 @@
     "use": "Старт обучения на берегу",
     "path": "04_Lake/Pier.glb",
     "sk": null,
-    "triangles": 16514,
+    "triangles": 24866,
     "size_cm": [
       414.938,
       241.379,
@@ -5447,7 +5448,7 @@
     "use": "Послетитровая сцена",
     "path": "10_Finale/Cat.glb",
     "sk": "Skeletal/SK_Cat.glb",
-    "triangles": 11732,
+    "triangles": 26984,
     "size_cm": [
       30.712,
       31.05,

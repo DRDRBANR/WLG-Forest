@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGRecordings.h"
+#include "WLGCursor.h"
 
 #include "WLGMillLock.h"
 #include "WLGPickAudio.h"
@@ -21,11 +22,11 @@ class FWLGPickScene
     bool Gave=false, Clicked=false, Back=false;
     int BrokenAtStart=0;
     double LastCycle=0.;
-    mutable bool Hover=false;
     mutable FVector2D Pointer=FVector2D(-1.,-1.);
 
     void Release()
     {
+        if (Caption()) WLGRecordings::StopSpeech();
         Shot.Reset();
         if (auto* PC=Controller.Get())
         {
@@ -35,10 +36,10 @@ class FWLGPickScene
         Controller.Reset();
         Walker.Reset();
         Pointer=FVector2D(-1.,-1.);
-        Hover=false;
     }
 
 public:
+    bool Caption() const { return Lock.Caption()>=0; }
     bool Active() const { return Lock.Active(); }
     void Reset()
     {
@@ -47,35 +48,30 @@ public:
         *this=FWLGPickScene{};
     }
 
-    void Draw(UCanvas* Canvas) const
+    void Draw(UCanvas* Canvas,const FWLGCursor& Cursor) const
     {
+        if (Lock.Phase==FWLGMillLock::EPhase::Chat && Lock.Time>0.)
+        {
+            FWLGPickView::Handoff(Canvas,Lock);
+            return;
+        }
         const bool Switching=Lock.Phase==FWLGMillLock::EPhase::Chat && Lock.Time==0.;
         if ((!Switching && Lock.Phase!=FWLGMillLock::EPhase::Denis) || !Canvas || !Canvas->SizeX || !Canvas->SizeY) return;
         const bool Offer=Switching || Lock.Offer();
         const FVector2D Size(Canvas->SizeX,Canvas->SizeY);
         if (Offer && Pointer.X<0.)
-            Pointer=(FWLGPickView::ButtonCenter(Canvas)+FVector2D(159.,7.)*FMath::Min(Size.X/1020.,Size.Y/760.))/Size;
+            Pointer=(FWLGPickView::ButtonCenter(Size)+FVector2D(159.,7.)*FMath::Min(Size.X/1020.,Size.Y/760.))/Size;
         const FVector2D P=Pointer*Size;
-        Hover=Offer && FWLGPickView::OverButton(Canvas,P.X,P.Y);
+        const bool Hover=Offer && FWLGPickView::OverButton(Size,Pointer);
         FWLGPickView::Draw(Canvas,Lock.Axis,Lock.Turn,Switching ? LastCycle : Lock.Cycle,Lock.Broken-BrokenAtStart,Offer,Hover);
         if (const int I=Lock.Caption(); I>=0)
         {
             static const TCHAR* Lines[]={
                 TEXT("Чатерсы   •   Денис, нет!"), TEXT("Чатерсы   •   Не так!"),
                 TEXT("Чатерсы   •   Неправильно!"), TEXT("Чатерсы   •   Нет, неправильно!")};
-            WLGStream::Text(Canvas,Lines[I],{Size.X*.5,Size.Y*.89},Size.Y*.039,Size.X*.86,WLGStream::Snow,true,true);
+            WLGStream::Text(Canvas,Lines[I],{Size.X*.5,Size.Y*.913},Size.Y*.039,Size.X*.54,WLGStream::Snow,true,true);
         }
-        if (Offer)
-        {
-            const double K=FMath::Max(.72,Size.Y/880.);
-            for (int I=0;I<2;++I)
-            {
-                const FLinearColor Ink=I ? WLGStream::Snow : WLGStream::Ink;
-                const float Width=float(K*(I ? 2. : 4.5));
-                for (FVector2D End : {FVector2D(3.,16.),FVector2D(13.,10.),FVector2D(12.,17.)})
-                    Canvas->K2_DrawLine(P,P+End*K,Width,Ink);
-            }
-        }
+        if (Offer) Cursor.Draw(Canvas,P);
     }
 
     // True exactly once, at the successful twist. Camera and input stay
@@ -112,8 +108,15 @@ public:
         const int Move=int(PC->IsInputKeyDown(EKeys::D))-int(PC->IsInputKeyDown(EKeys::A));
         const double Shift=Move*2.35*FMath::Min(Dt,.1f)+DX*.009;
         const int OldPin=FMath::RoundToInt(2.*Lock.Axis);
+        const bool Talking=Caption();
+        const bool Advance=WLGRecordings::Bank().Advance && Talking;
+        if (Advance) Sound.StopSpeech();
         LastCycle=Lock.Cycle;
-        const auto Event=Lock.Tick(Dt,Start,Exit,Key || (Click && Hover),Shift,Twist || Tap);
+        // Use the pointer after applying this frame's delta, not the last paint.
+        int32 Wd=0,Ht=0;
+        if (Click && Lock.Offer()) PC->GetViewportSize(Wd,Ht);
+        const bool Hit=Click && FWLGPickView::OverButton({double(Wd),double(Ht)},Pointer);
+        const auto Event=Lock.Tick(Dt,Start,Exit,Key || Hit,Shift,Twist || Tap,Advance);
         UWorld* W=Pawn->GetWorld();
         if (Event.Start)
         {
@@ -129,6 +132,7 @@ public:
         }
         if (Event.Cancel)
         {
+            if (Talking) WLGRecordings::StopSpeech();
             Release();
             Sound.Reset();
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK cancel"));
@@ -154,7 +158,7 @@ public:
             Shot.Begin(PC,Padlock);
             UE_LOG(LogTemp,Display,TEXT("WLG_PICK handoff"));
         }
-        if (Lock.Phase==FWLGMillLock::EPhase::Chat) Shot.Tick(Lock.Time);
+        if (Lock.Phase==FWLGMillLock::EPhase::Chat) Shot.Tick(Lock);
         if (Event.Slap)
         {
             Sound.Bonk(W);

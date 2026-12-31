@@ -106,8 +106,8 @@ namespace WLGPickDSP
                 break;
             case EAction::Bonk:
                 // A soft mitten slap with a short, falling body resonance.
-                V=1.47f*std::sin(2.f*Pi*153.f*T+2.1f*(1.f-std::exp(-337.f*T)))*std::exp(-25.f*T)
-                    +1.94f*(Rub+.68f*Hit)*std::exp(-72.f*T)+.49f*Strike(.005f,392.f,56.f);
+                V=.82f*std::sin(2.f*Pi*153.f*T+2.1f*(1.f-std::exp(-337.f*T)))*std::exp(-25.f*T)
+                    +.93f*(Rub+.48f*Hit)*std::exp(-72.f*T)+.32f*Strike(.005f,392.f,56.f);
                 break;
             case EAction::Unlock:
                 // Pin, bolt travelling, then the weight of the freed shackle.
@@ -182,6 +182,7 @@ public:
     void Snap(UWorld* W) { Action(W,EAction::Snap); }
     void Bonk(UWorld* W) { Action(W,EAction::Bonk); }
     void Unlock(UWorld* W) { Action(W,EAction::Unlock); }
+    void StopSpeech() { Voice.Clear(); }
     void Protest(UWorld* W,int Index)
     {
         if (Index<0 || Index>=4) return;

@@ -142,70 +142,147 @@ pinknose=mat('Fa_Nose','ea8c8d',0,.52)
 amber=mat('Fa_Eye','ffbd53',.03,.19)
 brass=mat('Fa_Bell','f1b650',.74,.22)
 
+def _cat_lock(col,points,width,depth,normal):
+    """A low rounded lock following the surface, tapered at the free end."""
+    centres=spline(points,3)
+    v=unit(np.gradient(centres,axis=0))
+    u=unit(np.cross(vec(normal),v))
+    w=np.cross(v,u)
+    f=np.linspace(0,1,len(v))
+    weight=np.interp(f,[0,.16,.34,.64,.87,1],[.12,.79,1.,.61,.21,.023])
+    a=np.linspace(0,2*pi,10)[None,:,None]
+    coat=u[:,None]*np.cos(a)*width+w[:,None]*np.sin(a)*depth
+    p=centres[:,None]+coat*weight[:,None,None]
+    n=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+    uv=np.stack(np.meshgrid(np.linspace(0,1,10),f),axis=-1)
+    grid(col,p*.001,n,uv)
+    for i,sign in ((0,-1),(-1,1)):
+        disk(col,centres[i]*.001,p[i,:-1]*.001,v[i]*sign)
+
+
+def _cat_curve(col,points,r,n=6):
+    p=spline(points,3)
+    _line(col,p,np.interp(np.linspace(0,1,len(p)),np.linspace(0,1,len(r)),r),n)
+
+
+def _cat_eye(s):
+    # The outer corner rises slightly. Tapering each end of the iris keeps
+    # the gold rim visible below the pupil even from the sofa camera.
+    def lens(col,x,width,height,depth,pinch,offset=0):
+        a,b=np.meshgrid(np.linspace(0,2*pi,25),np.linspace(-pi/2,pi/2,13))
+        y=width*np.cos(b)*np.sin(a)+offset
+        z=height*np.sin(b)*(1-pinch*(y/width)**2)+s*.115*y
+        q=x+depth*np.cos(b)*np.cos(a)-s*.19*y
+        p=np.stack([q,s*48+y,284+z],axis=-1)
+        n=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+        n[0]=[0,s*.115,-1]
+        n[-1]=[0,-s*.115,1]
+        n[:,0]=n[:,-1]=unit(n[:,0]+n[:,-1])
+        grid(col,p*.001,n,np.stack([a/(2*pi),b/pi+.5],-1))
+    lens(shadow,117,25.4,25.8,18,.27)
+    lens(amber,119,22.4,23.2,18,.21)
+    lens(ink,130,11.9,18.3,10.5,.04,-1.2*s)
+    _cat_curve(ink,[(125,s*27,288),(129,s*35,301),(126,s*49,307),
+                    (122,s*63,303),(114,s*75,293)],[.48,1.4,1.67,1.5,.25])
+    # Seat all three catchlights on the curved pupil, even in profile.
+    for y,z,r in ((-4.5,10,4.43),(4.5,-5.5,1.94),(-8.,4.7,1.06)):
+        u=(y+1.2*s)/11.9
+        v=(z-s*.115*y)/(18.3*(1-.04*(y/11.9)**2))
+        x=130+10.5*math.sqrt(1-u*u-v*v)-s*.19*y
+        _b(milk,(x,48*s+y,284+z),(r*.82,r,r),12 if r>2 else 8,8 if r>2 else 5)
+
+
 def Cat():
-    # A long-haired tuxedo cat with a white bib. Feet sit on the rack plane.
+    # The crown at z=356 is Irina's contact surface in the winter finale.
+    # Preserve the paw plane, joint pivots and original eight material slots.
     new('Root')
     _skin(smoke,[(0,-28,0,70,69),(21,-36,0,92,98),(69,-39,0,101,103),
-                 (141,-21,0,90,90),(210,1,0,70,77),(257,23,0,59,68)],26)
+                 (141,-21,0,90,90),(210,1,0,70,77),(257,23,0,59,68)],34)
     _skin(milk,[(71,31,0,21,32),(118,43,0,42,49),(177,55,0,43,62),
-               (212,57,0,40,64),(262,55,0,21,46)],22)
-    for s,k in ((1,'L'),(-1,'R')):
-        _b(smoke,(-51,64*s,61),(77,51,60),20,10)
-        _b(milk,(2,s*82,18),(52,28,18),14,8)
+               (212,57,0,40,64),(262,55,0,21,46)],28)
+    for s in (-1,1):
+        _b(smoke,(-51,64*s,61),(77,51,60),22,12)
+        _b(milk,(2,s*82,18),(52,28,18),18,10)
         _skin(smoke,[(20,70,44*s,18,18),(37,67,43*s,23,21),(114,48,44*s,27,24),
-            (175,31,44*s,34,27)],16)
-        _b(milk,(79,s*45,18),(37,24,18),16,10)
+            (169,33,44*s,33,27),(189,29,42*s,18,16),(197,21,40*s,5,4)],20)
+        _b(milk,(79,s*45,18),(37,24,18),20,12)
         for i in (-1,0,1):
-            _b(milk,(104,45*s+i*12,12),(15-abs(i)*2,9,10),10,6)
-        _almond(milk,(82,40*s,205),(75,64*s,156),11,9)
-    _cloth(scarlet,[(201,14,76,73),(212,14,84,78),(223,14,81,75),(227,17,68,71)],30)
+            _b(milk,(105,45*s+i*12.7,12.5),(15-abs(i)*2,9,10.9),14,8)
+            _b(milk,(39-abs(i)*2,82*s+i*12,12),(15,10,10.4),12,7)
+        for i in (-1,1):
+            u=45*s+6.4*i
+            _cat_curve(smoke,[(115,u,8),(116,u,13),(113,u,18),(110,u,20)],[.21,.66,.61,.12],5)
+        _cat_lock(milk,[(60,s*36,199),(77,s*50,181),(76,s*57,166),(71,s*64,142)],11,6,X)
+        _cat_lock(milk,[(74,s*22,188),(87,s*27,157),(82,s*33,129),(73,s*40,105)],12,5.5,X)
+        _cat_lock(milk,[(79,s*7,171),(89,s*16,139),(81,s*16,113),(74,s*18,91)],10.5,4.5,X)
+        _cat_lock(smoke,[(-71,s*78,109),(-77,s*105,86),(-68,s*116,64)],10,4,Y)
+        _cat_lock(smoke,[(17,s*56,183),(7,s*81,154),(-9,s*94,130)],12,5,Y)
+    _cat_lock(milk,[(80,0,168),(87,0,130),(75,0,104),(63,1,74)],10.,4.4,X)
+    _cloth(scarlet,[(201,14,76,73),(212,14,84,78),(223,14,81,75),(227,17,68,71)],30,40)
+    for z,rx,ry in ((206,80.,76.),(219,82.5,77.)):
+        _line(scarlet,[(14+rx*cos(a),ry*sin(a),z) for a in np.linspace(0,2*pi,41)],1.35,6,Z)
     new('Bell',_m(99,0,214),'Root')
-    ring(brass,_m(100,0,205),Y,.009,.002,14,6)
-    _b(brass,(109,0,187),(17,17,17),16,10)
-    ring(brass,_m(109,0,187),Z,.017,.002,18,6)
-    _line(ink,[(124,0,181),(124,0,177)],2,6)
+    ring(brass,_m(100,0,205),Y,.009,.002,20,7)
+    _b(brass,(109,0,187),(17,17,17),20,12)
+    ring(brass,_m(109,0,187),Z,.017,.002,24,7)
+    ring(brass,_m(109,0,191),Z,.0165,.00075,24,5)
+    _cat_curve(ink,[(125,0,183),(124,0,179),(120,0,174),(112,0,170)],[1.2,1.15,.85,.58])
+    _b(ink,(124.8,0,181.6),(1.65,2.1,2.2),9,6)
     spin('Bell',X,[(0,0),(.52,7),(.94,-9),(1.24,4),(1.69,0),(2.4,0)])
     new('Tail',_m(-81,-72,72),'Root')
     tail=spline([(-82,-72,72),(-128,-96,39),(-71,-145,28),(22,-146,28),(94,-132,34),(122,-103,57),(114,-81,76)],3)
     radii=np.array([18,20,22,23,24,24,25,26,26,26,26,26,25,24,23,22,20,17,11])
-    # Generate the whole tail once to keep tangent frames continuous through stripes.
-    _line(smoke,tail,radii,12,Z)
+    # Preserve the striped tail silhouette and its white, upturned brush.
+    _line(smoke,tail,radii,24,Z)
     surf=M['Tail'][smoke].pop(0)
     cap=M['Tail'][smoke].pop()
     for i,j,c in ((0,6,smoke),(6,8,shadow),(8,10,smoke),(10,12,shadow),(12,14,smoke),(14,18,milk)):
-        M['Tail'].setdefault(c,[]).append(surf[i*24:j*24])
+        M['Tail'].setdefault(c,[]).append(surf[i*48:j*48])
     M['Tail'][milk].append(cap)
-    _b(milk,tail[-1],(12,12,12),10,6)
+    _b(milk,tail[-1],(12,12,12),14,8)
+    for i in (-1,0,1):
+        _cat_lock(milk,[(126,-117,50+i*7),(135,-101+i*5,62+i*6),(124,-79+i*5,79+i*9)],7,5,X)
     spin('Tail',Z,[(0,0),(.62,-12),(1.4,-5),(1.77,-7),(2.4,0)])
     new('Head',_m(17,0,226),'Root')
     _skin(smoke,[(212,51,0,31,38),(223,46,0,73,83),(251,48,0,86,109),(282,44,0,90,107),
-            (315,38,0,87,98),(343,31,0,67,75),(355,28,0,31,35),(356,29,0,6,5)],30)
+            (315,38,0,87,98),(343,31,0,67,75),(355,28,0,31,35),(356,29,0,6,5)],40)
     _skin(milk,[(213,85,0,17,24),(222,99,0,29,49),(243,109,0,34,58),
-         (271,121,0,18,22),(295,127,0,8,11),(321,119,0,3,2)],18)
-    for s,k in ((1,'L'),(-1,'R')):
-        _almond(smoke,(43,78*s,261),(31,129*s,233),20,16,X)
-        _almond(smoke,(42,76*s,275),(38,127*s,264),22,14,X)
-        _b(shadow,(114,s*48,284),(21,24,26),18,10)
-        _b(amber,(119,s*48,284),(18.5,22,23),18,10)
-        _b(ink,(126,s*46,285),(14,14.4,19),16,10)
-        _b(milk,(137,s*46-5,295),(4.8,5,5),10,6)
-        _b(milk,(138,s*46+6,279),(2.1,)*3,8,5)
-        _b(milk,(126,s*26,245),(26,31,24),18,10)
-        _line(ink,[(148,0,248),(149,s*4,239),(149,s*13,236),(150,s*18,240)],[1.3,1.6,1.5,1],6)
-        for j in range(3):
-            _line(milk,[(144,s*44,246+j*2),(140,s*85,243+(j-1)*11),(126,s*(135-3*j),241+(j-1)*25)],[1.1,.91,.26],5)
+         (271,121,0,18,22),(295,127,0,8,11),(321,119,0,3,2)],24)
+    for s in (-1,1):
+        for i in range(3):
+            _cat_lock(smoke,[(55,s*77,289-i*14),(56,s*103,281-i*15),
+                             (46,s*(116+i),273-i*19),(31,s*(127-i*2),271-i*25)],16,13,X)
+        _cat_lock(smoke,[(93,s*59,271),(92,s*80,250),(80,s*93,230),(70,s*91,217)],17,10,X)
+        _cat_lock(milk,[(115,s*32,248),(119,s*52,239),(104,s*70,220)],11,7,X)
+        _cat_eye(s)
+        _b(milk,(126,s*26,245),(26,31,24),22,12)
+        _cat_curve(ink,[(148,0,248),(149,s*4,239),(149,s*13,236),(150,s*18,240)],[1.3,1.6,1.5,.68])
+        for z,dy in ((249,32),(242,36),(246,43)):
+            x=126+26*math.sqrt(1-((dy-26)/31)**2-((z-245)/24)**2)
+            _b(shadow,(x,s*dy,z),(.86,1.10,1.03),8,5)
+        for j in range(4):
+            q=j-1.5
+            _cat_curve(milk,[(146,s*(38+j*1.6),244+j*2),(146,s*67,247+4*q),
+                (138,s*104,246+12*q),(122,s*(134.9707-3*j),241+18*q)],[1.01,.91,.7,.21],6)
         for j in range(2):
-            _line(shadow,[(65,23*s+j*31*s,345-j*8),(92-j*9,s*(21+j*33),336-j*6),
-                (108-j*7,s*(15+j*30),317-j*5)],[7,7,2],7)
-    _skin(pinknose,[(246,149,0,2,2),(254,149,0,7,11),(259,149,0,6,13),(262,148,0,2,8)],12)
+            _cat_curve(shadow,[(65,23*s+j*31*s,345-j*8),(92-j*9,s*(21+j*33),336-j*6),
+                (108-j*7,s*(15+j*30),317-j*5)],[7,7,1.25],8)
+            _cat_curve(milk,[(96,s*(51+j*5),315),(93,s*(68+j*7),329),(86,s*(81+j*8),344-j*6)],[.7,.53,.13],5)
+    _skin(pinknose,[(246,149,0,2,2),(254,149,0,7,11),(259,149,0,6,13),(262,148,0,2,8)],20)
+    for s in (-1,1):
+        _b(ink,(154.62,s*6.3,255.7),(.71,1.8,1.15),8,5)
     spin('Head',Z,[(0,0),(.5,11),(1.08,9),(1.58,-18),(2,-12),(2.4,0)])
     for s,k in ((1,'L'),(-1,'R')):
         ear='Ear_'+k
         new(ear,_m(31,s*66,316),'Head')
         _skin(smoke,[(297,33,67*s,27,33),(320,33,66*s,34,37),(346,29,76*s,26,27),
-             (373,24,86*s,16,16),(391,19,96*s,7,6),(394,18,96*s,2,2)],17)
+             (373,24,86*s,16,16),(391,19,96*s,7,6),(394,18,96*s,2,2)],24)
         _skin(pinknose,[(321,60,74*s,7,19),(335,55,78*s,9,20),
-            (364,41,86*s,6,12),(383,29,93*s,3,2)],14)
+            (364,41,86*s,6,12),(383,29,93*s,3,2)],18)
+        _cat_lock(smoke,[(52,92*s,318),(53,95*s,335),(46,99*s,352),(30,99*s,378)],5,4,X)
+        for j in range(3):
+            _cat_lock(smoke,[(58,(64+j*7)*s,315),(66-j,(65+j*7)*s,326),
+                            (59-j,(74+j*6)*s,345-j*3)],3.8,2.2,X)
         q=.52 if s==1 else 1.15
         spin(ear,X,[(0,0),(q,0),(q+.08,-19*s),(q+.2,3*s),(q+.33,0),(2.4,0)])
 

@@ -1,6 +1,8 @@
 """Loft kitchen. Plan coordinates in cm, with the worktop on the +v wall."""
 
 from math import cos, sin, pi, tau
+import architecture
+import loft_details as details
 
 
 def _turned(m, mat, h, v, profile, n=16, caps=True):
@@ -35,9 +37,10 @@ def _pipe(m, mat, points, radius, n=8):
         b = points[min(len(points) - 1, i + 1)]
         du, dz = (b[0] - a[0]) * u + (b[1] - a[1]) * w, b[2] - a[2]
         length = (du * du + dz * dz) ** .5
+        r = radius[i] if isinstance(radius, (tuple, list)) else radius
         for j in range(n):
-            s = radius * sin(j * tau / n) / length
-            c = radius * cos(j * tau / n)
+            s = r * sin(j * tau / n) / length
+            c = r * cos(j * tau / n)
             verts.append((h - c * w - dz * u * s,
                           v + c * u - dz * w * s, z + du * s))
             if i:
@@ -48,20 +51,169 @@ def _pipe(m, mat, points, radius, n=8):
 
 
 def _bottle(m, h, v, z, mat, label, s=1.0):
-    _turned(m, mat, h, v, [(z + a * s, b * s) for a, b in
-                           [(0, 3.2), (.7, 3.8), (17, 3.8), (19, 3.4),
-                            (21, 1.7), (22, 1.4), (29, 1.4)]], 12)
-    m.tube(label, (h, v, z + 4 * s), (h, v, z + 13 * s), 3.92 * s)
-    m.tube('Brass', (h, v, z + 26 * s), (h, v, z + 30 * s), 1.62 * s)
+    """Blown shoulders, foil capsule and a blank paper face for future lettering."""
+    def lathe(key, profile, caps=False):
+        _turned(m, key, h, v, [(z + a*s, b*s) for a, b in profile], 16, caps)
+
+    lathe(mat, [(0,3.15), (.25,3.6), (.85,3.8), (16,3.8), (17.7,3.64),
+                (18.6,3.29), (20.2,1.78), (21.5,1.39), (25.5,1.34)], True)
+    lathe('Brass', [(25.1,1.43), (27,1.43), (27.2,1.67), (28,1.67),
+                    (28.2,1.42), (29.9,1.38)], True)
+    lathe('Wine' if mat != 'Wine' else 'Teal', [(23.6,1.47), (25.7,1.47)])
+
+    # Align the six spans with the glass facets. Both the front and back of
+    # the bar are accessible. Each reserved face gets its own full UV range.
+    lathe(label, [(3.9,3.87), (14.2,3.87)])
+    for angle in (0., pi):
+        face = [(h + 3.94*s*sin(angle + (j-3)*pi/8),
+                 v - 3.94*s*cos(angle + (j-3)*pi/8), z + a*s)
+                for a in (4.72,13.38) for j in range(7)]
+        m.mesh('Paper', face, [(i,i+1,i+8,i+7) for i in range(6)],
+               uv=[(j/6, t) for t in (1.,0.) for j in range(7)])
+    for a in (4.24,13.86):
+        lathe('Brass', [(a-.11,3.93), (a+.11,3.93)])
 
 
-def _mug(m, h, v, z, mat, side=1):
-    _turned(m, mat, h, v, [(z, 3.3), (z + 1, 4), (z + 9.5, 4.55),
-                           (z + 9.9, 4.42), (z + 9.9, 4.08), (z + 8.6, 3.99)])
-    m.tube('Walnut', (h, v, z + 8.55), (h, v, z + 8.7), 3.99, n=16)
-    _turned(m, 'Cream', h, v, [(z + 8.3, 4.56), (z + 8.9, 4.56)], caps=False)
-    _pipe(m, mat, [(h + side * (4 + 3.2 * sin(i * pi / 8)), v,
-                    z + 5.3 + 3.1 * cos(i * pi / 8)) for i in range(9)], .78)
+def _kettle(m, h, v, z):
+    """Enamel kettle with a swing bail and a tapered whistling spout."""
+    def lathe(key, profile, caps=True):
+        _turned(m, key, h, v, [(z+a, r) for a, r in profile], 28, caps)
+
+    lathe('Steel', [(0,8.35), (.36,9.45), (.92,9.84), (1.42,9.8)])
+    lathe('Wine', [(1.26,9.7), (2.1,10.45), (3.4,10.94), (5.3,11.06),
+                   (8.3,10.7), (11.4,9.62), (13.55,8.15), (14.7,6.8),
+                   (15.2,6.36), (15.76,6.33)])
+    lathe('Cream', [(3.9,11.07), (4.38,11.12)], False)
+    lathe('Steel', [(15.26,6.56), (15.74,6.87), (16.15,6.78), (16.26,6.2)])
+    lathe('Wine', [(16.2,6.32), (16.81,5.83), (17.24,4.27), (17.52,2.1)])
+    lathe('Brass', [(17.38,2.22), (17.81,2.13)])
+    lathe('Graphite', [(17.73,1.35), (18.6,1.16), (19.16,2.24),
+                       (19.95,2.3), (20.36,1.85)])
+    for dx in (-.95, 0, .95):
+        m.tube('Black', (h+dx,v-4.52,z+16.9), (h+dx,v-4.52,z+17.25), .22, n=8)
+
+    # Keep the spout forward of the bail so it is readable from the aisle.
+    def at(d, a):
+        return h+.8*d, v-.6*d, z+a
+
+    _pipe(m, 'Wine', [at(8,6.4), at(11,7.1), at(13.7,9.1), at(15.6,12.4),
+                      at(16.66,15.2), at(17.37,17.1)], [4.1,3.8,3.15,2.6,2.19,2.26], 16)
+    m.tube('Steel', at(17.06,16.3), at(17.7,18.), 2.55, n=16)
+    m.tube('Graphite', at(17.64,17.86), at(17.95,18.68), 2.72, n=16)
+    m.tube('Brass', at(17.94,18.64), at(18.07,18.98), .94)
+    m.tube('Black', at(18.06,18.94), at(18.1,19.05), .48)
+    m.tube('Graphite', at(17.7,18.1), at(12.05,19.55), .66, n=10)
+    m.ball('Graphite', at(12.05,19.55), (1.12,1.12,.87), n=10)
+    for sign in (-1, 1):
+        x = h + sign*10.15
+        m.tube('Steel', (h+sign*7.7,v,z+10), (x,v,z+10), 1.94)
+        m.tube('Brass', (x,v,z+10), (x+sign*.73,v,z+10), 1.1)
+        _pipe(m, 'Steel', [(x,v,z+10), (h+sign*11.46,v,z+16),
+                           (h+sign*11.49,v,z+21.4), (h+sign*10.7,v,z+24.14),
+                           (h+sign*8.46,v,z+26.12), (h+sign*5.5,v,z+26.82)], .8, 10)
+    grip = [(h+i,v,z+27.4-.019*i*i) for i in (-7.6,-7.2,-6.,-3.,0.,3.,6.,7.2,7.6)]
+    _pipe(m, 'Graphite', grip, [1.,1.5,1.48,1.34,1.33,1.34,1.48,1.5,1.], 12)
+
+
+def _spoon_cup(m, h, v, z):
+    """A glazed, open crock. The inner profile descends to the actual floor."""
+    def lathe(key, profile, caps=True):
+        _turned(m, key, h, v, [(z+a, r) for a, r in profile], 24, caps)
+
+    lathe('Teal', [(0,4.9), (.75,5.08), (1.36,5.87), (2.65,6.54),
+                   (4.6,6.78), (11.4,6.94), (13.7,7.16), (14.2,7.04),
+                   (14.2,6.32), (11.4,6.16), (3.15,5.77), (1.5,4.86)])
+    lathe('Cream', [(13.45,7.22), (14.05,7.33), (14.45,7.04),
+                    (14.48,6.51), (14.17,6.18), (13.56,6.15)], False)
+    lathe('Cream', [(3.1,6.67), (3.6,6.74)], False)
+    lathe('Cream', [(11.85,7.04), (12.16,7.09)], False)
+    _pipe(m, 'Teal', [(h+6.62+5.33*sin(i*pi/14),v,z+8.23+4.4*cos(i*pi/14))
+                       for i in range(15)], 1.15, 12)
+    for level in (3.86,12.58):
+        m.ball('Teal', (h+6.62,v,z+level), (1.05,1.52,1.58), n=12)
+    # A small hand-painted winter motif on the front.
+    def enamel(dx,dz):
+        r = 6.92 + .025*dz
+        return h+dx, v-(r*r-dx*dx)**.5, z+7.68+dz
+
+    for j in range(6):
+        a, b = sin(pi*j/3), cos(pi*j/3)
+        joint = enamel(1.63*a,1.63*b)
+        m.tube('Cream', enamel(0,0), joint, .16, n=5)
+        m.tube('Cream', joint, enamel(2.94*a,2.94*b), .16, n=5)
+        for side in (-.68,.68):
+            tip = enamel(2.22*a+side*b, 2.22*b-side*a)
+            m.tube('Cream', joint, tip, .13, n=5)
+
+    for dx, dy, height in ((-8.55,-2.2,29), (-3.15,2.4,33),
+                           (2.72,-2.6,30), (8.35,1.72,31.7)):
+        # A shallow scoop with a visible rim, not a solid ellipsoid.
+        def scoop(a, b, depth):
+            return (h+dx*(1+a*.033)+b,
+                    v+dy*(1+a*.033)+depth+b*dx*.037, z+height+a)
+
+        m.tube('Honey', (h+.09*dx,v+.28*dy,z+1.5), scoop(-3.1,0.,.26), .78, n=9)
+        verts, faces = [], []
+        width = 7
+        for side in (0, 1):
+            for i in range(9):
+                angle = (i-4)*.36
+                a = 4.12*sin(angle)
+                for j in range(width):
+                    u = (j-3)/3
+                    b = 2.45*u*cos(angle)*(1+.18*sin(angle))
+                    hollow = (1-u*u)*cos(angle)**2
+                    verts.append(scoop(a,b,.99*hollow+side*(.29+.23*hollow)))
+                    if i and j:
+                        k = len(verts)-1
+                        q = (k-width-1,k-width,k,k-1)
+                        faces.append(q if not side else q[::-1])
+        rim = [*range(7), *range(13,63,7), *range(61,55,-1), *range(49,0,-7)]
+        for a,b in zip(rim,rim[1:]+rim[:1]):
+            faces.append((a,a+63,b+63,b))
+        m.mesh('Honey', verts, faces)
+
+
+def _loaf(m, h, v, z):
+    """A flat heel and four open scores, sculpted directly into the crust."""
+    # Each score pinches to a point as it rolls down the shoulders. The
+    # darker, higher lip and pale trough share the same vertex positions.
+    rings = [(-18.,0,0), (-17.7,0,0), (-16.95,0,0), (-15.4,0,0)]
+    for x in (-11.6,-4.25,3.8,11.1):
+        rings.extend((x,du,lift) for du,lift in (
+            (-2.8,0.), (-1.32,.37), (-1.02,.52), (-.61,-.58),
+            (.08,-.92), (.84,-.19), (1.19,.33), (2.31,.1)))
+    rings.extend([(15.15,0,0), (16.88,0,0), (17.7,0,0), (18.,0,0)])
+    verts, crust, crumb = [], [], []
+    n = 28
+    for i, (x,du,lift) in enumerate(rings):
+        for j in range(n):
+            c, s = cos(j*tau/n), sin(j*tau/n)
+            cut = max(0.,min(1.,(s-.43)*2.1))
+            u = x + du*(.35+.65*cut)
+            r = (1.-abs(u/18.04)**2.82)**.5
+            y = 8.11*r*c*(1+.024*sin(u*.77+2*s)-.12*s)
+            rise = 4.01 + 6.95*r*s + cut*lift
+            rise += .145*sin(u*.79+3*c)*r + .08*cos(4*y+.5*u)*cut
+            # Skew the cuts across the crown, then turn the bread on the board.
+            a = u + .36*y*r
+            verts.append((h+.99*a+.14*y, v-.14*a+.99*y, z+max(0.,rise)))
+            if i:
+                p = (i-1)*n+j
+                q = (i-1)*n+(j+1)%n
+                exposed = .43 < sin((j+.5)*tau/n) and 4 < i < 36 and (i-4)%8 in (3,4,5,6)
+                (crumb if exposed else crust).append((p,q,q+n,p+n))
+    for start, direction in ((0,-1), (len(verts)-n,1)):
+        centre = len(verts)
+        verts.append(tuple(sum(p)/n for p in zip(*verts[start:start+n])))
+        crust.extend((centre,start+j,start+(j+direction)%n) for j in range(n))
+    for key, faces in (('Ochre',crust), ('Cream',crumb)):
+        ids = sorted({i for face in faces for i in face})
+        remap = {i:j for j,i in enumerate(ids)}
+        m.mesh(key, [verts[i] for i in ids], [[remap[i] for i in f] for f in faces])
+    for dx,dy,size in ((-16,-5,.43), (-14.4,-5.7,.26), (11.4,-9.6,.33), (12.8,-9.2,.23)):
+        m.ball('Cream' if size<.3 else 'Ochre', (h+dx,v+dy,z+.65*size),
+               (1.33*size,.84*size,.65*size), n=6)
 
 
 def _panel(m, x, y, z, width, height, handle=None):
@@ -82,13 +234,17 @@ def _panel(m, x, y, z, width, height, handle=None):
 def _cabinet(m):
     # Leave a pocket beneath the stone cutout. The solid cabinet top used
     # to be visible through the bottom of the sink at exactly z=87.
-    frames = [(215, 591, 840.5, 899.5, 9), (215, 591, 840.5, 899.5, 87),
+    # The two 2 cm end skins own the outer planes at h=215 and h=591.
+    # Finish the carcass at their inner edges so the skins close the box.
+    frames = [(217, 589, 840.5, 899.5, 9), (217, 589, 840.5, 899.5, 87),
               (279, 351, 844, 884, 87), (279, 351, 844, 884, 69)]
     verts = [(x, y, z) for l, r, a, b, z in frames
              for x, y in ((l, a), (r, a), (r, b), (l, b))]
     faces = [(3, 2, 1, 0), (12, 13, 14, 15)]
     for k in (0, 4, 8):
         for i in range(4):
+            if k == 0 and i in (1, 3):
+                continue  # Both end faces belong to the oak boards.
             j = (i + 1) % 4
             faces.append((k+i, k+j, k+4+j, k+4+i))
     m.mesh('Walnut', verts, faces, smooth=False)
@@ -124,10 +280,10 @@ def _sink(m):
 
 def _wall(m):
     box, tube = m.box, m.tube
-    box('Walnut', (403, 872, 5), (373, 55, 10))
+    box('Walnut', (403, 872, 4.65), (370, 54.3, 9.3))
     _cabinet(m)
     for h in (216, 590):
-        box('Honey', (h, 869, 48), (2, 60, 78))
+        box('Honey', (h, 869.25, 48), (2, 60.5, 78))
     for x, width in ((244, 56), (294, 41.5), (336.5, 41.5), (389.5, 62),
                      (518.5, 44), (564, 45)):
         if x in (244, 389.5):
@@ -166,21 +322,16 @@ def _wall(m):
             tube('Graphite', (x, 897, z - 17), (x, 875, z - 2), 1.25, n=6)
     box('Amber', (345, 873, 145.4), (116, 1.7, .8))
     for i, mat in enumerate(('Cream', 'Teal', 'Wine', 'Cream')):
-        _mug(m, 287 + 15 * i, 882, 150.25, mat)
+        details.mug(m, 287 + 15 * i, 882, 150.25, mat, filled=False)
     for i, mat in enumerate(('Ochre', 'Cream', 'Wine')):
         x, z = 357 + i * 19, 172 - i * 3
-        tube(mat, (x, 884, 150.25), (x, 884, z), 8, n=16)
-        tube('Walnut', (x, 884, z), (x, 884, z + 2.5), 8.3, n=16)
-        tube('Brass', (x, 884, z + 2.4), (x, 884, z + 3.8), 1.8)
-        box('Cream' if i != 1 else 'Teal', (x, 876, 161), (6, .6, 5), .2)
+        details.canister(m, x, z, mat)
     for i, mat in enumerate(('Bottle', 'Teal', 'Wine', 'Bottle', 'Bottle')):
         _bottle(m, 286 + 11 * i, 885 - (i % 2) * 4, 193.25, mat,
                 'Cream' if i != 3 else 'Ochre', .81 + .08 * (i % 3))
     for x, count in ((354, 5), (391, 3)):
         for i in range(count):
-            z = 193.25 + 2.2 * i
-            _turned(m, 'Cream' if i % 2 == 0 else 'Teal', x, 884,
-                    [(z, 8), (z + 3.2, 12), (z + 4.1, 12), (z + 2, 8)])
+            details.plate(m, x, 884, 193.25 + 0.98*i, 12, 'Cream' if i%2==0 else 'Teal')
 
     # Dark ceramic hob, inset oven with rails and a flared extractor hood.
     box('Graphite', (458, 838, 48), (71, 5, 77), .75)
@@ -192,7 +343,11 @@ def _wall(m):
         tube('Graphite', (x, 834, 78), (x, 831, 78), 3.3)
         box('Cream', (x, 830.8, 80), (.5, .5, 1.5))
     box('Black', (458, 833.8, 78), (13, .7, 6))
-    box('Amber', (458, 833.3, 78), (7, .35, 1))
+    # The seven-segment display and blinking colon are driven in FWLGLoft.
+    for x in (433,444,472,483):
+        for tick in range(-4,5):
+            a = tick*pi/6
+            box('Black', (x+4.57*sin(a),834.04,78+4.57*cos(a)), (.43,.25,.5))
     _pipe(m, 'Steel', [(430, 836, 65), (430, 829, 65), (486, 829, 65), (486, 836, 65)], 1.44)
     box('Wine', (448, 827.5, 49), (22, 1.2, 34), .5)
     tube('Wine', (437, 829, 65), (459, 829, 65), 2)
@@ -212,42 +367,23 @@ def _wall(m):
     m.mesh('Graphite', rings, [(i, (i + 1) % 4, (i + 1) % 4 + 4, i + 4) for i in range(4)], smooth=False)
     box('Graphite', (458, 886, 201), (32, 24, 40), .6)
 
-    # Red enamel stove kettle, lid, insulated handle, spout and whistle.
-    _turned(m, 'Wine', 441, 853, [(94.7, 8), (96, 10), (102, 10.6),
-                                  (107, 9.9), (111, 6.8), (112, 6.7)], 20)
-    tube('Steel', (441, 853, 111), (441, 853, 112.6), 6.7, n=16)
-    tube('Graphite', (441, 853, 112.5), (441, 853, 115.1), 2.8)
-    tube('Wine', (447, 853, 101), (456, 853, 112), 3.1)
-    tube('Steel', (455, 853, 111), (457, 853, 113), 3.5)
-    _pipe(m, 'Graphite', [(441 + 10 * cos(i * pi / 14), 853,
-                           105 + 16 * sin(i * pi / 14)) for i in range(15)], 1.45)
+    _kettle(m, 441, 853, 94.7)
 
-    for x, y, mat in ((540, 892, 'Walnut'), (563, 888, 'Honey')):
-        box(mat, (x, y, 107), (27, 2.8, 30), 1.2)
-        box(mat, (x, y, 126), (6, 2.8, 11), 1.2)
-        tube('Graphite', (x, y - 1.6, 128), (x, y - 1.2, 128), 1.25, n=8)
+    details.boards(m)
     _bottle(m, 514, 881, 92, 'Bottle', 'Cream', 1.1)
     _bottle(m, 526, 873, 92, 'Bottle', 'Wine', .81)
-    tube('Teal', (575, 864, 92), (575, 864, 109), 6.3, n=16)
-    for i in range(4):
-        p = (565 + 6 * i, 862 + (i % 2) * 6, 121 + (i % 3) * 3)
-        tube('Honey', (575, 864, 99), p, .93, n=7)
-        m.ball('Honey', p, (2.6, 1.4, 4), n=8)
+    _spoon_cup(m, 575, 864, 92)
     # Bread board and scored loaf by the sink.
     box('Walnut', (385, 862, 93.2), (50, 34, 2.4), 1, yaw=-8)
-    m.ball('Ochre', (384, 862, 98), (17, 9.2, 6.6))
-    for x in (375, 381, 387, 393):
-        zz = 98 + 6.6 * (1 - ((x - 384) / 17) ** 2) ** .5
-        _pipe(m, 'Cream', [(x - 2.2, 857, zz - 1.25), (x, 862, zz),
-                           (x + 2.2, 867, zz - 1.25)], .62, 6)
+    _loaf(m, 384, 862, 94.4)
 
 
 def _pendant(m, h):
-    # The canopy meets a 1:2 pitched ceiling. Keep the two shades level.
+    # Hang the two level shades from the same plane as the roof boards.
     y = 642
-    z = 500 - abs(h - 533) * .5
+    z = architecture.height(h)
     m.tube('Graphite', (h, y, 227), (h, y, z - 4), .65, n=8)
-    m.tube('Graphite', (h, y, z - 9), (h, y, z + 4), 5.2, n=16)
+    m.tube('Graphite', (h, y, z - 9), (h, y, z + 6), 5.2, n=16)
     m.tube('Brass', (h, y, z - 10), (h, y, z - 8), 3.2)
     _turned(m, 'Graphite', h, y, [(198, 21), (199.5, 21), (201, 20),
                                   (211, 16), (216, 11), (218, 6)], 24, caps=False)
@@ -260,50 +396,6 @@ def _pendant(m, h):
                                (200, 19.4), (198.5, 20.3)], 24, caps=False)
     m.tube('Brass', (h, y, 206), (h, y, 217), 3.5, n=16)
     m.ball('Amber', (h, y, 201), (6.6, 6.6, 8.2))
-
-
-def _place(m, x, y, side):
-    """Woven striped mat, porcelain with contrast band, cutlery and a mug."""
-    m.box('Wine', (x, y, 92.23), (56, 38, .45))
-    for sign in (-1, 1):
-        for offset in (23, 25):
-            m.box('Cream', (x + sign * offset, y, 92.52), (.65, 38, .14))
-    _turned(m, 'Cream', x, y, [(92.5, 8), (92.8, 10), (95.1, 14),
-                               (95.7, 14), (95.7, 13), (93.5, 9)], 24)
-    _turned(m, 'Teal', x, y, [(95.62, 13.8), (95.8, 13.8), (95.8, 13.3),
-                              (95.62, 13.3)], 24, caps=False)
-    for sign in (-1, 1):
-        xx = x + 18 * sign
-        m.box('Brass', (xx, y - 5, 92.94), (1.45, 12, .95), .3)
-        if sign == -1:
-            m.box('Steel', (xx, y + 3, 92.84), (2.8, 4, .75))
-            for dx in (-1.1, 0, 1.1):
-                m.box('Steel', (xx + dx, y + 7, 92.84), (.57, 4, .75))
-        else:
-            m.ball('Steel', (xx, y + 5.2, 92.95), (2.5, 4.7, .53), n=10)
-    _mug(m, x + side * 19, y + 26, 92, 'Teal' if side == 1 else 'Wine', side)
-
-
-def _fruit(m, h, v):
-    _turned(m, 'Walnut', h, v, [(92, 9), (93, 10), (96, 15), (102, 20),
-                                (103.4, 20), (103.5, 19), (97, 14), (94, 9)], 24)
-    for layer, count, radius, z in ((0, 7, 11.6, 100), (1, 5, 8.3, 107), (2, 1, 0, 112.6)):
-        for i in range(count):
-            a = tau * i / count + .45 * layer
-            x, y = h + radius * cos(a), v + radius * sin(a)
-            m.ball('Orange', (x, y, z), (4.72, 4.72, 4.16), n=12)
-            m.ball('Leaf', (x, y, z + 4), (1.1, 1.1, .49), n=6)
-            if (i + layer) % 3 == 2:
-                # Curved leaves folded along the vein.
-                verts = []
-                for d, width, lift in ((0, .1, 4.35), (3, 1.65, 5.3),
-                                       (6, 1.45, 5.6), (9, .1, 4.6)):
-                    for side in (-1, 0, 1):
-                        verts.append((x + cos(a) * d - sin(a) * width * side,
-                                      y + sin(a) * d + cos(a) * width * side,
-                                      z + lift + abs(side) * width * .44))
-                faces = [(j, j + 3, j + 4, j + 1) for j in (0, 1, 3, 4, 6, 7)]
-                m.mesh('Leaf', verts, faces + [f[::-1] for f in faces], smooth=False)
 
 
 def _island(m):
@@ -326,33 +418,29 @@ def _island(m):
     box('Walnut', (409, 642.5, 85.6), (213, 110, 3.2), .55)
     box('Stone', (409, 642.5, 89.5), (218, 115, 5), 1.2)
 
-    _place(m, 354, 622, 1)
-    _place(m, 464, 622, -1)
-    _fruit(m, 409, 643)
+    details.place(m, 354, 622, 1)
+    details.place(m, 464, 622, -1)
+    details.fruit(m, 409, 643)
     for i, mat in enumerate(('Cream', 'Walnut')):
-        h = 404 + 10 * i
-        _turned(m, mat, h, 681, [(92, 3.5), (94, 4), (98, 3.2), (103, 2.6),
-                                 (105, 4), (106, 4), (108, 2.8)], 12)
-        m.ball(mat, (h, 681, 110), (4.1, 4.1, 4.2), n=12)
-        m.tube('Brass', (h, 681, 114), (h, 681, 115.1), .94, n=8)
+        details.mill(m, 404 + 10*i, mat)
     for h in (350, 466):
         _pendant(m, h)
 
 
 def _bar(m):
     box, tube = m.box, m.tube
-    # Open steel frame with timber slats, brass kick rail and two worn stools.
-    box('Walnut', (116.5, 796, 99.3), (193, 48, 5.4), 1.25)
-    box('Honey', (116.5, 796, 95), (188, 42, 3.2), .6)
-    for x in (30, 203):
-        for y in (780, 812):
+    # Short return, brass foot rail and one stool. Keep the 86 cm entrance clear.
+    box('Walnut', (74, 793, 99.3), (108, 42, 5.4), 1.25)
+    box('Honey', (74, 793, 95), (104, 38, 3.2), .6)
+    for x in (30, 118):
+        for y in (780, 806):
             box('Graphite', (x, y, 47), (5, 5, 94), .34)
-        box('Graphite', (x, 796, 13), (5, 30, 5))
-    tube('Brass', (30, 811, 21), (203, 811, 21), 1.9)
-    for i in range(18):
-        box('Honey', (36.6 + i * 9.4, 781, 53), (8.65, 4, 81), .4)
-    box('Graphite', (116.5, 781, 12), (172, 5, 5))
-    for h in (69, 158):
+        box('Graphite', (x, 793, 13), (5, 26, 5))
+    tube('Brass', (30, 805, 21), (118, 805, 21), 1.9)
+    for i in range(9):
+        box('Honey', (36.4 + i * 9.4, 781, 53), (8.65, 4, 81), .4)
+    box('Graphite', (74, 781, 12), (88, 5, 5))
+    for h in (50,):
         y = 849
         for i in range(4):
             a, b = i * pi / 2 + pi / 4, i * pi / 2 + 3 * pi / 4
@@ -363,12 +451,14 @@ def _bar(m):
         tube('Walnut', (h, y, 67), (h, y, 70), 19, n=20)
         _turned(m, 'Wine', h, y, [(70, 18), (71.2, 19), (74, 19), (75, 18),
                                     (76, 15), (76, 6)], 20)
-    box('Teal', (68, 796, 102.2), (38, 29, .41))
-    _mug(m, 70, 799, 102.41, 'Cream', -1)
-    for h, y, mat in ((175, 786, 'Bottle'), (189, 789, 'Wine'), (179, 798, 'Bottle')):
-        _bottle(m, h, y, 102, mat, 'Cream' if mat == 'Bottle' else 'Ochre')
-    for h in (143, 156):
-        _turned(m, 'Teal', h, 803, [(102, 3.5), (113, 4.2), (113, 3.8), (103, 3.1)])
+    box('Teal', (55, 793, 102.2), (38, 29, .41))
+    details.bar_set(m)
+    # A stitched linen mat, a teaspoon and two dried citrus slices.
+    for y in (780,806):
+        for x in range(38,74,3):
+            box('Paper', (x,y,102.46), (1.6,.24,.14))
+    from bar_notes import bottles
+    bottles(m)
 
 
 def make(m):

@@ -6,7 +6,8 @@ struct FWLGHunt
 {
     enum class EStep { Waiting, Approach, Hello, Choose, Here, Mill, Warning, Deal,
                        Instructions, Search, Reversal, Chase, Carry, Safe, Done, Ride,
-                       Listen, Follow, Encounter, Gift, Question, Yes, Invite, Lead, Bait, Practice };
+                       Listen, Follow, Encounter, Gift, Question, Yes, Invite, Lead, Bait, Practice,
+                       ReturnView, TurnToRed, FlyIn };
     using S = EStep;
     struct FInput
     {
@@ -17,6 +18,7 @@ struct FWLGHunt
         bool ReadPoster = false, CaughtRed = false, CanCall = true;
         int Point = -1;  // A new mouse hover, not a persistent keyboard override.
         int Click = -1;
+        bool Advance = false;  // One rising edge. Never a choice or a use press.
     };
 
     S Step = S::Waiting;
@@ -24,16 +26,31 @@ struct FWLGHunt
     static constexpr float RevealSeconds = 1.85f;
     static constexpr float ReplyDelay = .85f;
     static constexpr float EncounterSeconds = 4.f;
+    static constexpr float ReturnSeconds=.52f, GiftSeconds=1.68f, FlySeconds=.97f;
+    float TurnSeconds=1.05f;
+    double RedYaw=0.; // Fixed in the world before the camera starts to turn.
     static constexpr int CallCount = 3;
     float Age = 0.f, Watch = 0.f, GlanceAway = 0.f;
     int Asked = 0, Selected = 0, Calls = 0;
     bool Held = true;
+    static constexpr float PromptSeconds=1.62f; // VO_16, over the second choice.
+    bool PromptDismissed=false;
+
+    bool Dialogue() const
+    {
+        return Line()>=0 || RedTalk() ||
+            (Step==S::Choose && Asked!=0 && Age<PromptSeconds && !PromptDismissed);
+    }
 
     bool Talking() const { return Step >= S::Approach && Step <= S::Instructions; }
+    bool RedTalk() const { return Step==S::Question || Step==S::Yes || Step==S::Invite; }
+    bool RedVisit() const { return Step==S::TurnToRed || Step==S::FlyIn || RedTalk(); }
+    bool Transition() const { return Step==S::ReturnView || Step==S::TurnToRed || Step==S::FlyIn; }
+    bool Presenting() const { return Step==S::Gift || Step==S::ReturnView || RedVisit(); }
     bool Calling() const { return Step==S::Search || Step==S::Listen || Step==S::Follow; }
     bool Lesson() const { return Step>=S::Gift && Step<=S::Practice; }
     bool CanCatch() const { return Step==S::Practice || (Step==S::Bait && Age>=.5f); }
-    bool Active() const { return Talking() || Lesson() || Calling() || Step==S::Encounter || Pursuit() ||
+    bool Active() const { return Talking() || Transition() || Lesson() || Calling() || Step==S::Encounter || Pursuit() ||
                                  Step==S::Carry || Step==S::Ride; }
     bool Pursuit() const { return Step == S::Chase || Step == S::Reversal; }
     bool Available(int N) const { return (N == 0 || N == 1) && !(Asked & (1 << N)); }
@@ -61,11 +78,13 @@ struct FWLGHunt
     {
         if (Dt <= 0.f || Step == S::Waiting || Step == S::Done) return;
         Dt = Dt > .15f ? .15f : Dt;
-        Age += Dt;
+        // The call's first-person lift integrates at most .1 s per frame.
+        // Even a long frame or a fast skip must not overlap it with the guest.
+        Age += (Step==S::Gift || Transition()) && Dt>.1f ? .1f : Dt;
         const bool Down = Input.Use || Input.First || Input.Second || Input.Move || Input.Click >= 0;
         const bool Press = Down && !Held;
         Held = Down;
-        const bool Read = Age >= Seconds(Line());
+        const bool Read = Input.Advance || Age >= Seconds(Line());
         switch (Step)
         {
         case S::Approach:
@@ -73,9 +92,11 @@ struct FWLGHunt
             if (!Input.Cut || Age >= 2.85f) To(S::Hello);
             break;
         case S::Hello:
-            if (Read && !Input.Cut) To(S::Choose);
+            // The sequence keeps its camera. Choices may open on top of it.
+            if (Read && (!Input.Cut || Input.Advance)) To(S::Choose);
             break;
         case S::Choose:
+            if (Input.Advance) {PromptDismissed=true; break;}
             if (Available(Input.Point)) Selected = Input.Point;
             if (Press)
             {
@@ -96,11 +117,18 @@ struct FWLGHunt
             break;
         case S::Warning: if (Read) To(S::Deal); break;
         case S::Deal: if (Read) To(S::Instructions); break;
-        case S::Instructions: if (Read) To(S::Gift); break;
-        case S::Gift: if (Age>=1.55f) To(S::Question); break;
-        case S::Question: if (Age>=3.05f) To(S::Yes); break;
-        case S::Yes: if (Age>=1.28f) To(S::Invite); break;
-        case S::Invite: if (Age>=5.1f) To(S::Lead); break;
+        case S::Instructions: if (Read) To(S::ReturnView); break;
+        case S::ReturnView:
+            // A fast conversation can finish before LS_Jaeger releases its lens.
+            if (Input.Cut) Age=0.f;
+            else if (Age>=ReturnSeconds) To(S::Gift);
+            break;
+        case S::Gift: if (Age>=GiftSeconds) To(S::TurnToRed); break;
+        case S::TurnToRed: if (Age>=TurnSeconds) To(S::FlyIn); break;
+        case S::FlyIn: if (Age>=FlySeconds) To(S::Question); break;
+        case S::Question: if (Input.Advance || Age>=3.05f) To(S::Yes); break;
+        case S::Yes: if (Input.Advance || Age>=1.28f) To(S::Invite); break;
+        case S::Invite: if (Input.Advance || Age>=5.1f) To(S::Lead); break;
         case S::Lead:
             if (Input.ReadPoster && Age>=.85f) To(S::Bait);
             break;

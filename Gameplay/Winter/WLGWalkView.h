@@ -1,5 +1,7 @@
 #pragma once
 #include "WLGGait.h"
+#include "WLGFoley.h"
+#include "WLGSwarmCarry.h"
 #include "WLGRecordings.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -22,6 +24,8 @@ class FWLGWalkView
     TWeakObjectPtr<UCameraComponent> Camera;
     FVector Neutral=FVector::ZeroVector, Last=FVector::ZeroVector;
     FWLGGait Gait;
+    FWLGFoley Steps;
+    int32 IceTake=0;
     TWeakObjectPtr<UAudioComponent> Recovery;
     bool Held=false, Pressed=false;
     float OldJump=0.f;
@@ -63,6 +67,8 @@ public:
             if (Pressed) Walker->StopJumping();
             if (auto* Move=Walker->GetCharacterMovement()) Move->JumpZVelocity=OldJump;
         }
+        Steps.Reset();
+        IceTake=0;
         Walker.Reset();
         Camera.Reset();
         Mist.Reset();
@@ -71,8 +77,9 @@ public:
         Puff.Age=2.;
     }
 
-    void Tick(APlayerController* PC, APawn* Pawn, double Dt, bool Free, bool Outside, bool Footsteps=true)
+    void Tick(APlayerController* PC, APawn* Pawn, double Dt, bool Free, bool Outside, bool Footsteps=true, bool AllowJump=true)
     {
+        Steps.Tick(float(Dt));
         auto* C=Cast<ACharacter>(Pawn);
         if (!C || !C->GetCharacterMovement()) { if (Walker.IsValid()) Reset(); return; }
         auto* M=C->GetCharacterMovement();
@@ -96,7 +103,7 @@ public:
              (M->IsMovingOnGround() || M->IsFalling()) && Dt>0. &&
              Delta.SizeSquared()<FMath::Square(14.+Dt*1150.);
         if (Pressed && (!Space || !Free)) { C->StopJumping(); Pressed=false; }
-        if (Free && !Held && Space && M->IsMovingOnGround() && C->CanJump())
+        if (Free && AllowJump && !Held && Space && M->IsMovingOnGround() && C->CanJump())
         {
             C->Jump();
             Pressed=true;
@@ -112,15 +119,24 @@ public:
         const double D=FMath::Min(Delta.Size2D(),M->Velocity.Size2D()*Dt);
         const int32 Foot=int32(Gait.Step);
         const double Exhale=Gait.Advance(Dt,D,M->Velocity.Z,M->IsMovingOnGround(),Outside);
+        const bool IceSurface=Outside && FWLGLake::OnIce(Now-FVector::UpVector*C->GetSimpleCollisionHalfHeight());
         if (Footsteps && !Gait.Air && Foot!=int32(Gait.Step) && D>0.)
         {
             // The open barn is outdoors for weather. Its deck and sill share a tagged mesh.
             const auto* Floor=M->CurrentFloor.HitResult.GetComponent();
-            const bool OnBoards=Floor && Floor->ComponentHasTag(TEXT("WLG_MillFloor"));
-            WLGRecordings::Foot(Pawn->GetWorld(),Outside && !OnBoards,Gait.Running>.48);
+            const bool OnBoards=Floor && (Floor->ComponentHasTag(TEXT("WLG_MillFloor")) ||
+                                           Floor->ComponentHasTag(TEXT("WLG_CabinFloor")));
+            if (IceSurface && !OnBoards) Steps.IceStep(Pawn->GetWorld(),IceTake++%8,Gait.Running>.48);
+            else WLGRecordings::Foot(Pawn->GetWorld(),Outside && !OnBoards,Gait.Running>.48);
         }
         if (Exhale>0. && !Recovery.IsValid())
-            Recovery=WLGRecordings::Play(Pawn->GetWorld(),Exhale>.84 ? TEXT("FX_DenisRecover_01") : TEXT("FX_DenisRecover_02"),WLGSoundMix::Effects);
+        {
+            // A quiet trace of effort (-26 dB). Mist keeps the full gait envelope.
+            constexpr float RecoveryGain=.05f;
+            Recovery=WLGRecordings::Play(Pawn->GetWorld(),
+                Exhale>.84 ? TEXT("FX_DenisRecover_01") : TEXT("FX_DenisRecover_02"),
+                WLGSoundMix::Effects,false,nullptr,RecoveryGain);
+        }
         if (!Camera.IsValid()) return;
         const double K=FMath::Clamp(double(CWLGWalkBob.GetValueOnGameThread()),0.,1.);
         Camera->SetRelativeLocation(Neutral+K*FVector(Gait.Fore,Gait.Side,Gait.Up));

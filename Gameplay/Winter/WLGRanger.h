@@ -1,5 +1,6 @@
 #pragma once
 #include "WLGContact.h"
+#include "WLGRangerPose.h"
 
 #include "CoreMinimal.h"
 #include "Camera/CameraActor.h"
@@ -209,6 +210,7 @@ class FWLGRanger
         Standing = Old;
         Old->SetActorHiddenInGame(true);
         Keeper = C;
+        WLGRangerPose::Set(C,WLGRangerPose::EPosture::Lake);
         auto* L = NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
         L->SetupAttachment(C);
         L->SetMobility(EComponentMobility::Movable);
@@ -222,6 +224,19 @@ class FWLGRanger
         L->SetVolumetricScatteringIntensity(.055f);
         L->RegisterComponent();
         Light = L;
+        // Soft reflected firelight from the camera side of the cheek.
+        auto* Bounce=NewObject<UPointLightComponent>(Owner,NAME_None,RF_Transient);
+        Bounce->SetupAttachment(C);
+        Bounce->SetMobility(EComponentMobility::Movable);
+        Bounce->SetRelativeLocation(FVector(-26.,62.,141.));
+        Bounce->SetIntensityUnits(ELightUnits::Candelas);
+        Bounce->SetIntensity(1.05f);
+        Bounce->SetLightColor(FLinearColor(1.f,.69f,.49f));
+        Bounce->SetSourceRadius(26.f);
+        Bounce->SetAttenuationRadius(129.f);
+        Bounce->SetCastShadows(false);
+        Bounce->SetVolumetricScatteringIntensity(0.f);
+        Bounce->RegisterComponent();
         FindCameras(World);
         UE_LOG(LogTemp,Display,TEXT("WLG_CAST Ranger camp %s"),*Bank.ToString());
     }
@@ -305,7 +320,10 @@ public:
             FMath::Lerp(.86*FMath::Sin(2.1*Time),4.*(1.-Turn)+5.*Nod,Blend));
         Attention = FMath::FInterpTo(Attention,Conversation && !Jaeger ? 1. : 0.,Dt,6.);
         Speech = FMath::FInterpTo(Speech,Speaking ? 1. : 0.,Dt,14.);
-        Look.Yaw = FMath::Lerp(Look.Yaw,14.+1.8*FMath::Sin(1.6*Time),Attention);
+        // The walking camera can approach from either side of the fire.
+        const FVector Listener=C->GetComponentTransform().InverseTransformPosition(Pawn->GetPawnViewLocation());
+        const double Toward=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(-Listener.X,FMath::Max(1.,Listener.Y-10.))),-42.,42.);
+        Look.Yaw = FMath::Lerp(Look.Yaw,Toward+1.8*FMath::Sin(1.6*Time),Attention);
         Look.Roll += Speech*.8*FMath::Sin(5.1*Time);
         C->BoneSpaceTransforms[Head].SetRotation(RestHead*Look.Quaternion());
         if (C->BoneSpaceTransforms.IsValidIndex(Jaw))

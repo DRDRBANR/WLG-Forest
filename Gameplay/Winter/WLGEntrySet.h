@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "MeshDescription.h"
+#include "Misc/PackageName.h"
 #include "MeshElementRemappings.h"
 #include "StaticMeshAttributes.h"
 
@@ -97,8 +98,22 @@ public:
         auto* Glow = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WLG_Dusk/Materials/M_Bulb.M_Bulb"));
         if (!Cube || !Star || !Glow) return false;
         RootPose = FTransform(Position);
-        UStaticMesh* Trim = WLGEntrySet::Part(Portal,false);
-        UStaticMesh* Panel = WLGEntrySet::Part(Portal,true);
+        // The shipping EXE has no editor mesh descriptions. Use the actual
+        // articulated meshes, including handle, wreath and brass hardware.
+        auto Part=[](const TCHAR* Name)
+        {
+            const FString Path=FString::Printf(TEXT("/Game/WLG_Story/Props/Portal%s/SM_WLG_Portal%s/StaticMeshes/SM_WLG_Portal%s.SM_WLG_Portal%s"),
+                Name,Name,Name,Name);
+            return FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path))
+                ? LoadObject<UStaticMesh>(nullptr,*Path) : nullptr;
+        };
+        UStaticMesh* Trim=Part(TEXT("Frame"));
+        UStaticMesh* Panel=Part(TEXT("Leaf"));
+        if (!Trim || !Panel)
+        {
+            Trim=WLGEntrySet::Part(Portal,false);
+            Panel=WLGEntrySet::Part(Portal,true);
+        }
         Frame = WLGEntrySet::Spawn(World,Trim,RootPose);
         Leaf = WLGEntrySet::Spawn(World,Panel,FTransform(WLGEntrySet::Hinge)*RootPose);
         if (!Frame.IsValid() || !Leaf.IsValid()) return false;
@@ -122,17 +137,70 @@ public:
         // vanishes. Extend the trim down to grade, clear of the walking plane.
         if (SillHeight>0.)
             Piece(Frame.Get(),Cube,{0.,0.,-.5*SillHeight-.55},{.245,1.228,.01*(SillHeight+.9)},Wood);
+        auto Metal=[&](const TCHAR* Name)
+        {
+            const int32 Slot=Portal ? Portal->GetMaterialIndex(Name) : INDEX_NONE;
+            return Slot==INDEX_NONE ? Wood : Portal->GetMaterial(Slot);
+        };
+        auto* Brass=Metal(TEXT("M_Brass"));
+        auto* Fir=Metal(TEXT("M_HmBalsam"));
+        auto* Dark=Metal(TEXT("M_Grip"));
+        auto* Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+        auto Detail=[&](AActor* A,UStaticMesh* Mesh,FVector P,FVector Cm,UMaterialInterface* Material)
+        {
+            auto* C=Piece(A,Mesh,P,Cm*.01,Material);
+            C->SetCastShadow(true);
+            return C;
+        };
         if (!Trim)
         {
-            for (double S : {-1.,1.}) Piece(Frame.Get(),Cube,{0.,S*55.6,108.6},{.215,.112,2.172},Wood);
-            Piece(Frame.Get(),Cube,{0.,0.,216.8},{.242,1.227,.136},Wood);
+            for (double S : {-1.,1.})
+            {
+                Detail(Frame.Get(),Cube,{0.,S*55.6,108.6},{21.5,11.2,217.2},Wood);
+                for (double X : {-11.,11.})
+                    Detail(Frame.Get(),Cube,{X,S*56.,108.6},{3.,6.,217.},Wood);
+                Detail(Frame.Get(),Cube,{0.,S*55.6,9.},{25.,14.,18.},Wood);
+            }
+            Detail(Frame.Get(),Cube,{0.,0.,216.8},{24.2,122.7,13.6},Wood);
+            Detail(Frame.Get(),Cube,{0.,0.,225.},{29.,130.,4.},Wood);
+            Detail(Frame.Get(),Cube,{0.,0.,1.2},{22.,100.,2.4},Brass);
         }
+        auto* Door=Leaf.Get();
         if (!Panel)
         {
-            auto* Green = Hearth->GetMaterial(Hearth->GetMaterialIndex(TEXT("M_HmBalsam")));
-            Piece(Leaf.Get(),Cube,{-4.5,-49.6,103.3},{.084,.989,2.061},Green);
-            for (double Z : {55.,151.}) Piece(Leaf.Get(),Cube,{0.,-49.6,Z},{.026,.84,.74},Wood);
-            Piece(Leaf.Get(),Cube,{7.,-82.,101.4},{.14,.15,.035},Wood);
+            Detail(Door,Cube,{-4.5,-49.6,103.3},{8.4,98.9,206.1},Fir);
+            for (double Z : {24.,99.,183.})
+                Detail(Door,Cylinder,{0.,0.,Z},{3.4,3.4,13.},Brass);
+            for (double S : {-1.,1.})
+            {
+                for (double Y : {-70.4,-28.8})
+                    for (double Z : {55.,151.})
+                    {
+                        const double H=Z<100. ? 69. : 77.;
+                        Detail(Door,Cube,{-4.5+S*4.8,Y,Z},{3.,34.,H},Fir);
+                        Detail(Door,Cube,{-4.5+S*6.4,Y,Z},{1.6,30.,H-4.},Fir);
+                        for (double D : {-1.,1.})
+                        {
+                            Detail(Door,Cube,{-4.5+S*6.5,Y+D*15.3,Z},{1.,.75,H-3.},Brass);
+                            Detail(Door,Cube,{-4.5+S*6.5,Y,Z+D*(H-3.)*.5},{1.,31.,.75},Brass);
+                        }
+                    }
+                Detail(Door,Cube,{-4.5+S*5.,-87.,99.},{2.,8.,18.},Brass);
+                Detail(Door,Star,{-4.5+S*6.,-87.,95.},{1.,2.,3.},Dark);
+                auto* Axle=Detail(Door,Cylinder,{-4.5+S*9.,-87.,102.},{3.5,3.5,8.},Brass);
+                Axle->SetRelativeRotation(FRotator(90.,0.,0.));
+                Detail(Door,Cube,{-4.5+S*13.,-81.,102.},{3.,15.,2.8},Brass);
+                Detail(Door,Star,{-4.5+S*13.,-74.,102.},{3.5,3.5,3.5},Brass);
+            }
+        }
+        // Brushed kick plates on both sides. Everything moves about the
+        // same real hinge even when the last portal folds away in the snow.
+        for (double S : {-1.,1.})
+        {
+            Detail(Door,Cube,{-4.5+S*4.45,-49.6,8.},{.6,87.,10.},Brass);
+            for (double Y : {-90.,-49.6,-9.2})
+                for (double Z : {4.7,11.3})
+                    Detail(Door,Star,{-4.5+S*4.83,Y,Z},{.44,.78,.78},Dark);
         }
         auto* Block = NewObject<UBoxComponent>(Frame.Get());
         Block->SetupAttachment(Frame->GetRootComponent());

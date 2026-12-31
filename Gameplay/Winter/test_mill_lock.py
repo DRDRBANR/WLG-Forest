@@ -34,12 +34,12 @@ void replay(int fps, int mode) {
     auto at=[&](double mark) {
         assert(lock.Time>=mark-1.e-6 && lock.Time<mark+dt+1.e-6);
     };
-    // Let five attempts run. Even perfect alignment and repeated start or
+    // Let ten attempts run. Even perfect alignment and repeated start or
     // premature handoff inputs cannot seat a pin or release the latch.
-    for (int i=0;i<10*fps+1;++i) {
+    for (int i=0;i<20*fps+1;++i) {
         double target=snaps%2 ? -.42 : .48;
         double shift=mode==0 ? 0. : mode==1 ? target-lock.Axis : (i%2 ? -3. : 3.);
-        auto e=lock.Tick(dt,mode==2,false,snaps<3,shift,mode!=0);
+        auto e=lock.Tick(dt,mode==2,false,snaps<8,shift,mode!=0);
         assert(!e.Start && !e.Cancel && !e.HandOff && !e.Slap && !e.Release && !e.End);
         assert(lock.Phase==Phase::Denis && lock.Active() && std::abs(lock.Axis)<=1.);
         if (e.Snap) {
@@ -47,8 +47,8 @@ void replay(int fps, int mode) {
             at(snaps*2.);
             assert(lock.Turn==0. && lock.Cycle<dt+1.e-6);
         }
-        assert(e.Offered==(e.Snap && snaps==3));
-        assert(lock.Offer()==(snaps>=3) && lock.Broken==snaps);
+        assert(e.Offered==(e.Snap && snaps==8));
+        assert(lock.Offer()==(snaps>=8) && lock.Broken==snaps);
         if (mode==1 && lock.Cycle>.5) assert(lock.Turn>.99);
         if (e.Voice!=-1) {
             assert(voices<4 && e.Voice==voices);
@@ -57,23 +57,31 @@ void replay(int fps, int mode) {
         int caption=(voices && lock.Time<=6.48) ? voices-1 : -1;
         assert(lock.Caption()==caption);
     }
-    assert(snaps==5 && voices==4);
+    assert(snaps==10 && voices==4);
     auto handoff=lock.Tick(dt,false,false,true,0.,false);
     assert(handoff.HandOff && !handoff.Release && !handoff.Snap);
     assert(lock.Phase==Phase::Chat && lock.Time==0. && !lock.Offer());
     int broken=0, slap=0, release=0, end=0;
-    for (int i=0;i<9*fps;++i) {
+    constexpr double marks[]={1.68,2.95,4.07,5.08,6.00};
+    int number=1;
+    for (int i=0;i<11*fps;++i) {
         // All inputs are ignored during the cutscene, even cancel.
         auto e=lock.Tick(dt,true,true,true,-3.,true);
         assert(!e.Start && !e.Cancel && !e.HandOff && !e.Offered && e.Voice==-1);
         assert(lock.Caption()==-1 && !lock.Offer());
-        if (e.Snap) { ++broken; at(2.*broken); assert(!slap && broken<=2); }
-        if (e.Slap) { ++slap; at(5.); assert(broken==2); }
-        if (e.Release) { ++release; at(6.70); assert(slap==1); }
-        if (e.End) { ++end; at(7.50); assert(release==1); }
+        if (e.Snap) {
+            assert(!slap && broken<5 && !lock.HelperInFrame());
+            at(marks[broken++]);
+            assert(lock.ShownAttempt()==broken && lock.SinceSnap()<dt+1.e-6);
+        }
+        if (e.Slap) { ++slap; at(7.); assert(broken==5 && lock.HelperInFrame()); }
+        if (e.Release) { ++release; at(8.70); assert(slap==1 && broken==5); }
+        if (e.End) { ++end; at(9.74); assert(release==1); }
+        assert(lock.ShownAttempt()>=number && lock.ShownAttempt()<=number+1);
+        number=lock.ShownAttempt();
         assert(lock.ChatBroken==broken && lock.Active()==!end);
     }
-    assert(broken==2 && slap==1 && release==1 && end==1);
+    assert(number==5 && broken==5 && slap==1 && release==1 && end==1);
     lock.Leave();
     assert(lock.Phase==Phase::Done && quiet(lock.Tick(dt,true,false,true,0.,true)));
 }
@@ -88,8 +96,8 @@ void cancel(int completed) {
     assert(quiet(lock.Tick(30.,false,false,true,0.,false)));
     assert(lock.Tick(.1,true,false,false,0.,false).Start);
     assert(lock.Broken==completed && lock.Cycle==0. && lock.Turn==0. && lock.Axis==0.);
-    assert(lock.Offer()==(completed>=3));
-    if (completed==3) {
+    assert(lock.Offer()==(completed>=8));
+    if (completed==8) {
         assert(lock.Tick(.1,false,false,true,0.,false).HandOff);
         return;
     }
@@ -97,17 +105,39 @@ void cancel(int completed) {
         auto e=lock.Tick(.1,false,false,false,0.,false);
         assert(e.Snap==(i==20));
         if (e.Offered) {
-            assert(completed==2 && i==20);
+            assert(completed==7 && i==20);
             assert(lock.Tick(.1,false,false,true,0.,false).HandOff);
         }
     }
 }
 
+// Skip exactly one protest. The shot consumes Time and ChatBroken only.
+void skipOne(int fps,int line) {
+    Lock real, skip;
+    bool skipped=false;
+    for (int i=0;i<30*fps;++i) {
+        const double dt=1./fps;
+        const bool press=!skipped && skip.Caption()==line;
+        const auto a=real.Tick(dt,true,false,true,0.,true);
+        const auto b=skip.Tick(dt,true,false,true,0.,true,press);
+        skipped|=press;
+        if (press) assert(skip.Caption()==(line==3 ? -1 : line+1));
+        assert(a.HandOff==b.HandOff && a.Snap==b.Snap && a.Slap==b.Slap && a.Release==b.Release);
+        assert(real.Phase==skip.Phase && real.Time==skip.Time && real.ChatBroken==skip.ChatBroken);
+        assert(real.Cycle==skip.Cycle && real.Turn==skip.Turn && real.Broken==skip.Broken);
+    }
+    assert(skipped && skip.Phase==Phase::Done);
+}
+
 int main() {
-    static_assert(Lock::Arrival==4.10 && Lock::Arrival<Lock::Bonk);
-    for (int fps : {15,23,30,60,120,144})
+    static_assert(Lock::Tries==5 && Lock::LastSnap<Lock::Arrival && Lock::Arrival<Lock::Bonk);
+    static_assert(Lock::Bonk<Lock::TakeOver && Lock::TakeOver<Lock::Unlock);
+    static_assert(Lock::Finish-Lock::Unlock+Lock::MaxStep<1.34); // Mill::Slide
+    for (int fps : {15,23,30,60,120,144}) {
         for (int mode : {0,1,2}) replay(fps,mode);
-    for (int completed : {0,1,2,3}) cancel(completed);
+        for (int line=0;line<4;++line) skipOne(fps,line);
+    }
+    for (int completed : {0,1,2,3,7,8}) cancel(completed);
     Lock lock;
     lock.Tick(.01,true,false,false,0.,false);
     assert(quiet(lock.Tick(-1.,false,false,false,0.,false)) && lock.Time==0.);
@@ -137,7 +167,7 @@ class MillLockTest(unittest.TestCase):
         logic = hud[hud.index('struct FWLGMillTask'):hud.index('struct FFieldPainter')]
         fields = mill[mill.index('enum class EStep'):mill.index('Step=EStep::Away;')+len('Step=EStep::Away;')]
         state = mill[mill.index('double Age='):mill.index('static UStaticMesh* Mesh')]
-        tasks = mill[mill.index('void SetPicks('):mill.index('bool Objective(')]
+        tasks = mill[mill.index('void SetPicks('):mill.index('bool AtThreshold(')]
         # Feed the exact start condition passed to the UE scene into the pure model.
         start = re.search(r'Pick\.Tick\(\s*PC,\s*Pawn,\s*Dt,\s*([^,]+),\s*Pressed,', mill)
         self.assertIsNotNone(start)

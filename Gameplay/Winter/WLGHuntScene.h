@@ -11,9 +11,7 @@
 #include "WLGSwarmCarry.h"
 #include "WLGSledScene.h"
 #include "WLGRangerVoice.h"
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
-#include "Camera/PlayerCameraManager.h"
+#include "CollisionShape.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -35,100 +33,116 @@ class FWLGHuntScene
     FTransform Porch=FTransform::Identity;
     bool RanDownhill=false, HasPorch=false;
     TWeakObjectPtr<APlayerController> Locked;
-    TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<APawn> Walker;
     FVector Meet = FVector::ZeroVector, Bank = FVector::ZeroVector, Cover = FVector::ZeroVector;
+    FRotator MeetView=FRotator::ZeroRotator, ReturnFrom=FRotator::ZeroRotator;
     FVector Echo[FWLGHunt::CallCount]{};
     bool AtBend = false, FramingDuck = false;
     FTransform Camp = FTransform::Identity, Dock = FTransform::Identity;
-    bool HasCamp = false, OwnsCursor = false, UseCamera = false;
+    bool HasCamp = false;
+    double FaceTime=0.;
+    TWeakObjectPtr<APlayerController> ChoiceOwner;
     int32 Hover = -1;
     float VoiceTime = 0.f;
 
-    static void Cut(APlayerController* PC)
+    static void Stop(APawn* Pawn)
     {
-        if (PC->PlayerCameraManager)
-        {
-            PC->PlayerCameraManager->SetGameCameraCutThisFrame();
-            PC->PlayerCameraManager->UpdateCamera(0.f);
-        }
+        Pawn->ConsumeMovementInputVector();
+        if (auto* C = Cast<ACharacter>(Pawn)) C->GetCharacterMovement()->StopMovementImmediately();
     }
 
-    void Lock(APlayerController* PC, APawn* Pawn)
+    void Hold(APlayerController* PC, APawn* Pawn)
     {
         if (Locked.IsValid()) return;
         Locked = PC;
         PC->SetIgnoreMoveInput(true);
         PC->SetIgnoreLookInput(true);
-        Pawn->ConsumeMovementInputVector();
-        if (auto* C = Cast<ACharacter>(Pawn)) C->GetCharacterMovement()->StopMovementImmediately();
-        if (UseCamera && HasCamp)
-        {
-            FActorSpawnParameters Params;
-            Params.ObjectFlags |= RF_Transient;
-            auto* Lens = Pawn->GetWorld()->SpawnActor<ACameraActor>(Params);
-            if (Lens)
-            {
-                Camera = Lens;
-                // Continue the final angle of LS_Jaeger B with room below the chin.
-                const FVector Eye = Camp.TransformPosition(FVector(-68.,262.,134.));
-                const FVector Aim = Camp.TransformPosition(FVector(4.,8.,112.));
-                Lens->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
-                Lens->GetCameraComponent()->bConstrainAspectRatio = false;
-                int32 Width=0,Height=0;
-                PC->GetViewportSize(Width,Height);
-                // Preserve headroom above the cap on wide monitors.
-                const double Ratio = Height>0 ? double(Width)/Height : 16./9.;
-                const double Fov = 2.*FMath::RadiansToDegrees(FMath::Atan(.205*Ratio));
-                Lens->GetCameraComponent()->SetFieldOfView(float(FMath::Clamp(Fov,39.,90.)));
-                PC->SetViewTarget(Lens);
-                Cut(PC);
-            }
-        }
-        if (!Camera.IsValid())
-        {
-            const FVector Aim = HasCamp ? Camp.TransformPosition(FVector(0.,20.,132.)) :
-                                         Bank+FVector(0.,0.,140.);
-            PC->SetControlRotation((Aim-Pawn->GetPawnViewLocation()).Rotation());
-        }
+        Stop(Pawn);
     }
 
-    void Unlock(bool AimAtBank)
+    // Look from the existing eyes, even if E was pressed off to one side.
+    // Once aligned, keep the same pawn and FOV throughout both answers.
+    void FaceRanger(APlayerController* PC,APawn* Pawn,float Dt)
     {
+        const FVector Aim=HasCamp ? Camp.TransformPosition(FVector(0.,10.,122.)) :
+                                    Bank+FVector(0.,0.,125.);
+        const FRotator To=(Aim-Pawn->GetPawnViewLocation()).Rotation();
+        const double Span=.36+.0035*FMath::Abs((To-MeetView).GetNormalized().Yaw);
+        FaceTime+=FMath::Min(.1,double(Dt));
+        PC->SetControlRotation(Pan(MeetView,To,FaceTime/Span));
+    }
+
+    void EndChoice()
+    {
+        if (auto* PC=ChoiceOwner.Get(); PC && PC->GetWorld() && !PC->GetWorld()->bIsTearingDown)
+        {
+            PC->SetShowMouseCursor(false);
+            PC->SetInputMode(FInputModeGameOnly());
+        }
+        ChoiceOwner.Reset();
+        Hover=-1;
+    }
+
+    void Unlock()
+    {
+        EndChoice();
         if (auto* PC = Locked.Get())
         {
             PC->SetIgnoreMoveInput(false);
             if (!FramingDuck) PC->SetIgnoreLookInput(false);
-            if (PC->GetWorld() && !PC->GetWorld()->bIsTearingDown)
-            {
-                if (OwnsCursor)
-                {
-                    PC->SetShowMouseCursor(false);
-                    PC->SetInputMode(FInputModeGameOnly());
-                }
-                if (APawn* Pawn=PC->GetPawn())
-                {
-                    if (AimAtBank && !FramingDuck && Pawn==Walker.Get())
-                    {
-                        auto View = (Echo[0]-Pawn->GetPawnViewLocation()).Rotation();
-                        View.Pitch = -8.;
-                        PC->SetControlRotation(View);
-                    }
-                    if (Camera.IsValid() && PC->GetViewTarget()==Camera.Get())
-                    {
-                        PC->SetViewTarget(Pawn);
-                        Cut(PC);
-                    }
-                }
-            }
         }
-        if (auto* Lens=Camera.Get(); Lens && Lens->GetWorld() && !Lens->GetWorld()->bIsTearingDown)
-            Lens->Destroy();
-        Camera.Reset();
         Locked.Reset();
         FramingDuck = false;
-        OwnsCursor = false;
-        Hover = -1;
+    }
+
+    static FRotator Pan(FRotator From,FRotator To,double Fraction)
+    {
+        const double U=FMath::SmoothStep(0.,1.,Fraction);
+        return From+(To-From).GetNormalized()*U;
+    }
+
+    void ReturnToMeet(APlayerController* PC,APawn* Pawn)
+    {
+        Hold(PC,Pawn);
+        Stop(Pawn);
+        if (!Pawn->GetActorLocation().Equals(Meet,.1))
+            Pawn->SetActorLocation(Meet,false,nullptr,ETeleportType::TeleportPhysics);
+        // Lift the gaze for the call. Starting the turn to Red from here
+        // avoids a second half-turn if E was pressed facing away from camp.
+        ReturnFrom=PC->GetControlRotation().GetNormalized();
+        MeetView=FRotator(FMath::Clamp(ReturnFrom.Pitch,-12.,0.),ReturnFrom.Yaw,0.);
+    }
+
+    void FindRed(APawn* Pawn)
+    {
+        // Start on the way to the notice. Leave a clear flight lane if
+        // the player spoke to the ranger from the other side of the pier.
+        const FVector Eye=Pawn->GetPawnViewLocation();
+        const double Route=(FWLGForestStops::Notice()-Eye).Rotation().Yaw;
+        const double Ranger=(Camp.TransformPosition(FVector(0.,12.,112.))-Eye).Rotation().Yaw;
+        FCollisionQueryParams Sight(SCENE_QUERY_STAT(WLGRedFlight),false,Pawn);
+        double Best=-1.;
+        for (const double Offset : {0.,36.,-36.,72.,-72.,108.,-108.,144.,-144.,180.})
+        {
+            const double Yaw=Route+Offset;
+            const double Angle=FMath::Abs(FRotator::NormalizeAxis(Yaw-MeetView.Yaw));
+            if (Angle<31. || (HasCamp && FMath::Abs(FRotator::NormalizeAxis(Yaw-Ranger))<49.)) continue;
+            const FRotator Facing(0.,Yaw,0.);
+            const FVector Start=Eye+Facing.RotateVector(FVector(62.,0.,0.));
+            const FVector End=Eye+Facing.RotateVector(FVector(340.,8.,12.));
+            FHitResult Hit;
+            // WLGContact stem, pier and actor volumes only block the Pawn channel.
+            const bool Blocked=Pawn->GetWorld()->SweepSingleByChannel(Hit,Start,End,FQuat::Identity,
+                ECC_Pawn,FCollisionShape::MakeSphere(36.f),Sight);
+            const double Clear=Blocked ? Hit.Distance : 340.;
+            if (Clear>Best)
+            {
+                Best=Clear;
+                Quest.RedYaw=Yaw;
+                Quest.TurnSeconds=float(FMath::Clamp(.62+.0055*Angle,.88,1.62));
+            }
+            if (!Blocked) break;
+        }
     }
 
     FWLGHunt::FInput Input(APlayerController* PC, bool InCut)
@@ -147,9 +161,9 @@ class FWLGHuntScene
         I.Move = Down(EKeys::Up) || Down(EKeys::Down);
         if (Quest.Step==S::Choose)
         {
-            if (!PC->ShouldShowMouseCursor() && !OwnsCursor)
+            if (!PC->ShouldShowMouseCursor() && !ChoiceOwner.IsValid())
             {
-                OwnsCursor = true;
+                ChoiceOwner = PC;
                 PC->SetShowMouseCursor(true);
                 PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
             }
@@ -197,7 +211,7 @@ class FWLGHuntScene
         }
         void Rect(double X,double Y,double W,double H,unsigned V) const
         {
-            C->K2_DrawTexture(nullptr,{X,Y},{W,H},{0.,0.},{1.,1.},Color(V),BLEND_Translucent);
+            FWLGIceRim::Wash(C,{X,Y},{W,H},Color(V),W>10.*H ? .065 : .13);
         }
         void Label(const TCHAR* T,double X,double Y,double H,double W,unsigned V,bool Center,bool Back=false) const
         {
@@ -208,7 +222,7 @@ class FWLGHuntScene
             // Match WLGStream::Text's pixel snapping and font for the unwrapped title.
             const float DPI = C->Canvas->GetDPIScale();
             const int32 Points = FMath::Max(1,FMath::RoundToInt(H*.64));
-            const FSlateFontInfo Font(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+            const FSlateFontInfo Font=WLGStream::CaptionFont(Points);
             const FString Translated=WLGWords::Game(Prefix);
             const WLGStream::FLine Line(FVector2D::ZeroVector,FStringView(Translated),Font,FLinearColor::White);
             return (FMath::RoundToDouble(X*DPI)+Line.GetTextSize(DPI).X)/DPI;
@@ -226,7 +240,8 @@ public:
     const FWLGSledScene* Descent() const { return Riding() ? &Ride : nullptr; }
     const FWLGHunt& Progress() const { return Quest; }
     bool Talking() const { return Quest.Talking(); }
-    bool LowerTools() const { return Quest.Step==S::Encounter || Quest.Pursuit() || Carrying() || Riding(); }
+    bool Presenting() const { return Quest.Presenting(); }
+    bool LowerTools() const { return Presenting() || Quest.Step==S::Encounter || Quest.Pursuit() || Carrying() || Riding(); }
     bool Speaking() const { return VoiceTime>0.f; }
     bool Active() const { return Quest.Active(); }
     bool Finished() const { return Quest.Step==S::Safe || Quest.Step==S::Done; }
@@ -252,7 +267,7 @@ public:
 
     void Reset()
     {
-        Unlock(false);
+        Unlock();
         Ride.End(false);
         Carry.Release();
         Caller.Reset();
@@ -262,14 +277,16 @@ public:
         *this = FWLGHuntScene{};
     }
 
-    void Begin(APawn* Pawn, const FVector& Shore, const FVector& Exit,
-               const FTransform* Seat, bool ShowCamera, const FVector& Bottom, const FTransform* CabinStop)
+    void Begin(APlayerController* PC, APawn* Pawn, const FVector& Shore, const FVector& Exit,
+               const FTransform* Seat, const FVector& Bottom, const FTransform* CabinStop)
     {
         if (Active() || Finished()) return;
         Walker = Pawn;
-        Caller.Prepare(Pawn);
         Meet = Pawn->GetActorLocation();
-        UseCamera = ShowCamera;
+        MeetView = Pawn->GetViewRotation().GetNormalized();
+        Hold(PC,Pawn);
+        Caller.Prepare(Pawn);
+        FaceTime=0.;
         HasCamp = Seat!=nullptr;
         if (Seat) Camp = *Seat;
         Bank = Shore;
@@ -296,7 +313,7 @@ public:
     bool Interrupted(APawn* Pawn) const
     {
         return (Active() || Carry.Holding()) && (Pawn!=Walker.Get() ||
-            (Talking() && FVector::DistSquared2D(Pawn->GetActorLocation(),Meet)>500.*500.) ||
+            ((Talking() || Presenting()) && FVector::DistSquared2D(Pawn->GetActorLocation(),Meet)>500.*500.) ||
             (!Quest.Lesson() && Pawn->GetActorLocation().X < Meet.X-4800.));
     }
 
@@ -305,8 +322,10 @@ public:
         if (!Active() && Quest.Step!=S::Safe) return;
         UWorld* World = Pawn->GetWorld();
         const FVector P = Pawn->GetActorLocation();
-        if (Talking() && !InCut) Lock(PC,Pawn);
         const S Before = Quest.Step;
+        const bool Advance=WLGRecordings::Bank().Advance && Quest.Dialogue();
+        if (Talking() && !InCut) FaceRanger(PC,Pawn,Dt);
+        if (Before==S::ReturnView && !InCut && Quest.Age==0.f) ReturnToMeet(PC,Pawn);
         VoiceTime = FMath::Max(0.f,VoiceTime-Dt);
         auto I = Input(PC,InCut);
         if (Before==S::Lead) I.ReadPoster=FWLGForestStops::Reading(Pawn);
@@ -360,9 +379,26 @@ public:
                        *Pawn->GetActorLocation().ToString(),int32(PC->IsMoveInputIgnored()));
             }
         }
+        I.Advance=Advance;
+        if (Advance)
+        {
+            Voice.StopSpeech(); // The procedural fallback is outside the WAV bank.
+            VoiceTime=0.f;
+        }
         Quest.Tick(Dt,I);
+        if (Before==S::ReturnView && !InCut)
+            PC->SetControlRotation(Pan(ReturnFrom,MeetView,
+                Quest.Step==Before ? Quest.Age/FWLGHunt::ReturnSeconds : 1.));
+        if (Before==S::TurnToRed)
+            PC->SetControlRotation(Pan(MeetView,FRotator(0.,Quest.RedYaw,0.),
+                Quest.Step==Before ? Quest.Age/Quest.TurnSeconds : 1.));
         if (Before!=Quest.Step)
         {
+            if (Before==S::Choose)
+            {
+                EndChoice();
+                if (VoiceTime>0.f) WLGRecordings::StopSpeech();
+            }
             const int32 Line = Quest.Line();
             if (Line>=0)
             {
@@ -370,13 +406,15 @@ public:
                 if (!WLGRecordings::Say(World,Takes[Line])) Voice.Speak(World,Line);
                 VoiceTime = FWLGRangerVoice::Duration(Line);
             }
-            if (Quest.Step==S::Choose && Quest.Asked!=0) WLGRecordings::Say(World,16);
+            if (Quest.Step==S::Choose && Quest.Asked!=0 && WLGRecordings::Say(World,16))
+                VoiceTime=FWLGHunt::PromptSeconds;
             if (Quest.Step==S::Question) WLGRecordings::Say(World,22);
             if (Quest.Step==S::Yes) WLGRecordings::Say(World,23);
             if (Quest.Step==S::Invite) WLGRecordings::Say(World,24);
             if (Quest.Step==S::Carry) WLGRecordings::Say(World,42);
-            if (!Talking() && Locked.IsValid()) Unlock(true);
+            if (!Talking() && !Presenting() && Locked.IsValid()) Unlock();
             if (Quest.Step==S::Gift) Caller.Give(Pawn);
+            if (Quest.Step==S::TurnToRed) FindRed(Pawn);
             if (Quest.Step==S::Search || Quest.Step==S::Practice)
                 UE_LOG(LogTemp,Display,TEXT("WLG_HUNT ready=%d"),Quest.Calls+1);
             if (Quest.Step==S::Listen) Caller.Blow(Pawn);
@@ -421,6 +459,7 @@ public:
     bool Draw(UCanvas* C) const
     {
         if (!Active() && Quest.Step!=S::Safe) return false;
+        if (Quest.Transition()) return true; // Reserve HUD space without a stale task or subtitle.
         const WLGHuntPanel::FLayout L(C->SizeX,C->SizeY);
         FPainter Painter{C};
         WLGHuntPanel::Paint(Painter,L,Quest);
@@ -436,7 +475,7 @@ public:
             {
                 Offscreen = Pt.X<0. || Pt.X>L.W;
                 Pt.X = FMath::Clamp(Pt.X,L.W*.08,L.W*.92);
-                Pt.Y = FMath::Clamp(Pt.Y,L.H*.19,L.H*.79);
+                Pt.Y = FMath::Clamp(Pt.Y,Pt.X<L.W*.47 ? L.H*.27 : L.H*.19,L.H*.79);
             }
             else
             {
@@ -445,7 +484,6 @@ public:
                 Pt = FVector2D(L.W*(FVector::DotProduct(Delta,Side)>0. ? .92 : .08),L.H*.52);
             }
             if (Quest.Step==S::Lead && !Offscreen && Delta.Size2D()<420.) return true;
-            const double R=7.*L.K;
             const auto Accent=Quest.Pursuit() ? WLGHuntPanel::Alarm : WLGHuntPanel::Gold;
             if (Offscreen) Pt.Y=L.H*.52;
             // The reply is at the bush itself. On the way back the light swarm
@@ -458,7 +496,7 @@ public:
                 const FVector Source=Echo[Quest.Calls-1]+
                     (Quest.Calls==1 ? FVector(-85.,-55.,184.) : FVector(0.,0.,114.));
                 const bool On=PC && PC->ProjectWorldLocationToScreen(Source,At,true) &&
-                    At.X>L.W*.07 && At.X<L.W*.93 && At.Y>L.H*.12 && At.Y<L.H*.88;
+                    At.X>L.W*.07 && At.X<L.W*.93 && At.Y>L.H*(At.X<L.W*.47 ? .29 : .12) && At.Y<L.H*(At.X>L.W*.64 ? .79 : .88);
                 if (!On) At=Pt;
                 const double Pulse=FMath::Fmod(double(Quest.Age),3.3);
                 for (int I=0; I<3; ++I)
@@ -482,22 +520,9 @@ public:
                 if (Quest.Age<1.38)
                     Painter.Label(TEXT("Кря!"),At.X,At.Y-31.*L.K,21.*L.K,122.*L.K,Accent,true,true);
             }
-            if (Offscreen)
-            {
-                // Point into the turn until the destination enters the view.
-                const double Side=Pt.X>L.W*.5 ? 1. : -1.;
-                for (int J : {-1,1})
-                    Painter.Rule(Pt.X-Side*R,Pt.Y+J*R*1.35,Pt.X+Side*R*.65,Pt.Y,3.*L.K,Accent);
-            }
-            else
-                for (int I : {-1,1})
-                    for (int J : {-1,1})
-                        Painter.Rule(Pt.X+I*R,Pt.Y,Pt.X,Pt.Y+J*R,2.*L.K,Accent);
-            const double Meters = Quest.Pursuit() ? FVector::Dist2D(Dock.GetLocation(),Walker->GetActorLocation())/100. :
-                                                    Delta.Size2D()/100.;
-            const FString Range = FString::Printf(TEXT("%d м"),FMath::CeilToInt32(Meters));
-            if (Quest.Step!=S::Follow || Quest.Age>=1.38)
-                Painter.Label(*Range,Pt.X,Pt.Y-25.*L.K,18.*L.K,135.*L.K,WLGHuntPanel::Cream,true,true);
+            const double Range=Quest.Pursuit() ? FVector::Dist2D(Dock.GetLocation(),Walker->GetActorLocation()) : Delta.Size2D();
+            WLGStream::Destination(C,Pt,FMath::Min(L.W/1024.,L.H/720.),
+                                   Quest.Step==S::Follow && Quest.Age<1.38 ? 0. : Range);
         }
         return true;
     }

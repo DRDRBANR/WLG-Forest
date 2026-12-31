@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CanvasItem.h"
+#include "Fonts/CompositeFont.h"
+#include "ImageUtils.h"
 #include "CanvasTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
@@ -12,11 +14,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "Misc/Compression.h"
+#include "Misc/CoreDelegates.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WLGChatFilm.h"
 #include "WLGPrologue.h"
 #include "WLGWords.h"
+#include "WLGIceRim.h"
 
 namespace WLGStream
 {
@@ -32,21 +36,64 @@ namespace WLGStream
         Violet(.59f,.39f,1.f), Coral(1.f,.095f,.087f), Mint(.19f,.86f,.68f),
         Grey(.44f,.52f,.68f);
 
+    inline FString ApartmentFile(const TCHAR* Filename)
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+        FPaths::NormalizeDirectoryName(Root);
+        for (int I=0;I<6;++I)
+        {
+            const FString Path=Root/TEXT("Design/Exports/LS_Apartment/Art")/Filename;
+            if (FPaths::FileExists(Path)) return Path;
+            Root=FPaths::GetPath(Root);
+        }
+        return {};
+    }
+
+    inline FSlateFontInfo CaptionFont(int32 Points,bool Regular=false)
+    {
+        static TSharedPtr<FCompositeFont> Faces[2];
+        static bool Loaded[2]={};
+        const int Index=Regular ? 1 : 0;
+        auto& Face=Faces[Index];
+        const FName Style(Regular ? TEXT("Regular") : TEXT("Bold"));
+        if (!Loaded[Index])
+        {
+            Loaded[Index]=true;
+            const FString Path=ApartmentFile(Regular ? TEXT("Nunito-Regular.ttf") : TEXT("Nunito-Bold.ttf"));
+            if (!Path.IsEmpty())
+            {
+                Face=MakeShared<FCompositeFont>(Style,Path,EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+                const FSlateFontInfo EngineFace(GEngine->GetLargeFont(),20,TEXT("Bold"));
+                if (const FCompositeFont* F=EngineFace.GetCompositeFont())
+                    Face->FallbackTypeface.Typeface=F->DefaultTypeface;
+                FCoreDelegates::OnEnginePreExit.AddLambda([Index] { Faces[Index].Reset(); });
+            }
+        }
+        return Face.IsValid() ? FSlateFontInfo(Face,float(Points),Style) :
+                               FSlateFontInfo(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+    }
+
     struct FLine : FCanvasTextStringViewItem
     {
-        using FCanvasTextStringViewItem::FCanvasTextStringViewItem;
+        // Canvas reads UFont for cache type and blending, even for a standalone
+        // Slate composite. Keep the engine UFont and use Slate for the glyphs.
+        FLine(const FVector2D& Pos, FStringView InText, const FSlateFontInfo& Face, const FLinearColor& Tint)
+            : FCanvasTextStringViewItem(Pos,InText,GEngine->GetLargeFont(),Tint)
+        {
+            SlateFontInfo=Face;
+        }
         using FCanvasTextStringViewItem::GetTextSize;
     };
 
     // Request glyphs from the runtime font cache at their final size. Keep the
     // baseline on whole pixels and fit long captions by changing the point size.
     inline void RawText(UCanvas* C, const FString& S, FVector2D P, double Height, double MaxWidth,
-                     FLinearColor Color, bool Center = true, bool Backdrop = false)
+                     FLinearColor Color, bool Center = true, bool Backdrop = false, bool Regular = false)
     {
         if (S.IsEmpty() || Height < 6. || MaxWidth < 4.) return;
         const float DPI = C->Canvas->GetDPIScale();
         const int32 Points = FMath::Max(1,FMath::RoundToInt(Height*.64));
-        FSlateFontInfo Font(GEngine->GetLargeFont(),Points,TEXT("Bold"));
+        FSlateFontInfo Font=CaptionFont(Points,Regular);
         FLine Line(FVector2D::ZeroVector,FStringView(S),Font,Color);
         FVector2D Size = Line.GetTextSize(DPI)/DPI;
         if (Size.X > MaxWidth)
@@ -59,11 +106,10 @@ namespace WLGStream
         P.Y = FMath::RoundToDouble(P.Y*DPI)/DPI;
         if (Backdrop)
         {
-            const FVector2D Pad(.55*Height,.19*Height);
-            C->K2_DrawTexture(nullptr,P-Pad,Size+Pad*2.,FVector2D::ZeroVector,{1.,1.},
-                              FLinearColor(.006f,.009f,.018f,.74f),BLEND_Translucent);
+            const FVector2D Pad(.56*Height,.14*Height);
+            FWLGIceRim::Wash(C,P-Pad,Size+Pad*2.,FLinearColor(.003f,.012f,.026f,.86f),.15);
         }
-        else if (Center && Color.GetLuminance()>.08f) Line.EnableShadow(FLinearColor::Black,{1.,1.});
+        if ((Center || Backdrop) && Color.GetLuminance()>.08f) Line.EnableShadow(Regular ? FLinearColor(0.f,.02f,.04f,Color.A*.54f) : FLinearColor::Black,{1.,1.});
         C->DrawItem(Line,P);
     }
 
@@ -71,6 +117,43 @@ namespace WLGStream
                      FLinearColor Color, bool Center = true, bool Backdrop = false)
     {
         RawText(C,WLGWords::Game(S),P,Height*(Backdrop ? WLGWords::CaptionScale : 1.),MaxWidth,Color,Center,Backdrop);
+    }
+
+    // One feathered lozenge. The inner and outer edges fade over a screen pixel.
+    inline void Diamond(UCanvas* C,FVector2D Centre,double K,float Opacity)
+    {
+        using V=FVector2D;
+        const V Ends[]={{0.,-1.},{.74,0.},{0.,1.},{-.74,0.}};
+        const double R=FMath::Max(4.5,6.1*K);
+        const double Feather=FMath::Max(1.3,1.08*K);
+        TArray<FCanvasUVTri> Tris;
+        Tris.Reserve(20);
+        auto Face=[&](V A,V B,V D,float Alpha,float Beta,float Gamma)
+        {
+            auto& T=Tris.AddDefaulted_GetRef();
+            T.V0_Pos=Centre+A; T.V0_Color=FLinearColor(1.f,.88f,.67f,Opacity*Alpha);
+            T.V1_Pos=Centre+B; T.V1_Color=FLinearColor(1.f,.88f,.67f,Opacity*Beta);
+            T.V2_Pos=Centre+D; T.V2_Color=FLinearColor(1.f,.88f,.67f,Opacity*Gamma);
+        };
+        for (int I=0;I<4;++I)
+        {
+            const V A=Ends[I], B=Ends[(I+1)%4];
+            const double In=R-1.5*Feather, Out=R+Feather;
+            Face(V::ZeroVector,A*In,B*In,.20f,.23f,.23f);
+            Face(A*In,A*R,B*R,.23f,.78f,.78f);
+            Face(A*In,B*R,B*In,.23f,.78f,.23f);
+            Face(A*R,A*Out,B*Out,.78f,0.f,0.f);
+            Face(A*R,B*Out,B*R,.78f,0.f,.78f);
+        }
+        FWLGIceRim::Paint(C,MoveTemp(Tris));
+    }
+
+    inline void Destination(UCanvas* C,FVector2D Centre,double K,double Centimetres,float Opacity=1.f)
+    {
+        Diamond(C,Centre,K,Opacity);
+        if (Centimetres<=0.) return;
+        RawText(C,WLGWords::Game(FString::Printf(TEXT("%d м"),FMath::CeilToInt32(Centimetres/100.))),
+            Centre+FVector2D(0.,16.5*K),15.*K,91.*K,FLinearColor(.94f,.97f,1.f,Opacity*.83f),true,false,true);
     }
 
     // One persistent texture per changing region. The desk owns each plane,
@@ -133,7 +216,19 @@ namespace WLGStream
 
     struct FDesk
     {
-        FPanel Feed, Top, Bottom, Chat;
+        FPanel Feed, Game, Top, Bottom, Chat, SecondDesk[3];
+        bool ProfileReady=false;
+        static bool Artwork(FPanel& Panel,const TCHAR* File)
+        {
+            if (!Panel.Screen.IsValid()) return false;
+            auto* InkScreen=Cast<UMaterialInstanceDynamic>(Panel.Screen->GetMaterial(0));
+            const FString Path=ApartmentFile(File);
+            if (!InkScreen || Path.IsEmpty()) return false;
+            auto* Image=FImageUtils::ImportFileAsTexture2D(Path);
+            if (!Image) return false;
+            InkScreen->SetTextureParameterValue(TEXT("SlateUI"),Image);
+            return true;
+        }
         int32 LastSecond = -1, LastLevel = -2, LastChat = -1, LastLanguage = -1;
         TStrongObjectPtr<UTexture2D> Reel;
         int32 ChatFrame = -1;
@@ -147,13 +242,26 @@ namespace WLGStream
             if (!Plane || !Material) return false;
             // A cold editor may still be compiling this material on the opening shot.
             Material->EnsureIsComplete();
-            // Desk.glb FX_Screen_L, FX_Screen_C and FX_Chat. Clear the modelled
-            // icons and keep the moon, lake and pause symbol between the bars.
+            // Cover the baked screens. Keep the stream overlays in front of the game.
             const FVector Centre(160.,415.9,108.);
             if (!Feed.Attach(Owner,Plane,Material,{215.877,406.851,108.},-108.56,1.2,30.5,1024,568) ||
-                !Top.Attach(Owner,Plane,Material,Centre+FVector(0.,0.,12.75),-90.,.8,5.,768,70) ||
-                !Bottom.Attach(Owner,Plane,Material,Centre-FVector(0.,0.,12.5),-90.,.4,5.5,768,76) ||
+                !Top.Attach(Owner,Plane,Material,Centre+FVector(0.,0.,12.75),-90.,1.4,5.,768,70) ||
+                !Bottom.Attach(Owner,Plane,Material,Centre-FVector(0.,0.,12.5),-90.,1.4,5.5,768,76) ||
                 !Chat.Attach(Owner,Plane,Material,{104.123,406.851,108.},-71.44,.8,30.5,WLGChatFilm::Width,WLGChatFilm::Height)) return false;
+            // The fireplace desk has its own three stills, without stream overlays.
+            const TCHAR* ArtFiles[]={TEXT("Bonus.png"),TEXT("Bricks.png"),TEXT("Stream.png")};
+            const FVector Centers[]={{444.877,406.851,108.},{389.,415.9,108.},{333.123,406.851,108.}};
+            for (int I=0;I<3;++I)
+            {
+                auto& Panel=SecondDesk[I];
+                if (Panel.Attach(Owner,Plane,Material,Centers[I],-108.56+18.56*I,1.2,30.5,16,9)
+                    && !Artwork(Panel,ArtFiles[I]) && Panel.Screen.IsValid()) Panel.Screen->SetVisibility(false);
+            }
+            ProfileReady=Artwork(Feed,TEXT("Tabula.png"));
+            const bool Retro=Game.Attach(Owner,Plane,Material,Centre,-90.,1.2,30.5,1024,568)
+                             && Artwork(Game,TEXT("Retro.png"));
+            if (!Retro && Game.Screen.IsValid()) Game.Screen->SetVisibility(false);
+            UE_LOG(LogTemp,Display,TEXT("WLG_LOFT desk tabula=%d retro=%d"),int(ProfileReady),int(Retro));
             Update(Owner,FWLGPrologue{});
             return true;
         }
@@ -165,7 +273,7 @@ namespace WLGStream
                 LastLanguage=WLGWords::Language;
                 LastSecond=LastChat=-1;
                 LastLevel=-2;
-                Feed.Paint(Owner,[](UCanvas* C)
+                if (!ProfileReady) Feed.Paint(Owner,[](UCanvas* C)
                 {
                     Text(C,TEXT("ПОДПИСКИ"),{64.,68.},64.,750.,Violet,false);
                     static const TCHAR* Names[] = { TEXT("Mandarin"), TEXT("north_star"), TEXT("tyho"), TEXT("sneg") };
@@ -238,7 +346,7 @@ namespace WLGStream
             using namespace WLGChatFilm;
             constexpr int32 Last=UE_ARRAY_COUNT(Offsets)-1;
             if (LastChat<0) LoadChat();
-            const float Time=Flow.T-FWLGPrologue::ReplyAt;
+            const float Time=Flow.SpeechTime()-FWLGPrologue::ReplyAt;
             const bool Playing=Flow.Answer && Flow.PlayingShot();
             const int32 Frame=Playing ? FMath::Clamp(FMath::FloorToInt(Time*FPS),0,Last) : (Flow.Answer ? Last : 0);
             // Match the room's exposure only while both surfaces show the
@@ -314,3 +422,141 @@ namespace WLGStream
         }
     };
 }
+
+// The label is a physical key legend. Localise the action separately.
+// Centre is in screen pixels. All keys are 40 units high including the lip.
+struct FWLGKeycap
+{
+    static constexpr double SpaceWidth=106., Height=40.;
+
+    static void Draw(UCanvas* C,FVector2D Centre,double Scale,double Width,const TCHAR* Label,bool Ready=false)
+    {
+        Paint(C,Centre,Scale,Width,Label,false,Ready);
+    }
+
+    // Dialogue is an optional shortcut. Leave the key face transparent
+    // and draw a fine rim with a low-contrast shadow for snowy scenes.
+    static void DialogueSpace(UCanvas* C,FVector2D Centre,double Scale)
+    {
+        if (!C || !C->Canvas || Scale<=0.) return;
+        using Point=FVector2D;
+        const double Stroke=FMath::Max(1.,1.1*Scale);
+        const FLinearColor Light(.83f,.92f,1.f,.64f), Shade(.008f,.018f,.035f,.46f);
+        // K2_DrawLine forces opaque alpha. Batch translucent strips instead.
+        TArray<FCanvasUVTri> Faces;
+        Faces.Reserve(108);
+        auto Line=[&](Point A,Point B)
+        {
+            A=Centre+A*Scale;
+            B=Centre+B*Scale;
+            const Point Perp=Point(A.Y-B.Y,B.X-A.X).GetSafeNormal()*(Stroke*.5);
+            auto Face=[&](Point U,Point V0,Point W,FLinearColor Ink)
+            {
+                auto& T=Faces.AddDefaulted_GetRef();
+                T.V0_Pos=U; T.V1_Pos=V0; T.V2_Pos=W;
+                T.V0_Color=T.V1_Color=T.V2_Color=Ink;
+            };
+            for (int I : {1,0})
+            {
+                const Point D(0.,I);
+                const FLinearColor Ink=I ? Shade : Light;
+                Face(A+D-Perp,A+D+Perp,B+D+Perp,Ink);
+                Face(A+D-Perp,B+D+Perp,B+D-Perp,Ink);
+            }
+        };
+        constexpr double R=6., X=SpaceWidth*.5-R, Y=Height*.5-R;
+        Point Previous(-X,-Y-R);
+        for (int I=0;I<4;++I)
+        {
+            const Point Corner(I<2 ? X : -X,I==0 || I==3 ? -Y : Y);
+            for (int J=0;J<=5;++J)
+            {
+                const double Angle=.5*UE_DOUBLE_PI*(I-1+J*.2);
+                const Point Next=Corner+Point(FMath::Cos(Angle),FMath::Sin(Angle))*R;
+                Line(Previous,Next);
+                Previous=Next;
+            }
+        }
+        Line({-23.,7.},{-23.,11.});
+        Line({-23.,11.},{23.,11.});
+        Line({23.,11.},{23.,7.});
+        FWLGIceRim::Paint(C,MoveTemp(Faces));
+        WLGStream::RawText(C,TEXT("SPACE"),Centre-Point(0.,4.*Scale),18.*Scale,
+                           (SpaceWidth-10.)*Scale,FLinearColor(.87f,.94f,1.f,.87f),true,false,true);
+    }
+
+    static void Space(UCanvas* C,FVector2D Centre,double Scale,bool Ready=false)
+    {
+        Paint(C,Centre,Scale,SpaceWidth,TEXT("SPACE"),true,Ready);
+    }
+
+private:
+    using V=FVector2D;
+    using Color=FLinearColor;
+    static Color Ink(uint32 RGB)
+    {
+        return Color::FromSRGBColor(FColor(uint8(RGB>>16),uint8(RGB>>8),uint8(RGB)));
+    }
+
+    static void Paint(UCanvas* C,V Centre,double K,double Width,const TCHAR* Label,bool Bar,bool Ready)
+    {
+        if (!C || !C->Canvas || !Label || K<=0. || Width<18.) return;
+        TArray<FCanvasUVTri> Faces;
+        Faces.Reserve(Bar ? 528 : 312);
+        auto Face=[&](V A,V B,V D,Color I,Color J,Color L)
+        {
+            auto& Tri=Faces.AddDefaulted_GetRef();
+            Tri.V0_Pos=Centre+A*K; Tri.V0_Color=I;
+            Tri.V1_Pos=Centre+B*K; Tri.V1_Color=J;
+            Tri.V2_Pos=Centre+D*K; Tri.V2_Color=L;
+        };
+        // One continuous translucent fringe. Its width is in pixels, so the
+        // small dialogue key and the full-size movement keys stay equally crisp.
+        auto Layer=[&](V Mid,double W,double H,double R,Color Top,Color Low)
+        {
+            const double AA=FMath::Min(.62/K,.92*R);
+            const int N=FMath::Clamp(FMath::CeilToInt(2.5*FMath::Sqrt(R*K)),4,12);
+            const int Count=4*(N+1);
+            const Color Core=FMath::Lerp(Top,Low,.5f);
+            V Prev=Mid,Outer=Mid;
+            Color Last=Core;
+            for (int I=0;I<=Count;++I)
+            {
+                const int Index=I%Count, Corner=Index/(N+1);
+                const double Angle=.5*UE_DOUBLE_PI*(Corner-1+double(Index%(N+1))/N);
+                const V Normal(FMath::Cos(Angle),FMath::Sin(Angle));
+                const V Pivot=Mid+V((Corner<2 ? 1. : -1.)*(W*.5-R),
+                    (Corner==0 || Corner==3 ? -1. : 1.)*(H*.5-R));
+                const V Here=Pivot+Normal*(R-AA),Far=Pivot+Normal*(R+AA);
+                const Color Edge=FMath::Lerp(Top,Low,float(.5+(Here.Y-Mid.Y)/H));
+                if (I)
+                {
+                    Color ClearA=Last,ClearB=Edge;
+                    ClearA.A=ClearB.A=0.f;
+                    Face(Mid,Prev,Here,Core,Last,Edge);
+                    Face(Prev,Outer,Far,Last,ClearA,ClearB);
+                    Face(Prev,Far,Here,Last,ClearB,Edge);
+                }
+                Prev=Here; Outer=Far; Last=Edge;
+            }
+        };
+        // A matte face and a recessed lower edge. Keep the lettering dark
+        // enough that RawText does not add a second, displaced shadow.
+        Layer({0.,0.},Width,Height,7.,Ink(0xa6a198),Ink(Ready ? 0x916238 : 0x877967));
+        Layer({0.,-1.6},Width,Height-3.2,7.,
+            Ink(Ready ? 0xffe6aa : 0xfffcf4),Ink(Ready ? 0xf2bc70 : 0xe2d7c3));
+        const Color Letter=Ink(0x28251f);
+        if (Bar)
+        {
+            // Draw the spacebar engraving rather than relying on a font's
+            // optional open-box glyph. The sides meet the baseline at its ends.
+            const double Stroke=FMath::Max(1.8,1.2/K);
+            Layer({0.,10.},54.+Stroke,Stroke,Stroke*.5,Letter,Letter);
+            for (double Side:{-1.,1.})
+                Layer({27.*Side,8.},Stroke,4.+Stroke,Stroke*.5,Letter,Letter);
+        }
+        FWLGIceRim::Paint(C,MoveTemp(Faces));
+        WLGStream::RawText(C,Label,Centre+V(0.,Bar ? -5. : -1.6)*K,
+            (Bar ? 17.5 : 21.)*K,(Width-10.)*K,Letter);
+    }
+};

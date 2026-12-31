@@ -22,7 +22,7 @@ class EntranceTest(unittest.TestCase):
         stream = (HERE / 'WLGStream.h').read_text(encoding='utf-8')
         desk = stream[stream.index('inline const FVector DeskBase'):stream.index('inline const FLinearColor Ink')]
         points = entrance[entrance.index('inline static const FVector FireStart'):entrance.index('FVector Anchor')]
-        reach = entrance[entrance.index('bool InReach('):entrance.index('void ObserveGlobe(')]
+        reach = entrance[entrance.index('bool InReach('):entrance.index('bool Seated=false, SofaPrompt=')]
         code = r"""
 #include "WLGPrologue.h"
 #include <cassert>
@@ -191,6 +191,107 @@ int main() {
         run = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
         run(code.replace("WLGPrologue.h", (HERE / "WLGPrologue.h").as_posix()))
 
+    @unittest.skipUnless(shutil.which("clang++") or shutil.which("cl"), "requires C++20")
+    def test_speech_follows_one_press_without_seeking_the_camera(self):
+        # Exercise the actual recorded line mapping, captions and dispatch.
+        entry = (HERE / 'WLGEntrance.h').read_text(encoding='utf-8')
+        speech = entry[entry.index('    void Speak('):entry.index('    const TCHAR* Hint()')]
+        dispatch = entry[entry.index('        if (Flow.Line()==ELine::Gift'):entry.index('        if (Previous==Flow.Beat)')]
+        code = r"""
+#include "WLGPrologue.h"
+#include <cassert>
+#include <cmath>
+#include <string>
+using TCHAR=char;
+using int32=int;
+using ELine=FWLGPrologue::ELine;
+using EBeat=FWLGPrologue::EBeat;
+#define TEXT(x) x
+#define UE_LOG(...)
+struct UWorld {};
+namespace WLGSoundMix { enum {Voice}; }
+namespace WLGRecordings {
+    int clip, starts;
+    bool Say(UWorld*,int id){clip=id; ++starts; return true;}
+    bool Play(UWorld* w,std::string id,int) {
+        return Say(w,id=="VO_04b" ? 404 : id=="VO_02b" ? 402 : -1);
+    }
+}
+struct Scene {
+    FWLGPrologue Flow;
+    int gifts=0;
+    struct {
+        void Murmur(UWorld*,float,int){assert(false);}
+        void Chime(UWorld*){assert(false);}
+        void Glass(UWorld*){++replies;}
+        int replies=0;
+    } Foley;
+    void Welcome(bool){++gifts;}
+    /* speech */
+    void step(float dt, bool skip=false) {
+        UWorld* World=nullptr;
+        const bool Answer=Flow.Answer;
+        const auto Before=Flow.Line();
+        if (skip) {
+            WLGRecordings::clip=0; // previous voice faded by WLGWinter
+            auto t=Flow.T;
+            Flow.Advance();
+            assert(Flow.T==t);
+        }
+        Flow.Tick(dt,{});
+        /* dispatch */
+    }
+    void press(float dt,ELine next,int expected) {
+        int count=WLGRecordings::starts;
+        std::string before=Caption();
+        assert(!before.empty());
+        step(dt,true);
+        assert(Flow.Line()==next && before!=Caption());
+        assert(WLGRecordings::clip==expected);
+        assert(WLGRecordings::starts==count+(expected!=0));
+    }
+};
+int main(){
+    using B=EBeat;
+    using L=ELine;
+    for (float dt: {.1f, 1.f/24, 1.f/60, 1.f/144}) {
+        Scene s;
+        auto& p=s.Flow;
+        p.To(B::Broadcast); p.T=p.WarnAt;
+        s.press(dt,L::Bots,4);
+        assert(s.Foley.replies==1 && p.Answer && p.T<1.21f);
+        s.press(dt,L::Funny,404);
+        s.press(dt,L::Bye,5);
+        s.press(dt,L::None,0);
+        assert(s.Foley.replies==1 && p.T<1.51f);
+        for(int i=0;i<8/dt && p.PlayingShot();++i) s.step(dt);
+        assert(p.Beat==B::Radio && !p.HasRadio);
+        p.To(B::Meeting);
+        s.press(dt,L::Chorus,7);
+        s.press(dt,L::Recognized,8);
+        s.press(dt,L::Mill,9);
+        s.press(dt,L::Gift,10);
+        float gloveStart=p.T;
+        s.press(dt,L::Mittens,11);
+        s.press(dt,L::Together,12);
+        s.press(dt,L::None,0);
+        assert(p.ClearingTime()<1.f && s.gifts==1);
+        for(int i=0;i<13/dt && p.Active();++i) {
+            const float a=p.ClearingTime();
+            if (a>=p.HitchAt) assert(p.T-gloveStart>=5.16f);
+            s.step(dt);
+            const float b=p.ClearingTime();
+            assert(b>=a && (a<p.HitchAt || b-a<dt+.001f));
+            assert(p.Line()==L::None);
+        }
+        assert(!p.Active() && s.gifts==1 && !p.HasNet);
+    }
+}
+"""
+        run = runpy.run_path(str(HERE / "test_hands.py"))["run_cpp"]
+        run(code.replace("WLGPrologue.h", (HERE / "WLGPrologue.h").as_posix())
+                .replace("/* speech */", speech).replace("/* dispatch */", dispatch))
+
     def test_portal_and_dryer_framing(self):
         doc = runpy.run_path(str(HERE/'build_story.py'))['layout']()
         portal = doc['waypoints']['portal']
@@ -264,7 +365,7 @@ int main(){
         self.assertNotIn('Foley.Murmur', speech)
         self.assertEqual(source.count('Foley.Glass(World)'),1)
         self.assertIn('if (!Answer && Flow.Answer) Foley.Glass(World)',source)
-        lines = ('Пора сходить за дровами в «Пятёрочку».', 'Чат, я за дровами отойду.',
+        lines = ('Пора сходить за дровами в «Десяточку».', 'Чат, я за дровами отойду.',
                  'Чёрт, опять боты сидят.', 'Очень смешно, чат…', 'Ладно, сидите, скоро вернусь.')
         self.assertEqual(sorted(map(source.index, lines)), list(map(source.index, lines)))
         self.assertNotIn('В чате   •',source)
@@ -290,8 +391,8 @@ int main(){
 
     def test_chat_after_warning(self):
         stream = (HERE / 'WLGStream.h').read_text(encoding='utf-8')
-        self.assertNotIn('Text(', stream.split('void UpdateChat(')[1])
-        self.assertIn('Flow.T-FWLGPrologue::ReplyAt', stream)
+        self.assertNotIn('Text(', stream.split('void UpdateChat(')[1].split('\n        }', 1)[0])
+        self.assertIn('Flow.SpeechTime()-FWLGPrologue::ReplyAt', stream)
         with (HERE.parents[1] / 'Tools/ChatFilm/messages.csv').open(encoding='utf-8-sig', newline='') as f:
             chat = list(csv.DictReader(f))
         self.assertTrue(all(None not in row for row in chat))

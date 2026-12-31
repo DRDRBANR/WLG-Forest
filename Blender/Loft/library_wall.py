@@ -1,6 +1,7 @@
 """The corner library next to the TV. Local axes run along and out of a shelf."""
 from math import cos, sin, tau
 from random import Random
+import loft_details as details
 
 
 class _Case:
@@ -85,6 +86,12 @@ def _books(c, x, z, count, seed):
             c.box(ink, (x, front, z+off), (w-.13, .15, .41))
         if rng.random() < .64:
             c.box(ink, (x, front, z+h*.69), (w-.7, .16, 2.6))
+        if i % 4 == 1:
+            # One exposed ribbon end and a pair of gilded spine ornaments.
+            c.box('Wine', (x+.4, front-1, z+h+.15), (.73, 2.46, .14))
+            c.box('Wine', (x+.4, front+.18, z+h-1.75), (.73, .19, 3.78))
+            for dz in (5., h*.49):
+                c.ball(ink, (x, front+.09, z+dz), (.6, .13, .69), n=6)
         x += w/2 + .14
 
 
@@ -110,25 +117,18 @@ def _archive(c, x, z, color='Teal'):
 
 
 def _vase(c, x, z, mat, s=1):
-    steps = [(0, 5.8), (1.3, 5.95), (6.7, 8.5), (10.4, 8.95), (14.1, 8.2),
-             (17.2, 6), (19.8, 3.25), (22, 2.82), (27, 3.24), (27, 2.65), (23, 2.53)]
-    n = 16
-    v = [(x+r*s*cos(i*tau/n), 30+r*s*sin(i*tau/n), z+t*s)
-         for t, r in steps for i in range(n)]
-    f = []
-    for i in range(n):
-        j = (i+1)%n
-        for k in range(0, n*(len(steps)-1), n):
-            f.append((i+k, j+k, j+k+n, i+k+n))
-    c.mesh(mat, v, f, True)
-    for t, r in ((10.4, 9.02), (26.4, 3.31)):
-        c.pipe('Brass', (x, 30, z+t*s), (x, 30, z+(t+.51)*s), r*s, n)
+    profile = [(0,5.6),(.6,5.98),(1.2,5.87),(6.7,8.5),(10.1,8.95),(10.71,8.95),
+               (14.1,8.2),(17.2,6),(19.8,3.25),(22,2.82),(26.2,3.27),(26.88,3.44),
+               (27.13,3.25),(27.11,2.63),(26.84,2.51),(21.83,2.13),(19.31,2.76),
+               (16,6.12),(10.51,8.27),(6.8,7.88),(1.33,5.28)]
+    details.vessel(c, x, 30, z, mat, [(h*s,r*s) for h,r in profile],
+                   bands={1:'Brass',4:'Brass',11:'Brass',12:'Brass'})
 
 
 def _plant(c, x, z, mat):
-    c.pipe(mat, (x, 29, z), (x, 29, z+10), 8.2, 16)
-    c.pipe(mat, (x, 29, z+9), (x, 29, z+11.7), 8.88, 16)
-    c.pipe('Walnut', (x, 29, z+11.64), (x, 29, z+11.94), 8.09, 16)
+    details.vessel(c, x, 29, z, mat, [(0,6.72),(.46,7.47),(1.03,7.65),(1.36,7.34),
+                   (8.95,8.37),(9.25,8.97),(11.3,8.99),(11.82,8.67),(11.82,7.91),
+                   (11.52,7.76),(11.03,7.64)], bands={2:'Brass',6:'Brass',9:'Walnut'})
     # Curved leaves folded over a central vein, visible from both sides.
     for i in range(15):
         phi = i*2.399
@@ -159,6 +159,15 @@ def _duck(c, x, z):
     c.ball('Brass', (x+12.1, 31, z+14.), (5., 2.32, 1.4))
     c.ball('Graphite', (x+8.7, 35., z+15.9), (.55, .55, .55), 7)
     c.ball('Brass', (x-2.5, 35, z+7.3), (8.5, 2.4, 3.79))
+    # Inlaid lines on the carved wing and bill, with a matching eye on the reverse.
+    c.ball('Graphite', (x+8.7, 27., z+15.9), (.55, .55, .55), 7)
+    for side in (-1, 1):
+        c.pipe('Walnut', (x+11.5,31+side*2.31,z+14),
+               (x+16.35,31+side*1.1,z+13.82), .14, 6)
+    for i in range(3):
+        c.pipe('Walnut', (x-8+i,36.73,z+7.24-i*.68),
+               (x-1+i,37.31,z+8.08-i*.74), .16, 6)
+    c.box('Brass', (x,37.55,z+1), (12,.23,1.42), .1)
 
 
 def _print(c, x, z, night):
@@ -204,7 +213,11 @@ def _radio(c, x, z):
     c.box('Amber', (x+11, 41.99, z+14.8), (14, .3, 5.3))
     for i in range(12):
         c.box('Piping', (x+5+1.06*i, 42.31, z+15.6), (.24, .39, 1.4+i%3*.56))
+    c.box('Wine', (x+12.65, 42.64, z+14.8), (.23, .21, 4.93))
+    for row in range(6):
+        c.box('Walnut', (x-8.8, 42.23, z+5+row*2.4), (21.5, .2, .36))
     for dx in (7, 15):
+        c.box('Cream', (x+dx, 44.45, z+8.87), (.43, .23, 1.76))
         c.pipe('Brass', (x+dx, 41.9, z+7.6), (x+dx, 44, z+7.6), 2.7, 16)
         c.pipe('Graphite', (x+dx, 44, z+7.6), (x+dx, 44.4, z+7.6), 2.29, 16)
 

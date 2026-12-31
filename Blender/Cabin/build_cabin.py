@@ -7,12 +7,17 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'Loft'))
 from geometry import Model, ATLAS, SURFACE, unit
 import interior
+import cabin_decor as decor
 
 QA=HERE.parents[1]/'Local/CabinQA'
 rng=random.Random(3107)
 SURFACE.update({
     # Keep the original embers and porch berries independent of the loft neon.
     'Crimson':('f84226',.28,0,(1.,.075,.012)),
+    'Rafter':('d9cbb9',.64),
+    'Mantle':('fff0be',.41,0,(1.,.56,.19),4.6),
+    'Cinder':('ff8130',.72,0,(1.,.129,.018),3.7),
+    'Floor':('ffffff',.72), 'Rug':('ffffff',.94), 'DoorPlank':('e2d7c6',.63),
     'Timber':('b99677',.86), 'Sapwood':('d9b990',.75), 'Heartwood':('95724d',.87),
     'Resin':('785039',.78), 'Sash':('284949',.53), 'Ice':('c3d6e0',.29,.15),
     'Powder':('e4edf5',.84), 'Needles':('184337',.75), 'Frost':('acc3d4',.85),
@@ -27,7 +32,9 @@ def log(m,p,q,r,mat='Timber',ends=True,n=16):
     w=np.cross(d,v)
     verts,uv,faces=[],[],[]
     phase=rng.random()*tau
-    s=rng.uniform(.02,.07)
+    # A short window return should not squeeze a whole tree into one metre.
+    span=min(.94,np.linalg.norm(b-a)/975.)
+    s=rng.uniform(.02,.98-span)
     j=rng.uniform(.01,.53)
     for k in range(5):
         ctr=a+(b-a)*k/4
@@ -35,7 +42,7 @@ def log(m,p,q,r,mat='Timber',ends=True,n=16):
             t=tau*i/n
             rad=r*(1+.024*sin(t*3+phase)+.013*sin(t*5+phase+.3*k)+.009*cos(3*k+t))
             verts.append(ctr+rad*(cos(t)*w+sin(t)*v))
-            uv.append((s+.89*k/4,j+.45*i/n))
+            uv.append((s+span*k/4,j+.45*i/n))
             h=k*(n+1)+i
             if i<n and k<4: faces.append((h,h+n+1,h+n+2,h+1))
     m.mesh(mat,verts,faces,True,uv)
@@ -81,12 +88,8 @@ def walls(m):
             z=298+21*i
             log(m,(x,-y,z),(x,y,z),13.3,ends=False)
         B('Walnut',(x,0,286),(22,709,12),.65)
-    B('Bark',(0,0,-12),(856,720,19),.5)
-    for i in range(40):
-        y=-351+18*i
-        cut=rng.uniform(-241,247)
-        for a,b in [(-425,cut),(cut,425)]:
-            B('Oak',((a+b)*.5,y,-1.62),(b-a-.15,17.93,3.24),.135)
+    decor.floor(m,rng)
+    interior.advance_grain(m,80)  # Keep the timber on the unaffected props.
     for d in (-1,1):
         B('Walnut',(0,d*341,6),(818,5,12),.4)
         B('Walnut',(-405,d*172,6),(5,337,12),.4)
@@ -97,44 +100,127 @@ def walls(m):
         for z in (14,198): B('Graphite',(420,y,z),(42,17,7),.38)
     B('Rafter',(420,0,222),(44,186,16),1.2)
     B('Brass',(420,0,.62),(35,155,1.3),.3)
-    # Open leaf held against the right-hand porch stop. No blocker in the doorway.
-    for i in range(9): B('Rafter',(446+16.2*i,92,104),(16.12,8,207),.6)
-    for z in (26,172):
-        B('Walnut',(511,86,z),(144,6,14),.4)
-        B('Graphite',(483,82,z),(91,2,6),.5)
-        for x in (446,465,489,516): m.ball('Steel',(x,80.8,z),(1.2,.6,1.2),8)
-    m.tube('Brass',(563,88,102),(563,75,102),2)
-    m.tube('Brass',(563,75,102),(545,75,102),1.6)
-    for i in range(9):
-        x=449+i*15
-        B('Walnut',(x,86,33+16*i),(20,4,8),.32,tilt=45)
+    # The moving front door is owned by the game. Keep the sill and frame.
+    interior.advance_grain(m,20)
     for d in (-1,1):
         window(m,(420,217*d),True,124)
         window(m,(60,d*355),False,210)
 
 def window(m,pos,front,width):
     x,y=pos
+    half=width*.5
     d=1 if front or y>0 else -1
+    def point(l,t,z):
+        return (x+d*t,y+l,z) if front else (x+l,y+d*t,z)
     def box(mat,l,t,z,w,h,b,bevel=.22):
-        p=(x+d*t,y+l,z) if front else (x+l,y+d*t,z)
-        m.box(mat,p,(h,w,b) if front else (w,h,b),bevel)
+        m.box(mat,point(l,t,z),(h,w,b) if front else (w,h,b),bevel)
+
+    # Keep the glass, mullions and sill in the original order for the grain
+    # atlas and the six window interactions. Butt the jambs into the rails.
     for q in (-1,1):
-        box('Walnut',q*width/2,0,156,12,39,127,.56)
-        box('Sash',q*width/2,20,156,16,6,140,.63)
-        box('Cream',q*width/2,24,156,2,2,131)
-        for z in (99,214):
-            box('Brass',q*width/2,24.8,z,4,2,4)
+        box('Walnut',q*half,0,156.5,12,38.8,108.6,.56)
     for z in (97,216):
         box('Walnut',0,0,z,width+15,39,11,.58)
-        box('Sash',0,20,z,width+28,7,13,.4)
     box('Oak',0,2,96,width+32,54,6,.45)
-    box('Powder',0,23,100,width+18,15,4,1.53)
-    box('Powder',0,22,225,width+23,12,5,1.8)
     box('Pane',0,0,156,width-8,.55,113,0)
     for i in range(1,2 if front else 4):
         box('Walnut',width*(i/(2 if front else 4)-.5),0,156,4.3,9,119)
     box('Walnut',0,0,165,width,8,4.3)
     for z in (104,210): box('Frost',0,1,z,width-10,2,3)
+
+    grain=m.rng.getstate()
+    def relief(mat,verts,faces,smooth=False):
+        # Local axes run along the glass, out of the cabin, then up.
+        if front or d<0: faces=[f[::-1] for f in faces]
+        m.mesh(mat,[point(*v) for v in verts],faces,smooth)
+    def sweep(mat,rings,smooth=False):
+        n=len(rings[0])
+        last=(len(rings)-1)*n
+        faces=[(i+j,i+(j+1)%n,i+n+(j+1)%n,i+n+j)
+               for i in range(0,last,n) for j in range(n)]
+        faces.extend([tuple(reversed(range(n))),tuple(range(last,last+n))])
+        relief(mat,[p for ring in rings for p in ring],faces,smooth)
+    def board(mat,profile,back,face,b):
+        # Saw the silhouette through the board, then plane both front edges.
+        sweep(mat,[[(l,back,lo),(l,face-b,lo),(l,face,lo+b),
+                    (l,face,hi-b),(l,face-b,hi),(l,back,hi)] for l,lo,hi in profile])
+    def petal(mat,l,t,z,a,length,rise,thick):
+        # Four shallow chisel facets meet on a ridge, embedded in the paint.
+        u,v=cos(a),sin(a)
+        p=[(l+u*i-v*j,t,z+v*i+u*j) for i,j in
+           ((length,0),(0,-rise),(-length,0),(0,rise))]
+        p.append((l+.14*u*length,t+thick,z+.14*v*length))
+        f=[(i,(i+1)%4,4) for i in range(4)]+[(3,2,1,0)]
+        relief(mat,p,f if thick>0 else [face[::-1] for face in f])
+    def rose(t,z,r,side):
+        for i in range(8):
+            a=i*pi/4
+            k=r*(.78 if i%2 else 1.)
+            petal('Sapwood' if i%2 else 'Cream',.58*k*cos(a),t,z+.58*k*sin(a),
+                  a,k*.46,k*.19,side*.19*r)
+        m.tube('Brass',point(0,t,z),point(0,t+side*.17*r,z),r*.155,8)
+
+    # Scalloped brow and a narrower, undercut apron. The centre and corner
+    # carvings keep their scale on the wider side windows.
+    edge=half+15
+    arc=[(0,236.),(6,234.7),(14,230.1),(24,226.6),(.6*edge,224.1),
+         (edge-21,225.7),(edge-12,228.),(edge-7,226.3),(edge,224.8)]
+    arc=[(-l,z) for l,z in arc[:0:-1]]+arc
+    board('Walnut',[(l,209.6,h) for l,h in arc],14.1,23.2,.72)
+    board('Sash',[(l,211.5,h-2.3) for l,h in arc[1:-1]],23.,24.1,.24)
+    board('Oak',[(l,h-.85,h+1.55) for l,h in arc],13.8,27.3,.51)
+    rose(24.,221.4,8.25,1)
+    foot=[(0,81.7),(9,85.6),(23,87.6),(.58*edge,86.8),
+          (half-10,83.5),(half-5,79.8),(half+1,75.2),(half+6,81.2),(half+9,89.)]
+    foot=[(-l,z) for l,z in foot[:0:-1]]+foot
+    board('Rafter',[(l,h,93.65) for l,h in foot],14.,21.,.55)
+    box('Sash',0,21.1,91.4,width+15,2.1,2.9,.51)
+    for q in (-1,1):
+        l=q*(half+1.)
+        box('Oak',l,19.5,154.3,18,6.6,110.8,.66)
+        box('Sash',l,23.1,154.4,12.6,2.,108.6,.47)
+        box('Sapwood',l+q*7.5,22.94,154.5,1.28,1.52,108.,.38)
+        # A restrained spruce sprig on each stile, with a matching drop below.
+        petal('Sapwood',l,24.,147.,pi*.5,36.,1.16,1.12)
+        for k in range(3):
+            for s in (-1,1):
+                petal('Cream',l+2.67*s,24.,173.+6.2*k,pi*.5-.51*s,4.6,1.3,1.08)
+        petal('Sapwood',l,24.,192.,pi*.5,6.2,1.7,1.14)
+        petal('Sash',l,20.8,84.,pi*.5,6.6,3.8,1.55)
+        for z in (106.,203.):
+            m.tube('Brass',point(l,23.9,z),point(l,24.8,z),1.18,8)
+        for k in range(2 if front else 3):
+            petal('Sapwood',q*(19.+13*k),24.,219.1-.85*k,-.10*q,6.55,1.22,1.)
+        # The room side has an unpainted reveal with a narrow green bead.
+        box('Oak',l,-18.95,156.,13.,5.3,108.,.69)
+        box('Sash',l-q*3.1,-21.6,156.,1.65,1.56,106.9,.34)
+    box('Oak',0,-19.2,216.,width+20,5.9,12.4,.74)
+    box('Sash',0,-22.3,216.,width+16,1.8,8.4,.44)
+    rose(-23.1,216.,3.85,-1)
+    m.rng.setstate(grain)  # No change to subsequent timber or furniture UVs.
+
+    # A thin, uneven drift follows the high side of the moulding. Split the
+    # lower patch around the porch rail; leave some of the oak sill exposed.
+    def snow(a,b,top,depth):
+        rings=[]
+        cuts=set(np.linspace(a,b,13))
+        if top: cuts.update(l for l,_ in arc if a<l<b)
+        for l in sorted(cuts):
+            u=(l-a)/(b-a)
+            w=.08+.92*sin(pi*u)**.43
+            h=depth*w*(.91+.12*sin(7*u+y)+.07*cos(.17*l))
+            z=float(np.interp(l,*zip(*arc)))+1.22 if top else 98.72
+            t=(22.4 if top else 24.)+.43*sin(.2*l+y)
+            rings.append([(l,t+w*j,z+h*k) for j,k in
+                          ((-6.,-.08),(5.,-.08),(6.,.27),(4.1,.81),(.5,1.),(-4.,.78),(-6.5,.32))])
+        sweep('Powder',rings,True)
+    snow(-edge+3.,edge-2.,True,3.1 if front else 4.5)
+    if front:
+        sign=1 if y>0 else -1
+        for a,b in ((-half+4,21.),(41.,half-3)):
+            snow(*sorted((a*sign,b*sign)),False,3.12)
+    else:
+        snow(-half+5.,half-8.,False,3.4)
 
 def roof(m):
     B,T=m.box,m.tube
@@ -177,19 +263,13 @@ def roof(m):
 
 def lantern(m,p):
     x,y,z=p
-    m.tube('Amber',(x,y,z-8),(x,y,z+8),6.4,8)
-    for s in (-1,1): m.tube('Graphite',(x,y,z+s*8-1.6),(x,y,z+s*8+1.6),9.2,8)
-    for k in range(4):
-        t=tau*(k+.5)/4
-        a,b=x+6.6*cos(t),y+6.6*sin(t)
-        m.tube('Graphite',(a,b,z-8),(a,b,z+8),.76,6)
-    m.ball('Graphite',(x,y,z+10),(9,9,3),8)
-    m.tube('Brass',(x,y,z+10),(x,y,z+13),2.3)
+    decor.lantern(m,x,y,z-15.,suspended=True)
+
 
 def porch(m):
     B,T=m.box,m.tube
     B('Walnut',(500,0,-12),(160,544,20))
-    for i in range(9): B('Rafter',(429+18*i,0,-1.9),(17.9,548,3.8),.36)
+    for i in range(9): B('Rafter',(445.5+16*i,0,-1.9),(15.9,548,3.8),.36)
     for j in range(2):
         x=610+j*44
         z=-8-j*8
@@ -218,32 +298,60 @@ def porch(m):
         for j in range(17):
             y=d*rng.uniform(148,369)
             m.ball('Powder',(551+rng.uniform(-34,28),y,-21),(36,rng.uniform(20,46),rng.uniform(20,33)),10)
-    # Hanging fir swag above the door with small amber bulbs, berries and cones.
-    for k in range(45):
-        y=k*6-132
-        z=263-19*sin(pi*k/44)**2
-        if k: T('Bark',last,(446,y,z),1.2,6)
-        last=(446,y,z)
-        for j in range(4):
-            leaf=(451+rng.uniform(-3,4),y+rng.uniform(-11,11),z+rng.uniform(-10,6))
-            T('Needles' if j%2 else 'Leaf',last,leaf,2.1,5)
-        if k%4==0: m.ball('Crimson' if k%8 else 'Amber',(454,y,z-3),(2.7,2.7,2.7),10)
+    import cabin_garland
+    cabin_garland.garland(m)
     interior.advance_grain(m,2)  # Former porch skids.
+
+def split_grain(model):
+    # The walking door and computer use engine cubes with full 0..1 UVs.
+    # Convert the shell and WC leaf to the very same single-species maps.
+    # The engraved jamb, notched crescent and upholstery keep the atlas.
+    for (_,mat),parts in model.parts.items():
+        if mat in ('Oak','Walnut','Rafter'):
+            for vertices,_ in parts:
+                vertices[:,6:8]=2.*vertices[:,6:8]-ATLAS[mat]
+                if not ((vertices[:,6:8]>=0.) & (vertices[:,6:8]<=1.)).all():
+                    raise ValueError('Cabin grain outside swatch: '+mat)
+
 
 def make():
     m=Model()
     for name,fn in [('Log_shell',walls),('Pitched_roof',roof),('Porch',porch),('Interior',interior.make)]:
         m.layer=name
         fn(m)
-    params=dict(scene='Cabin',plan=False,images=[HERE/'T_Cabin_Timber.png',HERE.parent/'Loft/T_Loft_Grain.png'],
-                bindings={'Timber':0, **dict.fromkeys(ATLAS,1)},glass='Pane')
-    m.write(HERE/'SM_WLG_Cabin.glb',**params)
+    from PIL import Image
+    from tempfile import TemporaryDirectory
     QA.mkdir(exist_ok=True,parents=True)
-    m.write(QA/'Layers.glb',layered=True,**params)
+    grain=HERE.parent/'Loft/T_Loft_Grain.png'
     leaf=Model()
     interior.door(leaf)
-    leaf.write(HERE/'SM_WLG_CabinDoor.glb',scene='CabinDoor',plan=False,
-               images=[HERE.parent/'Loft/T_Loft_Grain.png'], bindings=dict.fromkeys(ATLAS,0))
+    # The upper logs get shorter in steps under a straight roof. A solid
+    # infill buried inside the rear gable closes the sawtooth gaps.
+    m.layer='Log_shell'
+    contour=[(-346,284),(346,284),(346,290),(0,417),(-346,290)]
+    points=[(x,y,z) for x in (-420,-424) for y,z in contour]
+    faces=[(0,1,2,3,4),(9,8,7,6,5)]
+    for i in range(5):
+        j=(i+1)%5
+        faces.append((i,i+5,j+5,j))
+    m.mesh('Walnut',points,faces,False)
+    split_grain(m)
+    split_grain(leaf)
+    with TemporaryDirectory(dir=QA) as scratch:
+        oak,walnut=(Path(scratch)/('T_Cabin_'+key+'.png') for key in ('Oak','Walnut'))
+        with Image.open(grain) as atlas:
+            w,h=atlas.width//2,atlas.height//2
+            for key,output in (('Oak',oak),('Walnut',walnut)):
+                i,j=ATLAS[key]
+                # Drop the old atlas gutters, including neighbouring texels.
+                atlas.crop((i*w+5,j*h+5,(i+1)*w-5,(j+1)*h-5)).save(output)
+        params=dict(scene='Cabin',plan=False,
+                    images=[HERE/'T_Cabin_Timber.png',grain,HERE/'T_Cabin_Floor.png',oak,walnut],
+                    bindings={'Timber':0,'DoorPlank':1,'Floor':2,'Rug':2,'Saddle':1,
+                              'Honey':1,'Oak':3,'Rafter':3,'Walnut':4},glass='Pane')
+        m.write(HERE/'SM_WLG_Cabin.glb',**params)
+        m.write(QA/'Layers.glb',layered=True,**params)
+        leaf.write(HERE/'SM_WLG_CabinDoor.glb',scene='CabinDoor',plan=False,
+                   images=[grain,walnut],bindings={'DoorPlank':0,'Walnut':1})
 
 if __name__=='__main__': make()
-

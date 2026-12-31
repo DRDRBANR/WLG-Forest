@@ -1,8 +1,11 @@
 #pragma once
 #include "WLGContact.h"
+#include "WLGFirewood.h"
+#include "WLGRangerPose.h"
 
 #include "WLGDuckFriend.h"
 #include "WLGSwarm.h"
+#include "WLGWhiteout.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -110,6 +113,7 @@ class FWLGHomeGuests
                     B.UnrotateVector(FVector(0.,0.,Delta-Lift))));
             }
             Rotate(TEXT("spine_01"),FRotator(0.,0.,-10.));
+            WLGRangerPose::Set(Mesh.Get(),WLGRangerPose::EPosture::Home);
         }
 
         void Wave(double Clock,double T,bool Keeper)
@@ -121,7 +125,10 @@ class FWLGHomeGuests
             const double Nod=FMath::SmoothStep(1.05,1.36,Local)-FMath::SmoothStep(1.36,1.8,Local);
             Rotate(TEXT("spine_03"),FRotator(1.8*Lift*Beat,0.,1.15*FMath::Sin(2.4*Clock)));
             Rotate(TEXT("head"),FRotator(-5.*Lift,4.*FMath::Sin(1.7*Clock),6.*Nod+1.4*Beat*Lift));
-            // Juice's right hand holds his wand. Both wave with a free palm.
+            // The ranger greets Denis with a nod. Re-aiming his left
+            // arm here would restore the sitting pose when Lift reaches zero.
+            if (Keeper) { Mesh->MarkRefreshTransformDirty(); return; }
+            // Juice holds the wand on his right and waves with his free hand.
             const FQuat Upper=Aim(TEXT("upperarm_l"),TEXT("lowerarm_l"),{.88,.55,-.06},
                 FQuat::Identity,Lift);
             const FQuat Lower=Aim(TEXT("lowerarm_l"),TEXT("hand_l"),{-.13+.31*Beat,.29,1.},Upper,Lift);
@@ -130,11 +137,12 @@ class FWLGHomeGuests
         }
     };
 
-    static constexpr int32 Count=24;
+    static constexpr int32 Count=FWLGWhiteout::Count;
     FFigure Irina,Juice,Ranger;
     FWLGDuckFriend Bird;
     TWeakObjectPtr<AActor> Stage,Visitors;
     TWeakObjectPtr<UMeshComponent> Guests[Count];
+    FTransform Departure[Count];
     WLGContact::FStream Avoid[Count];
     double LastClock=0.;
     bool Visible=false;
@@ -169,17 +177,18 @@ class FWLGHomeGuests
         L->RegisterComponent();
     }
 
-    template<class T> T* Part()
+    template<class T> T* Part(AActor* Owner=nullptr)
     {
-        auto* C=NewObject<T>(Visitors.Get(),NAME_None,RF_Transient);
-        C->SetupAttachment(Visitors->GetRootComponent());
+        if (!Owner) Owner=Visitors.Get();
+        auto* C=NewObject<T>(Owner,NAME_None,RF_Transient);
+        C->SetupAttachment(Owner->GetRootComponent());
         C->SetMobility(EComponentMobility::Movable);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetGenerateOverlapEvents(false);
         C->SetCanEverAffectNavigation(false);
         C->SetCastShadow(false);
         C->SetVisibleInRayTracing(false);
-        Visitors->AddInstanceComponent(C);
+        Owner->AddInstanceComponent(C);
         return C;
     }
 
@@ -195,7 +204,8 @@ class FWLGHomeGuests
         {
             if (I%3==0 && Body && Wave && Wave->GetPlayLength()>0.f)
             {
-                auto* C=Part<USkeletalMeshComponent>();
+                auto* C=Part<USkeletalMeshComponent>(Stage.Get());
+                C->SetVisibility(false);
                 C->SetSkinnedAssetAndUpdate(Body);
                 C->RegisterComponent();
                 C->PlayAnimation(Wave,true);
@@ -205,16 +215,18 @@ class FWLGHomeGuests
             }
             else
             {
-                auto* C=Part<UStaticMeshComponent>();
-                C->SetStaticMesh(I%2 && Violet ? Violet : Gold);
+                auto* C=Part<UStaticMeshComponent>(Stage.Get());
+                C->SetVisibility(false);
+                C->SetStaticMesh(FWLGWhiteout::VioletGuest(I) && Violet ? Violet : Gold);
                 C->RegisterComponent();
                 Guests[I]=C;
             }
         }
     }
 
-    void Mingle(double T,double Clock,APawn* Pawn)
+    void Mingle(double Talk,double Clock,APawn* Pawn)
     {
+        const double T=FMath::Max(0.,Talk-8.91);
         const double Dt=Clock-LastClock;
         LastClock=Clock;
         const FVector Player=Pawn->GetActorLocation()-Floor();
@@ -225,6 +237,10 @@ class FWLGHomeGuests
         {
             UMeshComponent* C=Guests[I].Get();
             if (!C) continue;
+            double Scale;
+            const FVector Wait=FWLGWhiteout::Hall(I,-1.,Clock,Player,Scale);
+            if (Scale<=0.) continue;
+            const double Join=FMath::SmoothStep(6.45,9.78,Talk-.029*I);
             const double Seed=I*2.399963;
             const double A=Clock*(.49+.036*((I*7)%11))+Seed;
             const double B=Clock*(1.17+.083*((I*3)%7))+Seed*1.76;
@@ -255,8 +271,18 @@ class FWLGHomeGuests
             const double Size=(I%3==0 ? 4.9 : 3.8)+.61*FMath::Cos(Seed);
             const FRotator R(7.*FMath::Cos(B),-12.+28.*FMath::Cos(A)+13.*FMath::Sin(B),
                               13.*FMath::Sin(B)+8.*Lift);
-            P=Avoid[I].Divert(P,Player,Pawn->GetVelocity(),Pawn->GetActorRightVector(),Dt,I,Dt>.2);
-            C->SetRelativeTransform(FTransform(R,P,FVector(Size)));
+            if (Join>0.)
+            {
+                P=Avoid[I].Divert(P,Player,Pawn->GetVelocity(),Pawn->GetActorRightVector(),Dt,I,Dt>.2);
+                // Bend around the end of the partition and above the sofa.
+                const FVector Corner(96.+23.*FMath::Cos(Seed),256.+9.*FMath::Sin(Seed),205.);
+                const FVector From=FMath::Lerp(Wait,Corner,FMath::SmoothStep(0.,.28,Join));
+                P=FMath::Lerp(From,P,FMath::SmoothStep(.18,1.,Join))+
+                    FVector(0.,0.,42.*FMath::Sin(UE_DOUBLE_PI*Join));
+            }
+            else P=Wait;
+            C->SetRelativeTransform(FTransform(R,P,FVector(Size*Scale)));
+            if (!C->IsVisible()) C->SetVisibility(true);
         }
     }
 
@@ -285,13 +311,16 @@ class FWLGHomeGuests
     {
         if (!Warming)
         {
+            // The camera cut must not teleport the guests to the stove.
+            for (int I=0;I<Count;++I)
+                if (auto* C=Guests[I].Get()) Departure[I]=C->GetRelativeTransform();
             Warming=true;
             // Both palms out, with the wings continuing to beat.
             Gesture(TEXT("Tow"));
             Fill(Visitors.Get(),{386.,-257.,78.},1.6f,118.f,{1.f,.46f,.19f});
         }
         // Keep the fire visible between two clusters. The guides from
-        // the storm have their own orbit at (379,-215,86).
+        // the storm have their own higher orbit above the cat.
         for (int I=0;I<Count;++I)
         {
             auto* C=Guests[I].Get();
@@ -301,11 +330,16 @@ class FWLGHomeGuests
             const double Side=I%2 ? 1. : -1., Seed=I*2.399963;
             const double A=Seed+T*(1.34+.055*(I%7));
             const double Reach=FMath::Cos(A*.65);
-            const FVector P(406.-11.*Row+4.*Seat+3.*Reach,
-                -235.+Side*(17.+15.*Seat+4.*FMath::Cos(A)+4.*Row),
-                (Row==0 ? 72. : Row==1 ? 46. : 97.)+6.*FMath::Sin(Seed)+3.6*FMath::Sin(A));
+            const FVector P(395.-10.*Row+3.*Seat+3.*Reach,
+                -235.+Side*(17.+15.*Seat+4.*FMath::Cos(A)+4.*Row+31.*Wood.Space()),
+                (Row==0 ? 72. : Row==1 ? 58. : 97.)+6.*FMath::Sin(Seed)+3.6*FMath::Sin(A));
             const FRotator R(4.*Reach-3.*Row,-Side*(26.+13.*Seat+9.*FMath::Sin(A*.62)),6.*FMath::Sin(A));
-            C->SetRelativeTransform(FTransform(R,P,FVector((Row==0 ? 6.7 : 4.1)+.57*FMath::Cos(Seed))));
+            const FTransform Goal(R,P,FVector((Row==0 ? 6.7 : 4.1)+.57*FMath::Cos(Seed)));
+            const double U=FMath::SmoothStep(0.,3.59,T-.036*I);
+            FTransform Flight;
+            Flight.Blend(Departure[I],Goal,U);
+            Flight.AddToTranslation(FVector(0.,0.,112.*FMath::Sin(UE_DOUBLE_PI*U)));
+            C->SetRelativeTransform(Flight);
         }
     }
 
@@ -329,6 +363,7 @@ class FWLGHomeGuests
     }
 
 public:
+    FWLGFirewood Wood;
     static FVector Theatre() { return FVector(0.,0.,-960.); }
     void Evening(double T,AActor* Cat)
     {
@@ -338,6 +373,7 @@ public:
         PetAnimals(T,Cat);
         LastLook(T);
         Hearth(T);
+        Wood.Carry(T,Visitors.Get(),Guests);
     }
 
     bool Fly(double T,double Aspect)
@@ -403,7 +439,7 @@ public:
             int32(HostReady),int32(Wizard),int32(Keeper),Count);
     }
 
-    void Tick(APawn* Pawn,double Clock,double T)
+    void Tick(APawn* Pawn,double Clock,double T,double Fire)
     {
         if (Irina.Mesh.IsValid())
         {
@@ -420,7 +456,11 @@ public:
             Irina.Rotate(TEXT("hand_l"),FRotator(0.,-16.*Wonder,-9.*Wonder));
             Irina.Mesh->MarkRefreshTransformDirty();
         }
-        if (T<6.45 || !Visitors.IsValid()) return;
+        if (!Visitors.IsValid()) return;
+        // Portal preview builds hidden wings. Only an actual entry ticks them.
+        if (Fire>=0.) Hearth(Fire);
+        else Mingle(T,Clock,Pawn);
+        if (T<6.45) return;
         const FVector At=Floor()+FVector(109.,15.,0.);
         if (!Visible)
         {
@@ -435,6 +475,5 @@ public:
         Juice.Wave(Clock,Greet,false);
         Ranger.Wave(Clock,Greet,true);
         Bird.Welcome(At,Greet);
-        Mingle(Greet,Clock,Pawn);
     }
 };

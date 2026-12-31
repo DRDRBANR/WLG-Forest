@@ -281,6 +281,8 @@ public:
         return Line>=0 && Line<6 ? WLGRangerDSP::Lines[Line].Length*.001f : 0.f;
     }
 
+    void StopSpeech() { Clear(Voice); }
+
     void Speak(UWorld* World, int32 Line)
     {
         if (Duration(Line)<=0.f) return;

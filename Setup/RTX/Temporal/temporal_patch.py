@@ -5,21 +5,21 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LENS = HERE / "WLGTemporalLens.h"
 WINTER = HERE.parents[2] / "Gameplay/Winter"
-WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMusic.h", "WLGForestAudio.h", "WLGSettings.h", "WLGMenu.h",
+WINTER_HEADERS = ("WLGWords.h", "WLGSoundMix.h", "WLGRecordings.h", "WLGStormMusic.h", "WLGForestAudio.h", "WLGSettings.h", "WLGCursor.h", "WLGTitleScene.h", "WLGMenu.h",
                   "WLGGait.h", "WLGWalkView.h", "WLGContact.h", "WLGFootprints.h", "WLGWeather.h", "WLGWhiteout.h", "WLGLastDoor.h",
                   "WLGMillLock.h", "WLGPickView.h", "WLGPickAudio.h", "WLGPickShot.h", "WLGPickScene.h",
                   "WLGRaidBeat.h", "WLGRaidAudio.h", "WLGCitrus.h", "WLGRaidCast.h", "WLGRaid.h",
                   "WLGMill.h", "WLGEntrySet.h", "WLGPortalView.h", "WLGPrologue.h",
-                  "WLGChatFilm.h", "WLGStream.h", "WLGLoft.h", "WLGCabin.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
-                  "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRanger.h", "WLGCast.h",
+                  "WLGChatFilm.h", "WLGFireFilm.h", "WLGTelevision.h", "WLGStream.h", "WLGInspectFlour.h", "WLGFlourBag.h", "WLGLoft.h", "WLGCabinFire.h", "WLGCabin.h", "WLGCabinDoor.h", "WLGComputer.h", "WLGRetro.h", "WLGKnock.h", "WLGJuiceScene.h", "WLGJuiceAudio.h", "WLGLaundry.h", "WLGHands.h", "WLGFoley.h",
+                  "WLGGlove.h", "WLGFlyingMitten.h", "WLGJarLabel.h", "WLGForestLimits.h", "WLGForestStops.h", "WLGFieldKit.h", "WLGFieldHUD.h", "WLGPlayerBody.h", "WLGRangerPose.h", "WLGRanger.h", "WLGCast.h",
                   "WLGHunt.h", "WLGHuntPanel.h", "WLGHuntScene.h", "WLGDuckFlock.h", "WLGRangerVoice.h",
                   "WLGDuckCall.h", "WLGDuckFriend.h",
-                  "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGSledRun.h", "WLGSledScene.h",
+                  "WLGDuckProp.h", "WLGDuckShot.h", "WLGSwarmCarry.h", "WLGIceHole.h", "WLGSledRun.h", "WLGSledScene.h",
                   "WLGBlizzard.h", "WLGIceRim.h", "WLGFrozenKey.h", "WLGKeyHelpers.h",
                   "WLGStormWalk.h", "WLGStormWalker.h", "WLGStormShot.h",
-                  "WLGWaltz.h", "WLGHomeGuests.h", "WLGHomeFinale.h",
+                  "WLGWaltz.h", "WLGHomeGuests.h", "WLGFirewood.h", "WLGHomeFinale.h",
                   "WLGTea.h", "WLGPets.h", "WLGLastLook.h", "WLGHoliday.h",
-                  "WLGEntrance.h", "WLGSwarm.h", "WLGWinter.h")
+                  "WLGEntrance.h", "WLGRadioCheck.h", "WLGCabinLights.h", "WLGNoticeAd.h", "WLGSwarm.h", "WLGTrailShot.h", "WLGSnowDrift.h", "WLGSnowAngel.h", "WLGWinter.h")
 
 
 def edit(text, before, after):
@@ -28,7 +28,7 @@ def edit(text, before, after):
     return text.replace(before, after)
 
 
-def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_input=False):
+def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_input=False, old_reset=False):
     """Keep the tagged finale inside the loft. Reproduce earlier guards for migration."""
     guard = b"if (bReset || At.Z < -300.0 ||"
     if source.count(guard) != 1:
@@ -63,6 +63,9 @@ def story_floor(source, *, legacy=False, old_room=False, old_speed=False, old_in
     reset = b"const bool bReset = WasInputKeyJustPressed(EKeys::R);"
     if legacy or reset not in updated:
         return updated
+    if not (old_reset or old_input or old_speed or old_room):
+        # R belongs to inventory decisions only. Keep automatic fall recovery.
+        return updated.replace(reset, b'constexpr bool bReset = false;')
     return updated.replace(reset, b'const bool bReset = !Walker->ActorHasTag(TEXT("WLG_Decision")) && '
                                   b'WasInputKeyJustPressed(EKeys::R);')
 
@@ -333,7 +336,7 @@ def apply(plugin, vendor):
     rules = ue.parent / "WLGNativeForest.Build.cs"
     files[rules] = edit(read(ue.parent, rules.name), '"D3D12RHI"',
                         '"D3D12RHI", "LevelSequence", "MovieScene", "InputCore", "SlateCore", "MeshDescription", '
-                        '"StaticMeshDescription", "ProceduralMeshComponent"')
+                        '"StaticMeshDescription", "ProceduralMeshComponent", "MediaAssets", "AudioMixer"')
     # This dependency belongs to the staged story plugin, including incremental
     # upgrades. Do not rewrite an editor-saved .uproject or the Native template.
     descriptor = "WLGNativeForest.uplugin"

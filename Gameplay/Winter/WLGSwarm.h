@@ -23,6 +23,8 @@
 #include "WLGHunt.h"
 #include "WLGPrologue.h"
 #include "WLGSledScene.h"
+#include "WLGCabinLights.h"
+#include "WLGNoticeAd.h"
 
 // One play-world owner. All positions are in world centimetres, independent
 // of the view target (including the reverse shot through the portal).
@@ -41,6 +43,7 @@ class FWLGSwarm
     TArray<FVector> RoutePoints, RoutePosts;
     TArray<TWeakObjectPtr<AActor>> SledProps, RedProps;
     FTrace History[Total];
+    FWLGCabinLights Windows;
     struct FRed { FPart Mesh; FVector Home; bool Stored; WLGContact::FStream Avoid{}; };
     WLGContact::FStream Avoid[Total];
     FVector PlayerAt=FVector::ZeroVector, PlayerVelocity=FVector::ZeroVector, Right=FVector::RightVector;
@@ -67,7 +70,8 @@ class FWLGSwarm
     FWLGForestLimits Forest;
     FVector NearestRoad=FVector::ZeroVector;
     FVector HoopFrom=FVector::ZeroVector;
-    FPart NoticeBoard;
+    TWeakObjectPtr<UStaticMeshComponent> NoticeBoard;
+    FWLGNoticeAd NoticeAd;
     TWeakObjectPtr<UStaticMeshComponent> NoticeArm,NoticePin;
     bool Teaching=false;
     double EscortWeight[Total]{};
@@ -86,9 +90,7 @@ class FWLGSwarm
     TArray<FTransform> SnowWake;
     TArray<FTransform> Lights, TailLights;
     FWLGTowPace RailPace;
-    FVector SnowGoal=FVector::ZeroVector;
-    double SnowPause=0., SnowSpeed=0.;
-    bool CrossingSnow=false, LeftBank=false;
+    double SnowSpeed=0.;
     double Travel = 0., Away = 0., Seat = 0., Gather = 0., Reply = 0.;
     bool OnRoad = false, Resting = false, Towing = false, Harnessed = false;
     double Calm = 0., Hook = 0.;
@@ -524,7 +526,7 @@ private:
         }
         else
         {
-            TowOnSnow(Pawn,Foot,Dt,Snap);
+            TowOnSnow(Foot,Dt,Snap);
         }
         if (!Rail) Parking = 0.;
         if (Approach>0. || Parking>0.)
@@ -552,61 +554,34 @@ private:
         return FTransform(FRotator(Slope, Yaw, 0.), Base, FVector(1.32));
     }
 
-    // Leave the runners in world space while Denis circles the team.
-    // The camera is only used to stage the first frame after a teleport.
-    void TowOnSnow(APawn* Pawn,const FVector& Foot,double Dt,bool Snap)
+    // The whiteout and the doorway run along world +X. Hold one lane for
+    // the whole crossing, including free look, strafing and walking back.
+    void TowOnSnow(const FVector& Foot,double Dt,bool Snap)
     {
         if (Snap)
         {
-            CrossingSnow=false;
-            SnowSpeed=Speed=0.;
-            SnowPause=1.35;
-            Yaw=Pawn->GetActorRotation().Yaw;
-            Base=Foot+FRotator(0.,Yaw,0.).RotateVector(FVector(-389.,141.,0.));
+            SnowSpeed=Speed=Yaw=0.;
+            Base=Foot+FVector(-389.,0.,0.);
             return;
         }
-
-        // Pick a spot in the snow just once per leg. Neither the camera
-        // nor Denis's subsequent zigzags can steer the moving runners.
-        const FVector Delta=Foot-Base;
-        const double Distance=Delta.Size2D();
-        if (!CrossingSnow)
+        // A damped follow distance avoids alternating bursts and parked legs.
+        // Never reverse through the player when Denis goes back to the sled.
+        const double Remaining=Foot.X-Base.X-389.;
+        if (Remaining<=.02 || Dt<=0.)
         {
-            SnowPause=FMath::Max(0.,SnowPause-Dt);
-            if (Distance<=610. || (SnowPause>0. && Distance<920.)) return;
-            const FVector Along=Delta.GetSafeNormal2D();
-            const FVector Across(-Along.Y,Along.X,0.);
-            SnowGoal=Foot-Along*370.+Across*(LeftBank ? -64. : 64.);
-            LeftBank=!LeftBank;
-            CrossingSnow=true;
-            UE_LOG(LogTemp,Verbose,TEXT("WLG_SWARM snow start base=%s goal=%s"),*Base.ToString(),*SnowGoal.ToString());
-        }
-        const FVector Remain=SnowGoal-Base;
-        const double DistanceLeft=Remain.Size2D();
-        // Yield if Denis doubles back or crosses the route. He can walk
-        // up to a parked sled and its collision stays in the same place.
-        if (DistanceLeft<1. || Distance<=320. || FVector::DotProduct(Remain.GetSafeNormal2D(),Delta)<=0.)
-        {
-            CrossingSnow=false;
             SnowSpeed=0.;
-            SnowPause=1.8;
-            UE_LOG(LogTemp,Verbose,TEXT("WLG_SWARM snow stop base=%s gap=%.1f"),*Base.ToString(),Distance);
             return;
         }
-        const double Turn=FMath::FindDeltaAngleDegrees(Yaw,Remain.Rotation().Yaw);
-        Yaw+=FMath::Clamp(Turn*(1.-FMath::Exp(-5.*Dt)),-96.*Dt,96.*Dt);
-        const double Facing=FMath::SmoothStep(.38,.96,FMath::Cos(FMath::DegreesToRadians(Turn)));
-        const double Pace=FMath::Min(495.,FMath::Sqrt(2.*520.*DistanceLeft))*Facing;
-        SnowSpeed+=FMath::Clamp(Pace-SnowSpeed,-680.*Dt,420.*Dt);
-        const double Step=FMath::Min3(SnowSpeed*Dt,DistanceLeft,Distance-320.);
-        Base+=FRotator(0.,Yaw,0.).Vector()*Step;
+        const double Pace=FMath::Min(295.,Remaining*2.15);
+        SnowSpeed+=FMath::Clamp(Pace-SnowSpeed,-640.*Dt,330.*Dt);
+        Base.X+=FMath::Min(SnowSpeed*Dt,Remaining);
     }
 
     FTransform SnowTow(APawn* Pawn, const FVector& Foot, double Dt, bool Snap)
     {
         const FVector Previous=Base;
-        TowOnSnow(Pawn,Foot,Dt,Snap);
-        if (!Snap && !CrossingSnow && Previous.Equals(Base,.001))
+        TowOnSnow(Foot,Dt,Snap);
+        if (!Snap && Previous.Equals(Base,.00001))
         {
             Last=Foot;
             Speed*=FMath::Exp(-5.*Dt);
@@ -632,7 +607,7 @@ private:
         return FTransform(FRotator(Pitch,Yaw,0.),Base,FVector(1.32));
     }
 
-    void Hitch(const FTransform& Frame, double Eyes, const FVector& Centre, double HomeTime=-1.)
+    void Hitch(const FTransform& Frame, double Eyes, const FVector& Centre, double HomeTime=-1., double Fire=-1.)
     {
         if (!Towing && Hook>=.7)
         {
@@ -675,10 +650,11 @@ private:
                 const double Span=FMath::Lerp(26.-5.*Row,43.-13.*Row,Clear);
                 Offset.Y=Side*Span+2.*FMath::Cos(Phase);
             }
+            Offset.X+=Tug*(33.+Row*6.);
             FVector Chest = Eye + Frame.TransformVectorNoScale(Offset);
-            Chest.Z = Frame.GetLocation().Z + Eyes - 5. + Row*16. + 7.*FMath::Sin(Phase);
+            Chest.Z = Frame.GetLocation().Z + Eyes - 5. + Row*16. + 7.*FMath::Sin(Phase)-Tug*(14.+Row*3.);
             FRotator Back = (Eye-Chest).Rotation();
-            Back.Pitch = -7. + Speed * 15.;
+            Back.Pitch = -7. + Speed * 15.+Tug*26.;
             Back.Roll = 6.*FMath::Sin(Phase);
             const double Join=FMath::SmoothStep(.055*I,.68+.05*I,Hook);
             if (Join<1.)
@@ -702,6 +678,20 @@ private:
                 Chest=FMath::Lerp(Chest,Rest,Fly)+FVector(Side*18.,0.,48.)*FMath::Sin(Fly*UE_DOUBLE_PI);
                 const FRotator Hover(7.*FMath::Sin(A*2.),-86.+93.*FMath::Sin(A),14.*FMath::Cos(A*2.4));
                 Face=FQuat::Slerp(Face,Hover.Quaternion(),Fly);
+                if (Fire>0. && Fly>=1.)
+                {
+                    // Same six pullers. Clear the end of the partition via
+                    // the aisle before crossing the sofa towards the fire.
+                    const double Leave=Fire-.074*I;
+                    const double Turn=FMath::SmoothStep(.38,2.,Leave);
+                    const double U=FMath::SmoothStep(1.48,4.52,Leave);
+                    const FVector Corner(22.+18.*Row,292.+Side*29.,Base.Z+192.+10.*FMath::Sin(A));
+                    const FVector Firelight(357.+12.*FMath::Sin(A),-278.+28.*FMath::Cos(A),
+                        Base.Z+129.+15.*FMath::Sin(A*1.52));
+                    Chest.Y=FMath::Lerp(Chest.Y,Corner.Y,FMath::SmoothStep(0.,1.11,Leave));
+                    Chest=FMath::Lerp(FMath::Lerp(Chest,Corner,Turn),Firelight,U)+
+                        FVector(0.,0.,68.*FMath::Sin(UE_DOUBLE_PI*U));
+                }
             }
             if (!Racing) Chest=Avoid[I].Divert(Chest,PlayerAt,PlayerVelocity,Right,FrameDt,I,ResetFlow);
             Pose(Flyers[I].Get(), Chest - Face.RotateVector(FVector(0.,0.,5.8)), Face, FVector(3.7+.8*Join));
@@ -1156,16 +1146,30 @@ private:
         UE_LOG(LogTemp,Display,TEXT("WLG_NET red=%d"),Reds.Num());
     }
 
+    static FVector ApproachRed(const FWLGHunt& Quest,double A)
+    {
+        using H=FWLGHunt::EStep;
+        // Hover in the clearing during the pan, then arc towards Denis.
+        // Settle into the speaking pose before VO_22. Both endpoints use
+        // the same clock, so a dialogue skip never restarts the motion.
+        const double U=Quest.Step==H::TurnToRed ? 0. : Quest.Step==H::FlyIn ?
+            FMath::SmoothStep(0.,double(FWLGHunt::FlySeconds)-.15, double(Quest.Age)) : 1.;
+        const FVector Far(318.,6.*FMath::Sin(A),11.+5.*FMath::Cos(A));
+        const FVector Near(137.+9.*FMath::Cos(A),24.+12.*FMath::Sin(A),7.*FMath::Sin(A*1.55));
+        const FVector Arc(0.,-23.,17.);
+        return FRotator(0.,Quest.RedYaw,0.).RotateVector(FMath::Lerp(Far,Near,U)+Arc*(4.*U*(1.-U)));
+    }
+
     void RedFlight(const FVector& Eye,const FQuat& View,double Dt,bool Snap,const FVector& Shift,
                    const FWLGHunt& Quest)
     {
         using H=FWLGHunt::EStep;
         const FVector Sign=FWLGForestStops::Notice();
         const FVector Out=FWLGForestStops::Normal();
-        const bool Speak=Quest.Step==H::Question || Quest.Step==H::Yes || Quest.Step==H::Invite;
+        const bool Visiting=Quest.RedVisit();
         const bool Guide=Quest.Step==H::Lead;
         Teaching=Quest.Step==H::Bait;
-        const bool Met=Quest.Asked==3 && !Quest.Talking();
+        const bool Met=Quest.Asked==3 && !Quest.Talking() && !Quest.Presenting();
         if (Met && NoticeBoard.IsValid() && !NoticeBoard->IsVisible())
         {
             FWLGForestStops::Hang(NoticeArm.Get(),NoticePin.Get());
@@ -1175,10 +1179,11 @@ private:
             FWLGForestStops::Light(Rig.Get(),Sign+Out*86.+FVector(0.,0.,24.),1.8f);
             UE_LOG(LogTemp,Display,TEXT("WLG_TRAIL notice at %s"),*Sign.ToString());
         }
+        NoticeAd.Update(NoticeBoard.Get());
         for (int32 I=0; I<Reds.Num(); ++I)
         {
             FRed& R=Reds[I];
-            const bool Visit=I==0 && (Speak || Guide || Teaching);
+            const bool Visit=I==0 && (Visiting || Guide || Teaching);
             const bool Local=Met && (!Quest.Lesson() || Quest.Step==H::Practice) &&
                              FVector::DistSquared(Eye,R.Home)<FMath::Square(2000.);
             const bool Show=!R.Stored && !Lost && !Joined && Gather>=1. && (Visit || Local);
@@ -1189,8 +1194,8 @@ private:
             }
             const double A=Clock*1.6+I*UE_PI;
             FVector P=R.Home+FVector(24.*FMath::Cos(A),35.*FMath::Sin(A),16.*FMath::Sin(A*1.55));
-            if (Speak)
-                P=Eye+View.RotateVector(FVector(137.+9.*FMath::Cos(A),24.+12.*FMath::Sin(A),7.*FMath::Sin(A*1.55)));
+            if (Visiting)
+                P=Eye+ApproachRed(Quest,A);
             else if (Guide)
             {
                 // Keep the guide within a few steps, then clear the print.
@@ -1202,13 +1207,18 @@ private:
             else if (Teaching)
                 P=Eye+View.RotateVector(FVector(111.+3.*FMath::Cos(A),-23.+5.*FMath::Sin(A),6.*FMath::Sin(A*1.55)-5.));
             const bool Flying=R.Mesh->IsVisible() && !Snap;
-            const FVector From=Flying ? R.Mesh->GetComponentLocation()-R.Avoid.Applied :
-                Visit && Speak ? Eye+View.RotateVector(FVector(165.,195.,84.)) : P;
-            const FVector Lead=Visit && Flying ? Shift : FVector::ZeroVector;
-            const double Rate=Speak || Guide ? 5. : 10.;
-            P=From+Lead+((P-From-Lead)*(1.-FMath::Exp(-Rate*Dt))).GetClampedToMaxSize(485.*Dt);
+            if (!Visiting && Flying)
+            {
+                const FVector From=R.Mesh->GetComponentLocation()-R.Avoid.Applied;
+                const FVector Lead=Visit ? Shift : FVector::ZeroVector;
+                const double Rate=Guide ? 5. : 10.;
+                P=From+Lead+((P-From-Lead)*(1.-FMath::Exp(-Rate*Dt))).GetClampedToMaxSize(485.*Dt);
+            }
             P=R.Avoid.Divert(P,PlayerAt,PlayerVelocity,Right,Dt,I,!Flying);
-            Pose(R.Mesh.Get(),P,FRotator(3.,(Eye-P).Rotation().Yaw,13.*FMath::Sin(A)).Quaternion(),FVector(Visit ? 4.3 : 5.));
+            const double Appear=Quest.Step==H::TurnToRed ?
+                .02+.98*FMath::SmoothStep(0.,.20,double(Quest.Age)) : 1.;
+            Pose(R.Mesh.Get(),P,FRotator(3.,(Eye-P).Rotation().Yaw,13.*FMath::Sin(A)).Quaternion(),
+                 FVector((Visit ? 4.3 : 5.)*Appear));
         }
     }
 
@@ -1227,6 +1237,8 @@ public:
         return !Lost && !Joined;
     }
     USplineComponent* RoadSpline() const { return Sled.IsValid() ? Track.Get() : nullptr; }
+    double Tug=0.;
+    const FTransform* SeatFrame=nullptr;
     FTransform Cart() const { return Sled->GetComponentTransform(); }
     const USceneComponent* CargoBed() const { return Sled.Get(); }
 
@@ -1308,8 +1320,47 @@ public:
         UE_LOG(LogTemp,Display,TEXT("WLG_NET result=%s stored=%d reds=%d"),Keep ? TEXT("jar") : TEXT("free"),Kit.Stored,Kit.Reds);
     }
 
+    // Window time never advances the sled, relay, net or route solver.
+    void LeaveCabin()
+    {
+        if (!Windows.Active()) return;
+        Windows.Leave();
+        if (Ribbons.IsValid()) Ribbons->SetVisibility(true);
+        for (auto& Trace : History) Trace.Ready=false;
+    }
+
+    void AtWindows(APlayerController* PC,const FTransform* Room,float Dt,bool Quiet)
+    {
+        if (!Room || !PC || !Rig.IsValid() || Gather<=0. || Joined || Convoy) { LeaveCabin(); return; }
+        auto* Source=Cast<USkeletalMeshComponent>(Flyers[0].Get());
+        int Free=0;
+        for (int I=Pullers+1;I<Total-Guests;++I) if (!Stored[I]) ++Free;
+        FVector Eye;
+        FRotator Rotation;
+        PC->GetPlayerViewPoint(Eye,Rotation);
+        const bool Start=!Windows.Active();
+        Lights.Reset(48);
+        if (!Windows.Tick(Rig.Get(),Source ? Source->GetSkeletalMeshAsset() : nullptr,
+                Powder.IsValid() ? Powder->GetMaterial(0) : nullptr,Free,*Room,Eye,Rotation.Vector(),
+                FMath::Clamp(double(Dt),0.,.10),Quiet,Lights)) { LeaveCabin(); return; }
+        if (Start)
+        {
+            // Reserve the six pullers and 1001. Only free gold escorts take
+            // the close-up poses. Never reveal a guest, red bot or stored fly.
+            for (int I=Pullers+1;I<Total;++I)
+                if (auto* C=Flyers[I].Get()) C->SetVisibility(false);
+            if (Ribbons.IsValid()) Ribbons->SetVisibility(false);
+            if (Powder.IsValid()) Powder->SetVisibility(false);
+        }
+        for (int I=0;I<=Pullers;++I)
+            if (auto* C=Flyers[I].Get(); C && C->IsVisible())
+                Lights.Emplace(FQuat::Identity,C->GetComponentLocation()+C->GetUpVector()*4.,FVector(.11));
+        Upload(Stars.Get(),Lights);
+    }
+
     void Reset()
     {
+        Windows.Leave();
         for (auto& Weak : Replaced)
             if (auto* A = Weak.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown)
                 A->SetActorHiddenInGame(false);
@@ -1442,7 +1493,7 @@ private:
     }
 
 public:
-    void Home(APawn* Pawn,float DeltaTime,float Time)
+    void Home(APawn* Pawn,float DeltaTime,float Time,double Fire)
     {
         if (Failed || !Pawn || DeltaTime<=0.f) return;
         if (!Rig.IsValid() && !Spawn(Pawn->GetWorld())) { Failed=true; return; }
@@ -1479,7 +1530,7 @@ public:
         FVector Eye=Pawn->GetPawnViewLocation();
         FRotator Look;
         if (auto* PC=Cast<APlayerController>(Pawn->GetController())) PC->GetPlayerViewPoint(Eye,Look);
-        Hitch(Frame,94.+12.*Speed,Eye,T);
+        Hitch(Frame,94.+12.*Speed,Eye,T,Fire);
         if (T>=7.05 && !Unhitched)
         {
             Unhitched=true;
@@ -1531,7 +1582,7 @@ public:
         const FVector CarryStep = Foot-Last;
         Racing=Descent!=nullptr;
         const bool PullingOut=Intro>=FWLGPrologue::PullAt && Intro<FWLGPrologue::OnRoadAt;
-        ContactFrame(Pawn,Dt,Snap,!Racing && !Carrying && !Frozen && !PullingOut);
+        ContactFrame(Pawn,Dt,Snap,!Racing && !Carrying && !Frozen && !PullingOut && !SeatFrame);
         if (Racing)
         {
             Base=Descent->Frame.GetLocation();
@@ -1546,9 +1597,10 @@ public:
             Last=Foot;
             OnRoad=AtBottom=true;
         }
-        const FTransform Frame = Racing ? Descent->Frame : Intro<FWLGPrologue::OnRoadAt ? Clearing(Pawn,Foot,Intro,Start) :
+        const FTransform Frame = SeatFrame ? *SeatFrame : Racing ? Descent->Frame : Intro<FWLGPrologue::OnRoadAt ? Clearing(Pawn,Foot,Intro,Start) :
             Frozen && !Start ? Sled->GetComponentTransform() :
             Follow(Pawn, Foot, Dt, Start, Snap, Dock);
+        if (SeatFrame) { Last=Foot; Speed=0.; }
         if (Frozen) { Last=Foot; Speed=0.; AtBottom=true; }
         NetReady=Lure && !Lost && !Joined;
         FirstBot=NeedBot && !Reds.IsEmpty();

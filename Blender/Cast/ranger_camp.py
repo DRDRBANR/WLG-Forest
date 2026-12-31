@@ -86,6 +86,53 @@ def make_camp(m):
     for size,mat in [(1.,bark),(.82,timber),(.58,bark),(.32,timber)]:
         dot(mat,(-25.8,24.5,23.58+1.25*(1.-size)),(4.5*size,2.4*size,.88*size))
 
+    # Secondary checks branch from the pith into the end grain. Keep them
+    # inside the sawn rim and vary the patterns on the two cuts.
+    for sign in (-1,1):
+        for j in range(4):
+            a = .24+.13*sign+j*1.61
+            def split(r,offset):
+                return V(44.82*sign,21.5+r*sin(a+offset),r*cos(a+offset))
+            line(bark,[split(r,d) for r,d in ((4.+j,0.),(10.,.15),(13.,.11),
+                 (16.,.18),(19.6,.14))],[.012,.11,.14,.18,.26],5)
+            line(bark,[split(13.,.11),split(15.,-.02),split(17.3,-.08)],
+                 [.12,.092,.012],5)
+        for r in (1.9,6.2,11.8,16.3):
+            a = np.linspace(.31*r,.31*r+1.53*pi,23)
+            d = r+.34*cos(3*a+r)+.18*sin(6*a)
+            line(bark,V(sign*44.82,21.5,0.)+np.stack((0*a,d*sin(a),d*cos(a)*1.06),1),
+                 .097,4)
+
+    # Overlapping scales and split edges, following the original trunk.
+    # Restrict the relief to the sides, away from the planed seat and boots.
+    def bark_surface(x,a,relief):
+        r = 23.65+.74*sin(12*a+x*.037)+.4*cos(23*a+x*.055)+relief
+        return np.stack((x,21.5-r*sin(a),r*cos(a)),axis=-1)
+
+    for face in (0.,pi):
+        for j in range(9):
+            a = face+(j-4)*.154
+            for k in range(3):
+                phase = 7.*j+3.*k+face
+                length = 15.+7.*cos(phase)**2
+                x0 = -39.+26.*k+4.*sin(phase)
+                t = np.linspace(0.,1.,8)[:,None]
+                s = np.linspace(-1.,1.,5)
+                x = x0+length*t+1.2*sin(phase+2.*s)
+                angle = a+.034*sin(phase+4.*t)+s*(.038+.043*sin(pi*t))
+                depth = -.45+1.43*(1.-s*s)*sin(pi*t)**.54
+                flake = bark_surface(x,angle,depth)
+                m.surface(bark,flake,root,loop=False)
+                if (j+k)%3==0:
+                    ridge = flake[1:6,2]
+                    line(timber,ridge,[.025,.095,.15,.13,.018],5)
+    # Flush knots at the opposite ends of the old split.
+    for x,a in ((33.,-.25),(-32.,pi+.32)):
+        for r,mat in ((1.,bark),(.82,timber),(.63,bark),(.34,timber)):
+            t = np.linspace(0.,2*pi,18)
+            path = bark_surface(x+3.3*r*cos(t),a+.087*r*sin(t),.09+.025*(1.-r))
+            line(mat,path,.24*r+.07,5)
+
     # A plank chest with a recessed dark frame. Nothing protrudes beyond the
     # flat lid at Y=57, leaving the full centre clear for the caller's prop.
     x,z = 95.,24.
@@ -201,17 +248,42 @@ def make_camp(m):
         right = np.cross(up,out)
         p = centre+out*rng.uniform(24.1,25.3)
         w,h,d = rng.uniform(5.6,7.2),rng.uniform(6.3,10.2),rng.uniform(4.5,6.5)
-        angle = np.arange(9)*2*pi/9
-        r = rng.uniform(.87,1.12,9)
+        angle = np.arange(16)*pi/8
+        r = 1.+.084*cos(3*angle+2*i)+.052*sin(5*angle+.7*i)
         def rim(y,width,offset):
             return (p+(h*y)*up+offset*d*out+r[:,None]*width*(
                     w*sin(angle[:,None])*right+d*cos(angle[:,None])*out))
-        rings = [rim(0.,.85,0.),rim(.43,1.,0.),rim(.87,.75,.03),
-                 rim(1.,.39,.1),rim(1.,.005,.1)]
+        # Worn shoulders, lopsided crowns and a thin drift on the cold edge.
+        rings = [rim(0.,.77,0.),rim(.18,.95,0.),rim(.44,1.,0.),
+                 rim(.71,.91,.05),rim(.89,.73,.11),rim(.98,.46,.13),
+                 rim(1.,.23,.14),rim(1.,.009,.14)]
         m.surface(stone,rings,root)
         if i%4!=1:
-            m.surface(snow,[rim(.76,.55,.49),rim(.97,.64,.49),
-                            rim(1.09,.39,.45),rim(1.11,.005,.45)],root)
+            m.surface(snow,[rim(.71,.48,.46),rim(.88,.61,.49),
+                            rim(1.015,.49,.48),rim(1.07,.26,.45),
+                            rim(1.08,.009,.45)],root)
+    # Small strips of lichen and thawing snow survive on the two outer
+    # shoulders only. Keep the centre of the planed bearing face untouched.
+    for sign in (-1,1):
+        for j in range(3):
+            x = np.linspace(27.+2*j,43.-j,11)
+            a = -.74-.11*j+.04*sin(.8*x+j)
+            if sign<0:
+                a = pi-a
+            path = bark_surface(sign*x,a,.25)
+            widths = (.43+.23*sin(x*1.12+j))*sin(np.linspace(.03,3.1,len(x)))
+            line(snow if j==2 else moss,path,widths,7)
+        for s in (-1,1):
+            xs = np.linspace(27.,43.,9)
+            x = sign*xs
+            a = -.94+.026*sin(xs*.62+sign)
+            path = bark_surface(x,a if s==1 else pi-a,.04)
+            line(timber,path,.28*sin(np.linspace(.07,3.04,len(x))),5)
+        for j in range(4):
+            x = sign*(28.+3.6*j)
+            y = -.83+.09*cos(j)
+            dot(snow,bark_surface(x,y if sign>0 else pi-y,.16),
+                (1.25+.51*cos(j),.55,.91))
     for i in range(24):
         a = 2*pi*i/24
         r = rng.uniform(9.,19.)
@@ -222,9 +294,9 @@ def make_camp(m):
         near = fire(0.,6.,0.)+radial*19.-across*4.
         far = fire(0.,14.+i*1.37,0.)-radial*9.+across*5.
         axis = unit(far-near)
-        line(bark,[near,near+axis*1.3,far-axis,far],[3.58,4.,3.55,3.15],11)
-        line(timber,[near-axis*.28,near-axis*.12,near],[.008,3.34,3.59],11)
-        line(iron,[far-axis*8.,far,far+axis*.3],[3.71,3.52,.009],11)
+        line(bark,[near,near+axis*1.3,far-axis,far],[3.58,4.,3.55,3.15],16)
+        line(timber,[near-axis*.28,near-axis*.12,near],[.008,3.34,3.59],16)
+        line(iron,[far-axis*8.,far,far+axis*.3],[3.71,3.52,.009],16)
         for k in (-1,1):
             top = unit(np.cross(across,axis))
             if top[1]<0:
@@ -232,25 +304,43 @@ def make_camp(m):
             line(ember,[near+axis*j+top*3.48+across*k*(1.16+.42*sin(j))
                         for j in (3.,7.,12.,16.,20.)],[.045,.35,.18,.42,.03],5)
 
-    def tongue(mat,x,z,y,height,width,bend):
-        # A flattened, twisting teardrop with an off-axis tip.
-        v = curve([(0.,0.,.28),(.16,.08,.91),(.36,-.09,1.),(.59,-.34,.66),
-                   (.80,.28,.31),(1.,1.,.006)],3)
-        t = np.arange(11)*2*pi/11
-        u,offset,r = v.T[:,:,None]
-        p = np.stack((x+bend*offset+width*r*sin(t),y+height*u+0*t,
-                      z+1.6*sin(u*pi)+.64*width*r*cos(t)),axis=-1)
+    def tongue(mat,x,z,y,height,width,bend,phase,small=False):
+        # A rolling sheet with a hot, rounded belly and a tapering curl.
+        # Rotate the thinner axis around the fire so the sides read in profile.
+        rows,n = (13,12) if small else (21,16)
+        u = np.linspace(0.,1.,rows)[:,None]
+        t = np.arange(n)*2*pi/n
+        sweep = .50*sin(u*2.82*pi+phase)*sin(pi*u)
+        twist = .38*sin(phase)+.61*u+.42*sin(phase+u*4.)
+        r = .006+(1.-u)**.91*(.22+1.08*sin(pi*u**.74))
+        r = r*(1.+.078*cos(3*t+phase+5*u)+.038*sin(5*t-6*u))
+        span = width*r*sin(t)
+        thin = .61*width*r*cos(t)
+        dx = bend*u**2+width*sweep+1.1*sin(3*pi*u+phase)*sin(pi*u)
+        dz = width*(.49*sin(phase+u*5.)*sin(pi*u)+.19*u*cos(phase))
+        p = np.stack((x+dx+span*cos(twist)-thin*sin(twist),y+height*u+0*t,
+                      z+dz+thin*cos(twist)+span*sin(twist)),axis=-1)
         bone=heat[0 if abs(x)<4. else 1 if x<0 else 2]
-        m.surface(mat,p+centre,[(y+height*.18,root),(y+height*.98,bone)])
-    tongue(ember,0.,0.,6.,45.,14.,-10.)
+        # A smoothstep needs a span above 1.5 times the peak 8.8 cm lift
+        # to keep even the shortest tongues upright on the downward beat.
+        base_y = y+height*.18
+        m.surface(mat,p+centre,[(base_y,root),(base_y+max(.8*height,14.),bone)])
+
+    tongue(ember,0.,0.,6.,41.,11.,-8.,.85)
     for i in range(7):
         a = i*2*pi/7
         x,z = 10.*sin(a),9.*cos(a)
-        tongue(ember,x,z,7.,30.+6*sin(3*a),6.2,6.*sin(a+.6))
-        tongue(flame,1.24*x,1.24*z,9.4,24.+5*cos(2*a),4.47,5.3*sin(a+.5))
-        tongue(gold,1.52*x,1.52*z,9.,15.+5*sin(3*a),2.92,2.6*sin(a+.6))
-    tongue(flame,-2.4,4.,15.,55.,8.7,6.8)
-    tongue(gold,-3.,9.,15.,31.,6.,-4.1)
+        phase = 2.41*i
+        tongue(ember,x,z,7.,26.+7*sin(3*a),5.4,3.8*sin(a+.6),phase)
+        tongue(flame,1.24*x,1.24*z,9.4,27.+7*cos(2*a),4.55,3.6*sin(a+.5),phase+.6)
+        tongue(gold,1.52*x,1.52*z,9.,15.+6*sin(3*a),2.82,2.2*sin(a+.6),phase-.5,True)
+        # Split tongues spring from the same hot bed between adjacent logs.
+        if i%2==0:
+            tongue(flame,1.25*x,1.19*z,16.,19.+5*cos(a),2.8,-5.*cos(a),phase+1.,True)
+    tongue(flame,-2.4,4.,15.,55.,8.7,6.8,2.1)
+    tongue(flame,3.,-4.,12.,44.,6.1,-7.,1.4)
+    tongue(gold,2.,-8.,12.,31.,4.8,4.7,1.9)
+    tongue(gold,-3.,9.,14.,36.,5.3,-4.1,.24)
     for i in range(11):
         p = fire(rng.uniform(-18.,19.),rng.uniform(40.,79.),rng.uniform(-7.,9.))
         m.oval(gold if i%3 else flame,p,(.41,.84+.30*(i%3),.38),heat[i%3],9,6)

@@ -108,7 +108,9 @@ class HandsTest(unittest.TestCase):
         self.assertIn('!Right.BareHand.IsValid()',twig)
         self.assertIn('!Right.Palm.IsValid()',twig)
         self.assertIn('Pose.RotateVector(FVector(-3.9,0.,10.5))',twig)
-        self.assertIn('Belt(Feet,HasNet);',HEADER)
+        self.assertIn('Belt(Feet,HasNet && !HideExternal && !Kit.Lowered);',HEADER)
+        self.assertIn('OnBelt=Equipped && !Pinching && JarHold<=.015;',HEADER)
+        self.assertIn('Jar->SetVisibility(OnBelt)',HEADER)
         self.assertIn('Pin->SetVisibility(HasPegs)',HEADER)
 
     @unittest.skipUnless(CLANG or MSVC, "requires C++20")

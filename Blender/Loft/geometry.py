@@ -17,6 +17,7 @@ SURFACE = {
     'Teal': ('224749', .73), 'Wine': ('8e2a2a', .53), 'Cream': ('ebd5ac', .6),
     'Ochre': ('bb7842', .67), 'Graphite': ('302f30', .38,.36), 'Steel': ('afb4b6', .32,.75),
     'Amber': ('ffd796',.22,0,(1.,.51,.155)), 'Leaf': ('437049', .73), 'Orange': ('f47821',.47),
+    'Wool': ('ffffff',.94), 'Peel': ('ffffff',.43), 'Coffee': ('32170e',.115), 'Crema': ('a56738',.23),
     'Stone': ('c1b6a5',.44), 'Black': ('15161a', .43), 'Bottle': ('174039', .27),
     'Cobalt': ('243a59', .55), 'Paper': ('f2e3bf', .69), 'Snow': ('cee4fa',.85,0,(.135,.24,.46)),
     'Dusk': ('212a39',.92,0,(.94,.97,1.)),
@@ -56,7 +57,7 @@ class Model:
         self.layer = 'Interior'
         self.rng = random.Random(1902)
 
-    def mesh(self,mat,verts,faces,smooth=True,uv=None):
+    def mesh(self,mat,verts,faces,smooth=True,uv=None,normal_groups=()):
         p = np.asarray(verts,float)
         if isinstance(faces,np.ndarray) and faces.shape[1]==3:
             f = faces
@@ -68,6 +69,10 @@ class Model:
         if smooth:
             n = np.zeros_like(p)
             for k in range(3): np.add.at(n,f[:,k],fn)
+            # Duplicated UV seam and pole vertices share a single normal.
+            for group in normal_groups:
+                indices=np.asarray(group)
+                n[indices]=n[indices].sum(axis=0)
             n = unit(n)
         else:
             p = p[f.ravel()]
@@ -147,8 +152,8 @@ class Model:
             if a.ndim==2 and a.shape[1]==3: entry.update(min=a.min(0).tolist(),max=a.max(0).tolist())
             doc['accessors'].append(entry)
             return idx
-        images=images or [HERE/('T_Loft_'+tex+'.png') for tex in ('Brick','Grain','Dusk','Flex')]
-        bindings=bindings or {'Brick':0, **dict.fromkeys(ATLAS,1)}
+        images=images or [HERE/('T_Loft_'+tex+'.png') for tex in ('Brick','Grain','Dusk','Flex','Peel','Peel_N','Wool')]
+        bindings=bindings or {'Brick':0, 'Peel':4, 'Wool':6, **dict.fromkeys(ATLAS,1)}
         for image in images:
             name=image.stem
             doc['images'].append(dict(name=name,mimeType='image/png',bufferView=view(image.read_bytes())))
@@ -166,6 +171,8 @@ class Model:
                     pbr=dict(baseColorFactor=color+[1.],roughnessFactor=rough,metallicFactor=extra[0] if extra else 0.)
                     if key in bindings: pbr['baseColorTexture']=dict(index=bindings[key])
                     mat=dict(name='M_'+scene+'_'+key,pbrMetallicRoughness=pbr)
+                    if key=='Peel' and scene=='Loft':
+                        mat['normalTexture']=dict(index=5)
                     if key==glass:
                         mat.update(alphaMode='BLEND',doubleSided=True)
                         pbr['baseColorFactor'][3]=.14

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WLGEntrySet.h"
+#include "WLGContact.h"
 #include "WLGFieldHUD.h"
 #include "WLGPickScene.h"
 #include "WLGFoley.h"
@@ -53,12 +54,71 @@ class FWLGMill
         C->RegisterComponent();
     }
 
+    struct FOldPile
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Component;
+        ECollisionEnabled::Type Mode=ECollisionEnabled::NoCollision;
+        bool WasHidden=false;
+    };
+    TArray<FOldPile> OldPiles;
+
+    void InstallPiles(UWorld* World)
+    {
+        auto* Asset=LoadObject<UStaticMesh>(nullptr,
+            TEXT("/Game/WLG_Story/Forest/StoryPiles/StoryPiles/StaticMeshes/StoryPiles.StoryPiles"));
+        if (!Asset) return; // A partial install keeps the original batches intact.
+        // Authored in the same frame as the hall, with the ground sampled
+        // independently along every bottom log. No per-frame terrain traces.
+        auto* Piles=NewObject<UStaticMeshComponent>(Hall.Get(),NAME_None,RF_Transient);
+        Piles->SetMobility(EComponentMobility::Movable);
+        Piles->SetupAttachment(Hall->GetRootComponent());
+        if (!Piles->SetStaticMesh(Asset)) return;
+        Piles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Piles->SetCanEverAffectNavigation(false);
+        Piles->SetGenerateOverlapEvents(false);
+        Piles->RegisterComponent();
+        if (!Piles->IsRegistered()) return;
+        // The three piles have separate pawn contacts, never a convex hull
+        // across the mill. Preserve the lanes along the wall and fence.
+        WLGContact::Box(Piles,{307.,-686.,59.},{179.,104.,64.});
+        WLGContact::Box(Piles,{-184.,-689.,42.},{170.,82.,47.});
+        WLGContact::Box(Piles,{227.,689.,63.},{179.,92.,68.});
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            // L_Story groups all three in one ISM. Match its mesh, not an
+            // actor label or pivot. Never hide unrelated sibling components.
+            TInlineComponentArray<UStaticMeshComponent*> Pieces(*It);
+            for (auto* C:Pieces)
+            {
+                if (!C || !C->GetStaticMesh() || C->GetStaticMesh()->GetFName()!=TEXT("LogPile")) continue;
+                auto& Saved=OldPiles.AddDefaulted_GetRef();
+                Saved.Component=C;
+                Saved.Mode=C->GetCollisionEnabled();
+                Saved.WasHidden=C->bHiddenInGame;
+                C->SetHiddenInGame(true);
+                if (Saved.Mode!=ECollisionEnabled::NoCollision) C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("WLG_MILL three piles ready, legacy batches=%d"),OldPiles.Num());
+    }
+
     void Slide(float Dt)
     {
         Age+=Dt;
-        const double Drop=FMath::Clamp(Age/.47,0.,1.);
+        // Unlock the captive cross-pin along its bore first. The rear tip at
+        // X=280.3 must clear both eyes (front face X=283.2) before the fall.
+        const double Pull=FMath::SmoothStep(0.,.15,Age);
+        const double Fall=FMath::Clamp((Age-.15)/.46,0.,1.);
+        const double Pitch=90.*FMath::SmoothStep(.13,1.,Fall);
+        const double Spin=FMath::Sin(FMath::DegreesToRadians(Pitch));
+        const double Bounce=FMath::Clamp((Age-.61)/.14,0.,1.);
         const double Travel=FMath::SmoothStep(.24,1.34,Age);
-        Padlock->SetActorTransform(At(286.+9.*Drop,-73.+16.*Drop,110.-94.*Drop*Drop,87.*Drop));
+        // Keep the shackle in front of the grille as the body turns face up.
+        // Deck Z=9.55, back feet and pin project 5.7 cm below the pivot.
+        const FVector Position(286.+9.5*Pull+10.5*Fall+14.*Spin,-73.+10.*Fall,
+            110.-94.75*Fall*Fall+6.*Bounce*(1.-Bounce));
+        const FTransform Falling(FRotator(Pitch,-13.*Fall,0.),Position);
+        Padlock->SetActorTransform(Falling*Base);
         Grille->SetActorTransform(At(273.,183.*Travel,0.));
         if (Travel>=1.)
         {
@@ -72,6 +132,12 @@ public:
     void Reset()
     {
         Pick.Reset();
+        for (const auto& Saved:OldPiles)
+            if (auto* C=Saved.Component.Get(); C && C->GetWorld() && !C->GetWorld()->bIsTearingDown)
+            {
+                C->SetHiddenInGame(Saved.WasHidden);
+                if (Saved.Mode!=ECollisionEnabled::NoCollision) C->SetCollisionEnabled(Saved.Mode);
+            }
         for (auto Actor : {Hall,Grille,Padlock,Load})
             if (Actor.IsValid() && !Actor->GetWorld()->bIsTearingDown) Actor->Destroy();
         if (Old.IsValid() && !Old->GetWorld()->bIsTearingDown)
@@ -133,6 +199,7 @@ public:
         Box->SetCollisionProfileName(TEXT("BlockAll"));
         Box->RegisterComponent();
         Barrier=Box;
+        InstallPiles(World);
         Light({376.,0.,378.},48.f,586.f);
         Light({-220.,0.,378.},24.f,524.f);
         for (double Side : {-243.,243.}) Light({760.,Side,376.},23.f,497.f);
@@ -141,9 +208,17 @@ public:
 
     const FTransform* RoomFrame() const { return Hall.IsValid() ? &Base : nullptr; }
     bool Required() const { return Hall.IsValid() && Step!=EStep::Taken; }
+    bool Caption() const { return Pick.Caption(); }
     bool Picking() const { return Pick.Active() || Step==EStep::Sliding; }
     bool Opened() const { return Step==EStep::Accessible; }
     FVector Yard() const { return At(800.,0.,0.).GetLocation(); }
+    FTransform AlarmFrame(int I) const
+    {
+        // Fixed glass sockets in Tools/story_mill.py, not offsets in the chase shot.
+        const double Side=I%2 ? 1. : -1.;
+        return I<2 ? At(304.,108.*Side,243.) : At(752.,239.*Side,248.);
+    }
+    AActor* Bundle() const { return Step==EStep::Taken ? Load.Get() : nullptr; }
     FVector Timber() const { return Load.IsValid() ? Load->GetActorLocation() : At(183.,0.,67.).GetLocation(); }
 
     void Lift(double Seconds)
@@ -178,21 +253,25 @@ public:
         return {S::Barn,Checks,HasPicks};
     }
 
+    bool AtThreshold() const { return Entered && Step==EStep::Locked && !NeedsPicks(); }
+    FVector DoorPoint() const { return At(721.,0.,114.).GetLocation(); }
+    FVector LockPoint() const { return At(286.,-73.,110.).GetLocation(); }
+
     bool Objective(FVector& Point) const
     {
         if (!Required() || Step==EStep::Away || NeedsPicks()) return false;
-        Point=Step==EStep::Accessible ? At(212.,0.,103.).GetLocation() : At(312.,-73.,137.).GetLocation();
+        Point=Step==EStep::Accessible ? At(212.,0.,103.).GetLocation() : Entered ? LockPoint() : DoorPoint();
         return true;
     }
 
-    void Draw(UCanvas* Canvas) const
+    void Draw(UCanvas* Canvas,const FWLGCursor& Cursor) const
     {
-        if (Picking()) { Pick.Draw(Canvas); return; }
+        if (Picking()) { Pick.Draw(Canvas,Cursor); return; }
         if (!Prompt) return;
         const TCHAR* Hint=NeedsPicks() ? TEXT("Отмычки у Джуса. Постучи в дверь туалета в его доме") :
             TEXT("[ E ]   Взломать замок");
         WLGStream::Text(Canvas, Hint,
-                        {Canvas->SizeX*.5,Canvas->SizeY*.79},Canvas->SizeY*.034,Canvas->SizeX*.83,WLGStream::Snow,true,true);
+                        {Canvas->SizeX*.5,Canvas->SizeY*.808},Canvas->SizeY*.034,Canvas->SizeX*.81,WLGStream::Snow,true,true);
     }
 
     void Tick(APlayerController* PC, APawn* Pawn, float Dt, bool Free)
@@ -213,11 +292,14 @@ public:
         if (Step==EStep::Away && Free && Here.Y>=-1160. && FMath::Abs(Here.Z)<480.)
             Step=EStep::Locked;
         if (Step==EStep::Away) return;
-        if (Free && !NeedsPicks() && Here.X>0. && Here.X<704. && FMath::Abs(Here.Y)<435. && FMath::Abs(Here.Z)<290.)
+        // The clear aperture spans +/-222 cm. Trigger only at the open
+        // end of the hall, with the lock in sight down the central aisle.
+        if (Free && !NeedsPicks() && Here.X>275. && Here.X<=813. &&
+            FMath::Abs(Here.Y)<=191. && Here.Z>-36. && Here.Z<215.)
             Entered=true;
         const FVector Target(286.,-73.,110.);
         const FVector D=Here-Target;
-        if (Free && D.X>0. && D.SizeSquared()<195.*195. && FMath::Abs(D.Y)<125. &&
+        if (Free && Step==EStep::Locked && D.X>0. && D.SizeSquared()<195.*195. && FMath::Abs(D.Y)<125. &&
             Here.X>275.)
         {
             FVector Eye;

@@ -3,6 +3,7 @@
 #include "WLGRecordings.h"
 #include "WLGFootprints.h"
 #include "WLGWalkView.h"
+#include "WLGIceHole.h"
 #include "WLGContact.h"
 #include "WLGWeather.h"
 #include "WLGWhiteout.h"
@@ -20,7 +21,10 @@
 #include "WLGStormShot.h"
 #include "WLGWaltz.h"
 #include "WLGHomeFinale.h"
+#include "WLGCursor.h"
 #include "WLGMenu.h"
+#include "WLGTrailShot.h"
+#include "WLGSnowAngel.h"
 #include "CanvasTypes.h"
 #include "Math/ScaleMatrix.h"
 #include "Components/CapsuleComponent.h"
@@ -59,6 +63,7 @@ class FWLGWinter
     };
     enum class EPhase { Walk, Whiteout, Rover, Link, Panorama, Merged, Opening, Crossing, Inside };
     TArray<FCue> Cues;
+    FVector RidgeAnchor=FVector::ZeroVector;
     TWeakObjectPtr<UWorld> Scene;
     TWeakObjectPtr<ULevelSequencePlayer> Playing;
     TWeakObjectPtr<APlayerController> Viewer;
@@ -69,7 +74,11 @@ class FWLGWinter
     FWLGSwarm Swarm;
     FWLGFootprints Prints;
     FWLGWalkView WalkView;
+    FWLGCursor Cursor;
     FWLGMenu Menu;
+    FWLGTrailShot Trail;
+    FWLGSnowAngel Angel;
+    bool SpaceHeld=false, SeatHeld=false, SkipLine=false;
     TWeakObjectPtr<AActor> Contacts;
     FWLGWhiteout Guides;
     FWLGFoley Reply;
@@ -89,6 +98,7 @@ class FWLGWinter
     FWLGRaid Raid;
     FWLGForestAudio Forest;
     FWLGSwarmCarry Rescue;
+    FWLGIceHole IceHole;
     TWeakObjectPtr<APawn> Passenger;
     double FarTime=0., Grace=0.;
     EPhase Phase = EPhase::Walk;
@@ -101,6 +111,10 @@ class FWLGWinter
         DrawHandle.Reset();
         WLGRecordings::Reset();
         Menu.Reset();
+        Cursor.Reset();
+        Angel.Reset();
+        Trail.End();
+        Trail.Tried=Trail.Offered=SpaceHeld=SeatHeld=SkipLine=false;
         WalkView.Reset();
         if (auto* A=Contacts.Get(); A && A->GetWorld() && !A->GetWorld()->bIsTearingDown) A->Destroy();
         Contacts.Reset();
@@ -108,6 +122,7 @@ class FWLGWinter
         Waltz.Reset();
         Shot.Reset();
         Blizzard.Reset();
+        IceHole.Reset();
         Rescue.Release();
         Passenger.Reset();
         Field=FWLGFieldHUD{};
@@ -124,6 +139,7 @@ class FWLGWinter
         Prints.Reset();
         OutdoorMaterials.Reset();
         Cues.Reset();
+        RidgeAnchor=FVector::ZeroVector;
         Scene.Reset();
         Playing.Reset();
         Viewer.Reset();
@@ -141,6 +157,7 @@ class FWLGWinter
         Reset();
         Scene = World;
         Viewer = PC;
+        Cursor.Bind(World->GetGameViewport());
         Menu.Bind(PC);
         WLGRecordings::Index(World);
         // The first outdoor frame already has to populate new shadow pages.
@@ -177,8 +194,9 @@ class FWLGWinter
         Shot.Music.Bind();
         Entrance.Bind(World, PC, CWLGStoryCuts.GetValueOnGameThread() != 0);
         Entrance.WarmHome();
-        if (Entrance.Inside())
-            WLGRecordings::Play(World,TEXT("MX_Loft_Loop"),WLGSoundMix::Music,true);
+        if (Entrance.Inside() || Menu.Title())
+            if (auto* Loop=WLGRecordings::Play(World,TEXT("MX_Loft_Loop"),WLGSoundMix::Music,true))
+                Loop->bIsUISound=Menu.Title();
         Contacts=WLGContact::Landscape(World);
         DrawHandle = UDebugDrawService::Register(TEXT("Game"),
             FDebugDrawDelegate::CreateRaw(this, &FWLGWinter::Draw));
@@ -199,6 +217,8 @@ class FWLGWinter
             }
             // Older maps retain the two retired studio shots and an apartment
             // camera. The last threshold now keeps the player's view in the loft.
+            // Retain the sled route's fallback waypoint, without playing the alpha shot.
+            if (Cue.Id==TEXT("SouthRidge")) { RidgeAnchor=It->GetActorLocation(); continue; }
             if (Cue.Id==TEXT("Cards") || Cue.Id==TEXT("Flipendo") || Cue.Id==TEXT("Finale")) continue;
             Cues.Add(MoveTemp(Cue));
         }
@@ -232,16 +252,116 @@ class FWLGWinter
                    Size.X,Size.Y,Input.X,Input.Y,DPI,Corner.X,Corner.Y);
         }
         DrawPixels(Canvas);
+        if (!Menu.Visible()) Entrance.RadioCheck.Draw(Canvas);
+        if (!Menu.Visible() && Dialogue())
+        {
+            const WLGHuntPanel::FLayout L(Size.X,Size.Y);
+            const bool Ranger=Hunt.Talking();
+            const FVector2D Hint=Ranger ? FVector2D(L.X+652.*L.K,L.TalkY(Hunt.Progress())+30.*L.K) :
+                                         FVector2D(63.*L.K,Size.Y-29.*L.K);
+            if (Ranger) FWLGKeycap::DialogueSpace(Canvas,Hint,.69*L.K);
+            else FWLGKeycap::Space(Canvas,Hint,.69*L.K);
+            WLGStream::Text(Canvas,TEXT("Дальше"),Hint+FVector2D(47.*L.K,0.),
+                            17.*L.K,74.*L.K,WLGStream::Snow,false);
+        }
+        Menu.DrawArrival(Canvas);
         if (DPI!=1.f) Surface->PopTransform();
+    }
+
+    bool Dialogue() const { return Entrance.RadioCheck.Speaking() || StoryDialogue(); }
+
+    bool StoryDialogue() const
+    {
+        const auto& Quest=Hunt.Progress();
+        return Trail.Line() || Field.Dryer.Left>0. || Field.Voice>0. ||
+            Entrance.Progress().Line()!=FWLGPrologue::ELine::None ||
+            Quest.Dialogue() ||
+            Cabin.Action().Caption()>=0 || Mill.Caption() || Raid.Progress().Caption()>=0 ||
+            Shot.Speaking() || Finale.Speaking();
+    }
+
+    FVector RangerPosition(APawn* Pawn,const FCue& Cue)
+    {
+        FTransform Seat;
+        return CastMembers.RangerSeat(Pawn,Seat) ? Seat.GetLocation() : Cue.Actor->GetActorLocation();
+    }
+    bool RangerInReach(APlayerController* PC,APawn* Pawn,const FCue& Cue)
+    {
+        if (Cue.Fired || !Cue.Actor.IsValid() || PC->GetViewTarget()!=Pawn ||
+            Entrance.Active() || Entrance.Kit().Open || Dialogue() || Hunt.Active() || Rescue.Holding() ||
+            Trail.Offered || Trail.Active() || Preview || Busy()) return false;
+        if (const auto* C=Cast<ACharacter>(Pawn); C && (!C->GetCharacterMovement() ||
+            !C->GetCharacterMovement()->IsMovingOnGround())) return false;
+        const FVector Here=Pawn->GetActorLocation();
+        const FVector Delta=RangerPosition(Pawn,Cue)-Here;
+        return Delta.SizeSquared2D()<=185.*185. && FMath::Abs(Delta.Z)<185. &&
+               FVector::DistSquared2D(Here,Cue.Actor->GetActorLocation())<=Cue.Radius*Cue.Radius;
+    }
+
+    void GuideLight(UCanvas* Canvas)
+    {
+        auto* PC=Viewer.Get();
+        APawn* Pawn=PC ? PC->GetPawn() : nullptr;
+        if (!Pawn || PC->GetViewTarget()!=Pawn || Entrance.Kit().Open || Dialogue() || Rescue.Holding()) return;
+        const double W=Canvas->SizeX,H=Canvas->SizeY,K=FMath::Min(W/1024.,H/720.);
+        FVector Goal;
+        const bool Radio=Entrance.PickupPoint(Goal);
+        bool Lock=false;
+        if (!Radio)
+        {
+            if (Field.Page==FWLGFieldHUD::EPage::Trail)
+            {
+                const FCue* Ranger=Cues.FindByPredicate([](const FCue& Item){return Item.Id==TEXT("Jaeger");});
+                if (!Ranger || Ranger->Fired || !Ranger->Actor.IsValid() || Hunt.Active() || Hunt.Finished()) return;
+                if (RangerInReach(PC,Pawn,*Ranger))
+                {
+                    WLGStream::Text(Canvas,TEXT("[ E ]   Поговорить с Егерем"),{W*.5,H*.91},22.*K,W*.52,WLGStream::Snow,true,true);
+                    return;
+                }
+                if ((Field.Checks&3)!=3 || (Field.Checks&4)) return;
+                Goal=RangerPosition(Pawn,*Ranger)+FVector(0.,0.,119.);
+            }
+            else if (Field.Page==FWLGFieldHUD::EPage::Mill)
+            {
+                if (!Mill.RoomFrame() || Field.Checks>1 || !Mill.Required() || Mill.NeedsPicks() ||
+                    Cabin.Inside(Pawn->GetActorLocation())) return;
+                Lock=Field.Checks==1;
+                Goal=Lock ? Mill.LockPoint() : Mill.DoorPoint();
+            }
+            else return;
+        }
+        const FVector Delta=Goal-Pawn->GetActorLocation();
+        const double D=Delta.Size2D();
+        if (!Radio && D<(Lock ? 54. : 105.)) return;
+        FVector2D P;
+        if (!PC->ProjectWorldLocationToScreen(Goal,P,true))
+        {
+            const FVector Side=FRotationMatrix(PC->GetControlRotation()).GetUnitAxis(EAxis::Y);
+            P={FVector::DotProduct(Delta,Side)<0. ? 0. : W,H*.5};
+        }
+        P.X=FMath::Clamp(P.X,W*.06,W*.94);
+        P.Y=FMath::Clamp(P.Y,H*.11,H*.74);
+        if (P.X<430.*K) P.Y=FMath::Max(P.Y,H*.27);
+        const float A=Radio ? 1.f : float(Lock ? FMath::SmoothStep(54.,159.,D) : FMath::SmoothStep(105.,260.,D));
+        WLGStream::Destination(Canvas,P,K,Radio || (Lock && D<170.) ? 0. : D,A);
     }
 
     void DrawPixels(UCanvas* Canvas)
     {
-        if (Menu.Visible()) { Menu.Draw(Canvas); return; }
+        if (Menu.Visible()) { Angel.Suppress(); Menu.Draw(Canvas); return; }
+        if (Entrance.Inspecting()) { Entrance.Draw(Canvas); return; }
+        if (Cabin.Computer.Draw(Canvas))
+        {
+            if (!Cabin.Computer.Active()) Field.Equipment(Canvas,Entrance.Kit());
+            return;
+        }
+        if (Trail.Active()) { Trail.Draw(Canvas); return; }
         if (Preview) return;
+        if (Angel.Draw(Canvas,Viewer.Get())) return;
         if (Raid.Active()) { Raid.Draw(Canvas); return; }
         if (Hunt.Riding()) return;
         WalkView.Draw(Canvas,Viewer.Get());
+        if (Trail.Offered) Trail.Draw(Canvas);
         if (Phase==EPhase::Whiteout)
         {
             if (!Blizzard.Ending) FWLGFieldHUD::Single(Canvas,TEXT("Метель"),TEXT("Продолжай идти"),Time);
@@ -271,28 +391,39 @@ class FWLGWinter
         if (Rescue.Holding())
         {
             WLGStream::Text(Canvas,TEXT("Чатерсы   •   Денис, ты играть не умеешь!"),
-                {Canvas->SizeX*.5,Canvas->SizeY*.81},Canvas->SizeY*.034,Canvas->SizeX*.85,WLGStream::Snow,true,true);
+                {Canvas->SizeX*.5,Canvas->SizeY*.88},Canvas->SizeY*.034,Canvas->SizeX*.85,WLGStream::Snow,true,true);
             return;
         }
-        if (Mill.Picking()) { Mill.Draw(Canvas); Field.Task(Canvas,false); return; }
+        if (Mill.Picking()) { Mill.Draw(Canvas,Cursor); Field.Task(Canvas,false); return; }
         if (Phase==EPhase::Walk && !Busy() && Cabin.Draw(Canvas))
         {
-            if (Cabin.Action().Prompt) Field.Task(Canvas,false);
+            if (Cabin.Action().Prompt)
+            {
+                Field.Task(Canvas,Entrance.Kit().Open);
+                Field.Equipment(Canvas,Entrance.Kit());
+            }
             return;
         }
         if (Phase==EPhase::Opening)
         {
-            if (Time>1.25f) FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Войти вместе с роем"),Time-1.25);
+            if (Time>1.25f) FWLGFieldHUD::Single(Canvas,TEXT("Вместе домой"),TEXT("Войти в дом"),Time-1.25);
             return;
         }
         const bool Hunting=Phase==EPhase::Walk && !Entrance.Kit().Busy() && Hunt.Draw(Canvas);
-        if (!Busy() && !Entrance.UsingCamera() && !Entrance.Welcoming() && !Hunt.Talking() &&
+        if (!Busy() && !Entrance.UsingCamera() && !Entrance.Welcoming() && !Hunt.Talking() && !Hunt.Presenting() &&
             !Hunt.Carrying())
         {
             const auto& Kit=Entrance.Kit();
-            if (!Hunting && !Kit.Busy()) Field.Task(Canvas,Kit.Open);
-            if (Phase==EPhase::Walk) Field.Equipment(Canvas,Kit);
-            if (!Hunting && Phase==EPhase::Walk && !Kit.Busy()) Mill.Draw(Canvas);
+            if (!Hunting && !Kit.Busy() && !Entrance.Progress().Hold())
+            {
+                Field.Task(Canvas,Kit.Open);
+                if (Phase==EPhase::Walk) GuideLight(Canvas);
+            }
+            const auto Stage=Entrance.Progress().Beat;
+            const bool OnFoot=Stage==FWLGPrologue::EBeat::Free;
+            if (Phase==EPhase::Walk && (Kit.Busy() || (OnFoot && !StoryDialogue())))
+                Field.Equipment(Canvas,Kit);
+            if (!Hunting && Phase==EPhase::Walk && !Kit.Busy()) Mill.Draw(Canvas,Cursor);
         }
         if (Hunting || Entrance.Kit().Busy()) return;
         FString Message;
@@ -305,7 +436,7 @@ class FWLGWinter
                 if (Field.Dryer.Left>0. && !Entrance.Kit().Open)
                 {
                     const double Width=Canvas->SizeX,Height=Canvas->SizeY;
-                    WLGStream::Text(Canvas,TEXT("Ах, вот где она!"),{Width*.5,Height*.808},
+                    WLGStream::Text(Canvas,TEXT("Ах, вот где она!"),{Width*.5,Height*.878},
                                     Height*.036,Width*.88,WLGStream::Snow,true,true);
                 }
                 else Entrance.Draw(Canvas);
@@ -313,7 +444,7 @@ class FWLGWinter
             return;
         }
         const double W = Canvas->SizeX, H = Canvas->SizeY;
-        WLGStream::Text(Canvas,Message,{W*.5,H*.8},H*.036,W*.9,WLGStream::Snow,true,true);
+        WLGStream::Text(Canvas,Message,{W*.5,H*.866},H*.036,W*.9,WLGStream::Snow,true,true);
     }
 
     FCue* Event(const FString& Name)
@@ -324,7 +455,7 @@ class FWLGWinter
     bool Busy() const
     {
         const auto* Player = Playing.Get();
-        return Player && (Player->IsPlaying() || Player->IsPaused());
+        return Trail.Active() || (Player && (Player->IsPlaying() || Player->IsPaused()));
     }
 
     void Play(FCue* Cue, bool Test = false)
@@ -341,13 +472,24 @@ class FWLGWinter
             Entrance.Welcome(Test);
             return;
         }
-        if (!Test && !CWLGStoryCuts.GetValueOnGameThread()) return;
+        // The lake conversation owns the player's look, never the view target.
+        // Leave the authored LS_Jaeger shot available to the preview command.
+        if (!Test && (Cue->Id==TEXT("Jaeger") || !CWLGStoryCuts.GetValueOnGameThread())) return;
+        if (Cue->Id==TEXT("Raid") || Cue->Id==TEXT("Dryer"))
+        {
+            auto* PC=Viewer.Get();
+            if (!PC || !PC->GetPawn()) return;
+            if (Cue->Id==TEXT("Dryer"))
+                Trail.Begin(PC,PC->GetPawn(),FWLGTrailShot::EKind::Dryer,FTransform(FWLGForestStops::Rack()));
+            else if (const auto* Room=Mill.RoomFrame())
+                Trail.Begin(PC,PC->GetPawn(),FWLGTrailShot::EKind::Mill,*Room);
+            return;
+        }
         if (auto* Player = Cue->Actor->GetSequencePlayer())
         {
             Playing = Player;
             Current = Cue->Id;
             Preview = Test;
-            if (Current == TEXT("Dryer") && Test) Entrance.PreviewRack(true);
             Player->Play();
             UE_LOG(LogTemp, Display, TEXT("WLG_CUT %s preview=%d"), *Current, int32(Test));
         }
@@ -385,16 +527,17 @@ class FWLGWinter
         const bool Cuts=CWLGStoryCuts.GetValueOnGameThread()!=0;
         if (Phase==EPhase::Inside)
         {
-            Entrance.TickHome(Dt,Time);
+            auto& Wood=Finale.Firewood();
+            Wood.Bind(Mill.Bundle());
+            Entrance.TickHome(Dt,Time,Wood.Fuel());
             if (Time>=4.86f && Time-Dt<4.86f) Reply.Portal(World);
-            Guides.Enter(Pawn,Dt);
             Finale.Tick(PC,Pawn,Dt,Cuts,Entrance.CatAtHome());
             if (Finale.Finished()) Menu.AfterCredits(PC);
             return;
         }
-        // The gale only fades as Denis steps through the lit threshold.
+        // After the reunion the wind stays far behind the melody.
         Blizzard.Air(World,Dt,Phase!=EPhase::Crossing);
-        if (Phase==EPhase::Merged || Phase==EPhase::Opening) Blizzard.Trail(Pawn,Dt);
+        if (Phase==EPhase::Merged || Phase==EPhase::Opening) Blizzard.Trail(Pawn,Dt,Threshold,Reply);
         if (Phase==EPhase::Whiteout)
         {
             const bool Arrived=Blizzard.Walk(PC,Pawn,Dt);
@@ -417,6 +560,7 @@ class FWLGWinter
         if (Phase==EPhase::Link)
         {
             if (!Blizzard.Join(PC,Dt)) return;
+            Blizzard.Reunite(World);
             Waltz.TakeHelpers(Blizzard.Helpers);
             Phase=EPhase::Panorama;
             Reply.StormBell(World,WLGFoleyDSP::EStormBell::Join);
@@ -453,7 +597,6 @@ class FWLGWinter
             LastDoor.Reset();
             Phase=EPhase::Inside;
             Time=Storm=0.f;
-            Guides.Enter(Pawn,Dt);
             Finale.Tick(PC,Pawn,Dt,Cuts,Entrance.CatAtHome());
             UE_LOG(LogTemp, Display, TEXT("WLG_STORM returned to loft"));
             return;
@@ -484,8 +627,9 @@ class FWLGWinter
         UE_LOG(LogTemp,Display,TEXT("WLG_STORM crossing"));
     }
 
-    void Story(UWorld* World, APlayerController* PC, APawn* Pawn, float Dt)
+    void Story(UWorld* World, APlayerController* PC, APawn* Pawn, float Dt, bool Interact)
     {
+        if (Trail.Active()) return;
         // The live gift is part of the conversation. Only a separate
         // rehearsal pauses story time until the hand animation is done.
         if ((Entrance.Welcoming() && Entrance.Progress().Beat!=FWLGPrologue::EBeat::Meeting)
@@ -493,7 +637,6 @@ class FWLGWinter
         if (!Busy() && !Current.IsEmpty())
         {
             const FString Next = TEXT("after:") + Current;
-            if (Preview && Current == TEXT("Dryer")) Entrance.PreviewRack(false);
             Current.Reset();
             Playing.Reset();
             if (!Preview) Play(Event(Next));
@@ -525,8 +668,7 @@ class FWLGWinter
             FinishWalk(World,PC,Pawn,Dt);
             return;
         }
-        // Continue the greeting over the close-up. The real cue, unlike a
-        // console camera preview, waits for both answers and the getaway.
+        // Only a real conversation continues into the hunt.
         if (Hunt.Active() || Hunt.Finished())
         {
             const bool PlayingHunt = Hunt.Active();
@@ -539,7 +681,7 @@ class FWLGWinter
             {
                 using H=FWLGHunt::EStep;
                 if (After==H::Gift) Entrance.RangerGift();
-                if (After==H::Question || After==H::Invite) Reply.Chime(World);
+                if ((After==H::Question || After==H::Invite) && !WLGRecordings::Bank().Speech.IsValid()) Reply.Chime(World);
                 if (After==H::Practice) Entrance.Kit().AutoNet=6.;
                 if (After==H::Listen) Entrance.Kit().AutoNet=0.;
             }
@@ -555,7 +697,7 @@ class FWLGWinter
                     // back up the hill or start a second camera on the steps.
                     if (Hunt.AtCabin())
                         for (auto& Cue : Cues)
-                            if (Cue.Id==TEXT("SouthRidge") || Cue.Id==TEXT("StreamHouse")) Cue.Fired=true;
+                            if (Cue.Id==TEXT("StreamHouse")) Cue.Fired=true;
                     Grace=2.5;
                 }
                 else Play(SledCue);
@@ -568,6 +710,7 @@ class FWLGWinter
         {
             const bool InPrologue = Entrance.Active();
             Entrance.Tick(PC,Pawn,Dt);
+            Menu.InspectingItem=Entrance.Inspecting();
             if (Entrance.Active()) return;
             if (InPrologue)
             {
@@ -581,6 +724,12 @@ class FWLGWinter
         {
             if (Cue.Fired || !Cue.Actor.IsValid() || Cue.Id==TEXT("Dryer") || Cue.Id==TEXT("Jar") ||
                 Cue.Id==TEXT("Chatters") || (Cue.Id==TEXT("Sleds") && !Hunt.Finished())) continue;
+            if (Cue.Id==TEXT("Raid"))
+            {
+                if (!Mill.AtThreshold() || Entrance.Kit().Open || PC->GetViewTarget()!=Pawn) continue;
+                Play(&Cue);
+                break;
+            }
             // A route marker only. Visitors can enter, leave or pass by.
             if (Cue.Id==TEXT("StreamHouse"))
             {
@@ -595,6 +744,7 @@ class FWLGWinter
             const FVector Offset = Pawn->GetActorLocation()-Cue.Actor->GetActorLocation();
             if (Squall ? (Offset.X < -Cue.Radius || FMath::Abs(Offset.Y)>1800.) :
                 Offset.SizeSquared2D()>Cue.Radius*Cue.Radius) continue;
+            if (Cue.Id==TEXT("Jaeger") && (!Interact || !RangerInReach(PC,Pawn,Cue))) continue;
             if (Squall) BeginStorm(Pawn);
             else
             {
@@ -606,10 +756,9 @@ class FWLGWinter
                     {
                         FTransform Seat;
                         FTransform Stop;
-                        const FCue* Ridge=Cues.FindByPredicate([](const FCue& C){return C.Id==TEXT("SouthRidge");});
-                        Hunt.Begin(Pawn,Cue.Actor->GetActorLocation(),Sleds->Actor->GetActorLocation(),
-                                   CastMembers.RangerSeat(Pawn,Seat) ? &Seat : nullptr,Busy(),
-                                   Ridge && Ridge->Actor.IsValid() ? Ridge->Actor->GetActorLocation() : FVector::ZeroVector,
+                        Hunt.Begin(PC,Pawn,Cue.Actor->GetActorLocation(),Sleds->Actor->GetActorLocation(),
+                                   CastMembers.RangerSeat(Pawn,Seat) ? &Seat : nullptr,
+                                   RidgeAnchor,
                                    Cabin.SledStop(Stop) ? &Stop : nullptr);
                     }
                 }
@@ -620,14 +769,21 @@ class FWLGWinter
 
     void UpdateSwarm(APawn* Pawn, float Dt, int32 WeatherMode)
     {
+        const bool Indoors=Phase==EPhase::Walk && !Raid.Active() && !Entrance.Inside() &&
+            !Entrance.Kit().Busy() && Cabin.Inside(Pawn->GetActorLocation());
+        if (!Indoors) Swarm.LeaveCabin();
         if (Raid.Active()) return;
         // One travelling rig carries the mill load through both sides of
         // the portal. The waltzing pairs are free to lead the way.
         if (Phase!=EPhase::Walk)
         {
-            const bool Trail=Phase==EPhase::Merged;
-            Field.Tick(Entrance.Progress(),Entrance.Kit(),Dt,!Trail,Trail,NearDoor,false,false);
-            if (Phase==EPhase::Inside) Swarm.Home(Pawn,Dt,Time);
+            const bool ReturningHome=Phase==EPhase::Merged;
+            Field.Tick(Entrance.Progress(),Entrance.Kit(),Dt,!ReturningHome,ReturningHome,NearDoor,false,false);
+            if (Phase==EPhase::Inside)
+            {
+                Guides.Enter(Pawn,Dt,Finale.RoomTime(),Finale.FireTime(),Finale.Firewood().Space());
+                Swarm.Home(Pawn,Dt,Time,Finale.FireTime());
+            }
             else Swarm.Storm(Pawn,Dt,Phase==EPhase::Rover && Time==0.f);
             return;
         }
@@ -636,14 +792,19 @@ class FWLGWinter
             Field.Tick(Entrance.Progress(),Entrance.Kit(),Dt,false,false,false,false,false);
             return;
         }
-        // Let the escort wait outside. Keep active catch animations ticking
-        // to completion and allow unhurried visits even far from the sled.
+        // Keep the tow team parked. Give the free escorts a separate,
+        // inexpensive flight loop outdoors, even during a long visit.
         if (Cabin.Visiting(Pawn->GetActorLocation()))
         {
             Grace=2.5;
             FarTime=0.;
-            if (Cabin.Inside(Pawn->GetActorLocation()) && !Entrance.Kit().Busy())
+            if (Indoors)
             {
+                const auto& Visit=Cabin.Action();
+                const auto* Voice=WLGRecordings::Bank().Speech.Get();
+                Swarm.AtWindows(Viewer.Get(),Cabin.RoomFrame(),Dt,
+                    Dialogue() || Busy() || Preview || Visit.Tapping() || Visit.Playing() ||
+                    Visit.Pending || Visit.Prompt || Entrance.Kit().Open || (Voice && Voice->IsPlaying()));
                 Field.Tick(Entrance.Progress(),Entrance.Kit(),Dt,false,false,false,Hunt.Finished(),false,Mill.Task());
                 return;
             }
@@ -662,6 +823,8 @@ class FWLGWinter
             !Entrance.Kit().Open && !Entrance.Kit().Busy();
         if (Field.Dryer.Tick(Dt,RackDistance,CanNoticeRack))
         {
+            if (auto* PC=Viewer.Get(); PC && CWLGStoryCuts.GetValueOnGameThread())
+                Trail.Begin(PC,Pawn,FWLGTrailShot::EKind::Dryer,FTransform(FWLGForestStops::Rack()));
             const bool Voiced=WLGRecordings::Play(Pawn->GetWorld(),TEXT("VO_12b"),WLGSoundMix::Voice)!=nullptr;
             UE_LOG(LogTemp,Display,TEXT("WLG_DRYER speaker=Denis line=VO_12b voiced=%d"),int32(Voiced));
         }
@@ -706,6 +869,8 @@ class FWLGWinter
             !Mill.Picking() &&
             !Returning && !Lost && !Entrance.Welcoming();
         if (Kit.Busy() || Returning || Mill.Picking()) Hint=NAME_None;
+        Swarm.SeatFrame=Trail.Seated() ? &Trail.Cart() : nullptr;
+        Swarm.Tug=Trail.Effort();
         Swarm.Tick(Pawn, Dt, Lost, false, Hint, Goal, Entrance.Progress(),
                    Entrance.SwarmReply() || Hunt.Carrying() || Returning,
                    Roam && !Kit.Busy(), Hunt.Parking(Current==TEXT("Sleds")),
@@ -731,7 +896,7 @@ class FWLGWinter
         Grace=FMath::Max(0.,Grace-Dt);
         const double Limit=CWLGReturnMetres.GetValueOnGameThread();
         const bool Border=!Returning && !Preview && Swarm.AtEdge(Pawn,Limit);
-        const bool Hunting=Hunt.Active() && !Hunt.Talking() && !Hunt.Carrying() && !Hunt.Riding();
+        const bool Hunting=Hunt.Active() && !Hunt.Talking() && !Hunt.Presenting() && !Hunt.Carrying() && !Hunt.Riding();
         if (Border && (Roam || Hunting) && !Busy() && Grace<=0. && !Kit.Busy()) FarTime+=FMath::Min(.1f,Dt);
         else FarTime=0.;
         if (FarTime>=.6 && Viewer.IsValid())
@@ -751,33 +916,130 @@ class FWLGWinter
             !World->HasBegunPlay() || World->GetNetMode() != NM_Standalone) return;
         APlayerController* PC = World->GetFirstPlayerController();
         APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-        if (!Pawn) { if (Scene.Get()==World) Forest.Pause(); return; }
+        if (!Pawn) { if (Scene.Get()==World) { Cabin.Computer.Stop(); Angel.Reset(); Forest.Pause(); } return; }
         if (Scene.Get() != World || PC != Viewer.Get())
         {
             if (!World->GetMapName().EndsWith(TEXT("L_Story"))) return;
             Bind(World, PC);
         }
-        WLGRecordings::Tick(Menu.Visible());
+        WLGRecordings::Tick(Menu.Visible() && !Menu.Title());
         Finale.Pause(Menu.Visible());
+        Entrance.RadioCheck.Sample(PC->IsInputKeyDown(EKeys::RightMouseButton) ||
+                                   PC->WasInputKeyJustPressed(EKeys::RightMouseButton));
         if (Menu.Visible()) return;
+        const bool Space=PC->IsInputKeyDown(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::SpaceBar);
+        const bool Use=PC->IsInputKeyDown(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::E);
+        // Run the cabinet before any story edge, including the skip key.
+        const auto& Visit=Cabin.Action();
+        const bool CabinFree=Phase==EPhase::Walk &&
+            !Visit.Tapping() && !Visit.Playing() && !Visit.Pending && !Visit.Prompt &&
+            !Busy() && !Preview && !Hunt.Active() && !Rescue.Holding() &&
+            !Raid.Active() && !Mill.Picking() && !Mill.Opened() &&
+            !Entrance.Active() && !Entrance.UsingCamera() && !Entrance.Welcoming() &&
+            !Entrance.Kit().Busy() && !Entrance.Kit().Open && !Entrance.Kit().Pending &&
+            Entrance.Kit().Swing>=.75 && !Dialogue();
+        const bool ComputerFree=CabinFree && Cabin.Inside(Pawn->GetActorLocation());
+        if (Cabin.Computer.Tick(PC,Pawn,Dt,ComputerFree))
+        {
+            if (ComputerFree) Swarm.AtWindows(PC,Cabin.RoomFrame(),Dt,true);
+            SeatHeld=Use;
+            SpaceHeld=Space;
+            SkipLine=WLGRecordings::Bank().Advance=false;
+            WalkView.Tick(PC,Pawn,Dt,false,false,false,false);
+            return;
+        }
+        SkipLine=Space && !SpaceHeld && Dialogue();
+        SpaceHeld=Space;
+        const bool SkipCheck=SkipLine && Entrance.RadioCheck.Speaking() && !StoryDialogue();
+        WLGRecordings::Bank().Advance=SkipLine && !SkipCheck;
+        if (SkipLine)
+        {
+            WLGRecordings::StopSpeech();
+            if (Field.Dryer.Left>0.) Field.Dryer.Left=0.;
+            if (Entrance.Kit().Busy()) { Field.Voice=0.; Field.Next=0.; }
+            UE_LOG(LogTemp,Display,TEXT("WLG_DIALOG advance"));
+        }
+        Trail.Tick(PC,Pawn,Dt,SkipLine);
+        const auto* Bed=Swarm.CargoBed();
+        Trail.Offered=!Trail.Tried && !Entrance.Active() && Phase==EPhase::Walk && Bed &&
+            !Entrance.Welcoming() && !Entrance.Kit().Busy() && !Entrance.Kit().Open &&
+            !Field.PassedRack && Field.Dryer.Left<=0. && !Hunt.Active() && !Hunt.Finished() &&
+            !Rescue.Holding() && !Busy() && !Raid.Active() && !Mill.Picking() &&
+            PC->GetViewTarget()==Pawn && Pawn->GetVelocity().Z<1. && Pawn->GetVelocity().Z> -1. &&
+            FVector::DistSquared2D(Bed->GetComponentLocation(),Pawn->GetActorLocation())<245.*245. &&
+            FMath::Abs(Bed->GetComponentLocation().Z-Pawn->GetActorLocation().Z)<170.;
+        const bool FrontEdge=Use && !SeatHeld && !Trail.Offered;
+        const bool SnowFree=Phase==EPhase::Walk && !Preview && !Busy() && !Dialogue() &&
+            !SkipLine && !Trail.Offered && !Entrance.Active() && !Entrance.UsingCamera() &&
+            !Entrance.Welcoming() && !Entrance.Kit().Busy() && !Entrance.Kit().Open &&
+            !Entrance.Kit().Pending && !Entrance.Kit().Inspect && Entrance.Kit().Swing>=.75 &&
+            !Hunt.Active() && !Hunt.Finished() && !Hunt.Riding() && !Rescue.Holding() &&
+            !Cabin.Action().Tapping() && !Cabin.Action().Playing() && !Mill.Picking() &&
+            !Mill.Opened() && !Raid.Active() && !Finale.Playing() && !CWLGPreviewManny.GetValueOnGameThread() &&
+            CWLGStoryStorm.GetValueOnGameThread()!=1 && CWLGStoryShot.GetValueOnGameThread()<=0;
+        if (Angel.Tick(PC,Pawn,Dt,SnowFree,Space,Use))
+        {
+            SeatHeld=Use;
+            Reply.Tick(Dt);
+            Entrance.Present(PC,Pawn,Dt,false);
+            Angel.Pose();
+            WalkView.Tick(PC,Pawn,Dt,false,true,false,false);
+            Weather.Tick(World,Pawn,Dt,Snow,Storm);
+            Prints.Tick(World,Pawn,Dt,Storm);
+            UpdateSwarm(Pawn,Dt,CWLGWeatherMode.GetValueOnGameThread());
+            return;
+        }
+        if (Trail.Offered && Use && !SeatHeld)
+            Trail.Begin(PC,Pawn,FWLGTrailShot::EKind::Seat,Swarm.Cart());
+        SeatHeld=Use;
+        // Free movement includes the poster, net lesson and first call.
+        // Story() pauses quest timers for the entire lift back to shore.
+        const auto Step=Hunt.Progress().Step;
+        const bool Explore=!Hunt.Active() || Step==FWLGHunt::S::Search || Step==FWLGHunt::S::Follow ||
+            Step==FWLGHunt::S::Lead || Step==FWLGHunt::S::Bait || Step==FWLGHunt::S::Practice ||
+            Step==FWLGHunt::S::Listen || Step==FWLGHunt::S::Chase;
+        const bool IceFree=Explore && Phase==EPhase::Walk && Grace<=0. && !Rescue.Holding() &&
+            !Preview && !Busy() && !Dialogue() && !SkipLine && !Trail.Offered && !Trail.Active() &&
+            !Entrance.Active() && !Entrance.Inside() && !Entrance.UsingCamera() && !Entrance.Welcoming() &&
+            !Entrance.Kit().Busy() && !Entrance.Kit().Open && !Visit.Tapping() && !Visit.Playing() &&
+            !Mill.Picking() && !Raid.Active() && !Finale.Playing() &&
+            !PC->IsMoveInputIgnored() && PC->GetViewTarget()==Pawn &&
+            !CWLGPreviewManny.GetValueOnGameThread() && CWLGStoryStorm.GetValueOnGameThread()!=1 &&
+            CWLGStoryShot.GetValueOnGameThread()<=0 && CWLGWeatherMode.GetValueOnGameThread()!=2;
+        if (IceFree && Rescue.BeginIce(PC,Pawn))
+        {
+            Passenger=Pawn;
+            FarTime=0.;
+            Reply.LakeSplit(World);
+            WLGRecordings::Say(World,43);
+            UE_LOG(LogTemp,Display,TEXT("WLG_RESCUE ice location=%s step=%d"),*Rescue.IcePoint().ToString(),int32(Step));
+        }
         if (Rescue.Holding())
         {
             const bool Same=Passenger.Get()==Pawn;
             if (!Same || Rescue.Tick(Dt))
             {
+                const bool Arrived=Same && (!Rescue.InIce() || Rescue.ReachedBank());
                 Rescue.Release(Same);
                 Passenger.Reset();
                 Grace=2.5;
-                UE_LOG(LogTemp,Display,TEXT("WLG_RESCUE landed"));
+                if (Arrived)
+                {
+                    UE_LOG(LogTemp,Display,TEXT("WLG_RESCUE landed location=%s"),*Pawn->GetActorLocation().ToString());
+                }
+                else
+                {
+                    UE_LOG(LogTemp,Warning,TEXT("WLG_RESCUE interrupted location=%s"),*Pawn->GetActorLocation().ToString());
+                }
             }
         }
         Reply.Tick(Dt);
-        const auto& Visit=Cabin.Action();
         const bool CanKnock=!Raid.Active() && Phase==EPhase::Walk && !Entrance.Active() && !Busy() && !Preview &&
             !Hunt.Active() && !Hunt.Riding() && !Rescue.Holding() && !Entrance.Kit().Busy() &&
             !Entrance.Kit().Open && Entrance.Kit().Swing>=.75 && !Mill.Picking() &&
             PC->GetViewTarget()==Pawn;
-        Cabin.Tick(PC,Pawn,Dt,CanKnock,PC->IsInputKeyDown(EKeys::E),PC->WasInputKeyJustPressed(EKeys::E));
+        Cabin.Tick(PC,Pawn,Dt,CanKnock,PC->IsInputKeyDown(EKeys::E),PC->WasInputKeyJustPressed(EKeys::E),
+                   CanKnock && CabinFree && !Trail.Active() && !Trail.Offered,FrontEdge);
         const FVector Position=Pawn->GetActorLocation();
         Mill.SetPicks(Cabin.Ready(),Visit.Given,Hunt.AtCabin() || Cabin.Visiting(Position),Cabin.Inside(Position));
         if (Phase==EPhase::Walk && !Raid.Active() && !Visit.Playing())
@@ -787,7 +1049,7 @@ class FWLGWinter
         {
             if (Raid.Tick(PC,Pawn,Dt,Mill,Swarm)) BeginStorm(Pawn);
         }
-        else if (!Visit.Playing() && !Visit.Tapping() && !Mill.Picking()) Story(World, PC, Pawn, Dt);
+        else if (!Visit.Playing() && !Visit.Tapping() && !Mill.Picking()) Story(World, PC, Pawn, Dt,FrontEdge && CabinFree);
         CastMembers.Tick(PC,Pawn,Current,Busy() || Entrance.UsingCamera() || Hunt.Talking(),Dt,
                          Hunt.Talking(),Hunt.Speaking());
         const bool Linking=Phase==EPhase::Link && Blizzard.Progress.Broken<.24;
@@ -797,8 +1059,10 @@ class FWLGWinter
         Entrance.Kit().BlockSwing=Hunt.Active() && !Lesson.CanCatch();
         if (Lesson.Step==FWLGHunt::S::Bait && !Entrance.Kit().Busy()) Entrance.Kit().AutoNet=.8;
         Entrance.Knock(Visit.Raise(),Visit.Contact());
-        Entrance.Present(PC,Pawn,Dt,!Raid.Active() && !Finale.Playing() && !Mill.Picking() && !Busy() && !Preview && !Hunt.Talking() && !Hunt.Carrying() &&
-                         !Rescue.Holding() && !Hunt.Riding(), Hunt.Riding() ? &Hunt.Descent()->Run : nullptr, Raid.Active());
+        Entrance.Present(PC,Pawn,Dt,!Raid.Active() && !Finale.Playing() && !Mill.Picking() && !Busy() && !Preview && !Hunt.Talking() && !Hunt.Presenting() && !Hunt.Carrying() &&
+                         !Rescue.Holding() && !Hunt.Riding(), Trail.Seated() ? &Trail.Pose :
+                         Hunt.Riding() ? &Hunt.Descent()->Run : nullptr, Raid.Active(),
+                         Phase==EPhase::Walk && !StoryDialogue(),SkipCheck);
         Entrance.TakePicks(Cabin.HandleGrip(),Visit.Grasp(),Dt);
         if (Phase==EPhase::Rover) Shot.Pose();
         FVector Eye;
@@ -812,9 +1076,11 @@ class FWLGWinter
             Phase==EPhase::Merged || Phase==EPhase::Opening || Phase==EPhase::Inside) &&
             !Preview && !Busy() && !Raid.Active() && !Finale.Playing() && !Visit.Playing() &&
             !Visit.Tapping() && !Mill.Picking() && !Entrance.UsingCamera() && !Entrance.Welcoming() &&
-            !Hunt.Riding() && !Hunt.Talking() && !Hunt.Carrying() && !Rescue.Holding() &&
+            !Hunt.Riding() && !Hunt.Talking() && !Hunt.Presenting() && !Hunt.Carrying() && !Rescue.Holding() &&
             !Entrance.Kit().Busy() && !Entrance.Kit().Open;
-        WalkView.Tick(PC,Pawn,Dt,OnFoot,!Indoor,Phase==EPhase::Walk || Phase==EPhase::Inside);
+        WalkView.Tick(PC,Pawn,Dt,OnFoot,!Indoor,Phase==EPhase::Walk || Phase==EPhase::Inside,!SkipLine && !Dialogue());
+        Rescue.DipEye();
+        IceHole.Tick(World,Rescue.InIce(),Rescue.IcePoint(),Rescue.IceAge());
         const bool InStorm=Phase>=EPhase::Whiteout && Phase<EPhase::Inside;
         float Goal=InStorm ? Blizzard.Density() : 0.f;
         if (Mode>=0) Goal=Mode==2 ? 1.f : 0.f;
@@ -826,7 +1092,8 @@ class FWLGWinter
         Snow=FMath::FInterpConstantTo(Snow,Flakes,Dt,.6f);
         Weather.Tick(World, Pawn, Dt, Indoor ? 0.f : Snow, Indoor ? 0.f : Storm);
         UpdateSwarm(Pawn, Dt, Mode);
-        if (!Raid.Active()) Mill.FollowSled(Dt,Swarm.CargoBed());
+        if (StoryDialogue() || Entrance.Kit().Busy()) Entrance.RadioCheck.Cancel();
+        if (!Raid.Active() && !Finale.Firewood().Claimed()) Mill.FollowSled(Dt,Swarm.CargoBed());
         if (!Raid.Active() && !Entrance.Inside() && Phase!=EPhase::Inside && !Hunt.Riding() && !Cabin.Inside(Pawn->GetActorLocation())) Prints.Tick(World, Pawn, Dt, Storm);
     }
 
@@ -845,13 +1112,18 @@ class FWLGWinter
         for (TActorIterator<AActor> It(World); It; ++It)
         {
             FWLGLastDoor::Conceal(*It);
-            if (It->ActorHasTag(TEXT("WLG_Cards"))) FWLGCabin::Retire(*It);
+            if (It->ActorHasTag(TEXT("WLG_Cards")) || It->ActorHasTag(TEXT("WLG_SouthRidge")))
+                FWLGCabin::Retire(*It);
             if (It->ActorHasTag(TEXT("WLG_Jaeger")))
                 if (auto* C = It->FindComponentByClass<UStaticMeshComponent>(); C && C->GetStaticMesh()
-                    && C->GetStaticMesh()->GetFName()==TEXT("SM_WLG_Duck"))
+                    && (C->GetStaticMesh()->GetFName()==TEXT("SM_WLG_Duck") ||
+                        C->GetStaticMesh()->GetFName()==TEXT("SM_WLG_Journal")))
+                {
                     It->SetActorHiddenInGame(true);
+                    It->SetActorEnableCollision(false);
+                }
             // Older authored maps still have the gate and the display plinth.
-            // Preserve the swarm, the trigger and the separate South Ridge set.
+            // Preserve the live swarm and its meeting trigger.
             if (It->ActorHasTag(TEXT("WLG_Chatters")))
                 if (auto* C = It->FindComponentByClass<UStaticMeshComponent>(); C && C->GetStaticMesh())
                 {

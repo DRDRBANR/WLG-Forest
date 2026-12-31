@@ -20,6 +20,61 @@ struct FWLGIceRim
         C->DrawItem(Batch);
     }
 
+    // A soft patch of night behind pale type. The fixed, uneven contour
+    // stays still as glyphs change. Interpolate the falloff per vertex so
+    // neither the edges nor the centre break into horizontal bands.
+    static void Wash(UCanvas* C,FVector2D Pos,FVector2D Size,FLinearColor Shade,double Feather=.18)
+    {
+        if (!C || !C->Canvas || Size.X<=0. || Size.Y<=0. || Shade.A<=0.f) return;
+        using Point=FVector2D;
+        const Point Mid=Pos+Size*.5;
+        const double Radius=FMath::Min(Size.X,Size.Y);
+        const double Blur=Radius*Feather;
+        const double Corner=FMath::Min(.18*Radius,.07*Size.X);
+        const double X=Size.X*.5,Y=Size.Y*.5;
+        const Point Edge[]={
+            {-X+Corner,-Y},{-.78*X,-Y},{-.55*X,-Y},{-.22*X,-Y},{.06*X,-Y},{.39*X,-Y},{.66*X,-Y},{X-Corner,-Y},
+            {X,-Y+Corner},{X,-.21*Y},{X,.28*Y},{X,Y-Corner},
+            {X-Corner,Y},{.72*X,Y},{.46*X,Y},{.18*X,Y},{-.12*X,Y},{-.36*X,Y},{-.61*X,Y},{-X+Corner,Y},
+            {-X,Y-Corner},{-X,.23*Y},{-X,-.36*Y},{-X,-Y+Corner}
+        };
+        constexpr double Drift[]={.15,-.28,.25,.04,-.33,.16,-.19,.33,-.12,.28,-.35,.2,
+                                  -.12,.25,-.2,.35,.08,-.14,.33,-.22,.19,-.3,.27,-.11};
+        static_assert(UE_ARRAY_COUNT(Edge)==UE_ARRAY_COUNT(Drift));
+        FWLGIceRim Patch;
+        Patch.Tris.Reserve(5*UE_ARRAY_COUNT(Edge));
+        struct FStop { Point Core,Soft,End; FLinearColor Inner,Outer; };
+        auto Stop=[&](int32 I)
+        {
+            const Point P=Edge[I];
+            const double D=Drift[I];
+            const Point Out(P.X/X,P.Y/Y);
+            const double Round=Out.X*Out.X*Out.Y*Out.Y;
+            const Point Q=Mid+P+Out*(Blur*(D*.25-.36*Round));
+            FLinearColor A=Shade,B=Shade;
+            A.A*=float(.94+.05*D);
+            B.A*=float(.44+.14*D);
+            A.B*=float(.96+.09*D);
+            B.R*=.74f;
+            return FStop{Q-Out*(.65*Blur),Q+Out*(.22*Blur),
+                         Q+Out*((1.19+D*.52-.52*Round)*Blur)+Point(0.,Blur*.09),A,B};
+        };
+        FLinearColor Clear=Shade;
+        Clear.A=0.f;
+        FStop A=Stop(0);
+        for (int32 I=1;I<=int32(UE_ARRAY_COUNT(Edge));++I)
+        {
+            const FStop B=Stop(I%int32(UE_ARRAY_COUNT(Edge)));
+            Patch.Face(Mid,A.Core,B.Core,Shade,A.Inner,B.Inner);
+            Patch.Face(A.Core,A.Soft,B.Soft,A.Inner,A.Outer,B.Outer);
+            Patch.Face(A.Core,B.Soft,B.Core,A.Inner,B.Outer,B.Inner);
+            Patch.Face(A.Soft,A.End,B.End,A.Outer,Clear,Clear);
+            Patch.Face(A.Soft,B.End,B.Soft,A.Outer,Clear,B.Outer);
+            A=B;
+        }
+        Paint(C,MoveTemp(Patch.Tris));
+    }
+
     static void Draw(UCanvas* C,double Frost,double Break,double Clock)
     {
         if (!C || Frost<=0. || Break>=1.) return;

@@ -20,6 +20,51 @@ class FWLGRaid
     using B=FWLGRaidBeat;
     B Beat;
     FWLGRaidAudio Sound;
+    TArray<int16> AlarmTrack,PatrolTrack;
+
+    static void SayLine(UWorld* W,int Line)
+    {
+        if (!W || !W->AllowAudioPlayback() || Line<0 || Line>=4 || WLGRecordings::Say(W,52+Line)) return;
+        // Keep the original synthetic fallback on the speech bus too. Mixing
+        // it into the queued siren samples would replay it at the old cue.
+        constexpr int Rate=WLGRaidDSP::Rate;
+        const int Start=FMath::RoundToInt(B::Starts[Line]*Rate);
+        const int Count=FMath::RoundToInt(B::Stops[Line]*Rate)-Start;
+        TArray<int16> Samples;
+        Samples.SetNumUninitialized(Count);
+        WLGRaidDSP::FVoice Voice;
+        for (int I=0;I<Count;++I) Samples[I]=WLGFoleyDSP::Sample(Voice.Shout(Start+I));
+        auto* Wave=NewObject<USoundWaveProcedural>(GetTransientPackageAsObject(),NAME_None,RF_Transient);
+        Wave->SetSampleRate(Rate);
+        Wave->NumChannels=1;
+        Wave->bLooping=false;
+        Wave->Duration=float(Count)/Rate;
+        Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Count*int(sizeof(int16)));
+        if (auto* C=UGameplayStatics::SpawnSound2D(W,Wave,1.f,1.f,0.f,nullptr,false,true))
+        {
+            C->StopDelayed(Wave->Duration+.06f);
+            WLGSoundMix::Track(C,WLGSoundMix::Voice);
+            auto& Bank=WLGRecordings::Bank();
+            if (auto* Old=Bank.Speech.Get()) Old->FadeOut(.04f,0.f);
+            Bank.Playing.Add(WLGRecordings::FPlaying{C,Wave,FString()});
+            Bank.Speech=C;
+        }
+    }
+
+    static void LoadTake(const TCHAR* Name,TArray<int16>& Out)
+    {
+        Out.Reset();
+        const auto* Path=WLGRecordings::Bank().Paths.Find(Name);
+        if (!Path) return;
+        TArray<uint8> Samples;
+        int32 Channels=0;
+        if (WLGRecordings::Read(*Path,Samples,Channels) && Channels==1 && Samples.Num()>=4)
+        {
+            Out.SetNumUninitialized(Samples.Num()/2);
+            FMemory::Memcpy(Out.GetData(),Samples.GetData(),Samples.Num());
+            UE_LOG(LogTemp,Display,TEXT("WLG_RAID layer=%s frames=%d"),Name,Out.Num());
+        }
+    }
     FWLGRaidCast People;
     FWLGCitrus FX;
     TWeakObjectPtr<AActor> Set;
@@ -60,25 +105,27 @@ class FWLGRaid
         return L;
     }
 
-    void Lights()
+    void Lights(const FWLGMill& Mill)
     {
         auto* Glass=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
         auto* Red=LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/WLG_Story/Props/BotRed/SM_WLG_BotRed/Materials/M_Wisp_Red_Flame.M_Wisp_Red_Flame"));
         for (int I=0;I<4;++I)
         {
-            const double Side=I%2 ? 1. : -1.;
-            const V P=Origin+(I<2 ? V(108.*Side,502.,243.) : V(201.*Side,71.,238.));
-            Beacon[I]=Lamp(P-V(0.,20.,5.),FLinearColor(1.f,.006f,.002f),0.f,505.f);
-            if (!Glass) continue;
+            // The dark glass, fixture, guard and cable are part of the hall.
+            // Only pulse the luminous skin inside each fixed guard.
+            const FTransform Socket=Mill.AlarmFrame(I);
+            Beacon[I]=Lamp(Socket.TransformPosition(V(18.,0.,-5.)),FLinearColor(1.f,.006f,.002f),0.f,505.f);
+            if (!Glass || !Red) continue;
             auto* G=NewObject<UStaticMeshComponent>(Set.Get());
             G->SetMobility(EComponentMobility::Movable);
             G->SetupAttachment(Set->GetRootComponent());
             G->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             G->SetStaticMesh(Glass);
-            if (Red) G->SetMaterial(0,Red);
-            G->SetRelativeLocation(P);
-            G->SetRelativeScale3D(V(.18,.18,.24));
+            G->SetMaterial(0,Red);
+            G->SetRelativeTransform(Socket);
+            G->SetRelativeScale3D(Socket.GetScale3D()*V(.18,.18,.24));
+            G->SetVisibility(false);
             G->SetCastShadow(false);
             G->RegisterComponent();
             Lens[I]=G;
@@ -107,7 +154,7 @@ class FWLGRaid
         auto* Root=NewObject<USceneComponent>(Set.Get());
         Set->SetRootComponent(Root);
         Root->RegisterComponent();
-        Lights();
+        Lights(Mill);
         People.Build(Set.Get());
         FX.Build(Set.Get());
         auto* C=Camera->GetCameraComponent();
@@ -291,8 +338,8 @@ public:
                 TEXT("Флиппендо!"), TEXT("Денис! Беги!"), TEXT("Мы их задержим!"), TEXT("Джусикус Максима!")
             };
             const double X=Canvas->SizeX, Y=Canvas->SizeY;
-            WLGStream::Text(Canvas,TEXT("Джус"),{X*.5,Y*.776},Y*.027,X*.89,FLinearColor(1.f,.64f,.21f),true,true);
-            WLGStream::Text(Canvas,Lines[I],{X*.5,Y*.822},Y*.042,X*.89,WLGStream::Snow,true,true);
+            WLGStream::Text(Canvas,TEXT("Джус"),{X*.5,Y*.824},Y*.027,X*.3,FLinearColor(.75f,.91f,1.f),true,true);
+            WLGStream::Text(Canvas,Lines[I],{X*.5,Y*.903},Y*.042,X*.86,WLGStream::Snow,true,true);
         }
         FWLGStormWalk::Fade(Canvas,Window(B::Impact,21.33,21.79,22.99),false);
     }
@@ -311,15 +358,25 @@ public:
             return true;
         }
 
-        const double PreviousTime=Beat.Time;
-        const B::FEvents E=Beat.Tick(Start ? 0. : Dt);
+        if (Start)
+        {
+            LoadTake(TEXT("FX_Siren_01"),AlarmTrack);
+            LoadTake(TEXT("FX_Guards_01"),PatrolTrack);
+        }
+        const B::FEvents E=Beat.Tick(Start ? 0. : Dt,WLGRecordings::Bank().Advance);
         const double T=Beat.Time;
-        constexpr double Marks[]={B::Flip,B::Call,B::Hold,B::Spell};
-        for (int32 I=0;I<4;++I)
-            if (PreviousTime<Marks[I] && T>=Marks[I]) WLGRecordings::Say(Pawn->GetWorld(),52+I);
-        Sound.Tick(Pawn->GetWorld(),T,WLGRecordings::Bank().Paths.Contains(TEXT("VO_52")));
+        if (E.Line>=0) SayLine(Pawn->GetWorld(),E.Line);
+        Sound.Tick(Pawn->GetWorld(),T,true,
+                   {AlarmTrack.GetData(),AlarmTrack.Num()},{PatrolTrack.GetData(),PatrolTrack.Num()});
         const FTransform Frame=Cart();
-        Swarm.Escape(Pawn,Dt,Frame,T);
+        if (T<B::Recover) Swarm.Escape(Pawn,Dt,Frame,T);
+        else if (E.Place)
+        {
+            // Stage the short harness behind Denis while the gust is opaque.
+            // Keep the parked rig through the fade. UpdateSwarm resumes at End.
+            Place(PC,Pawn);
+            Swarm.Storm(Pawn,Dt,true);
+        }
         if (T>=B::Lift)
         {
             Mill.Lift(T-B::Lift);
@@ -343,7 +400,6 @@ public:
         if (E.OrangeB) UE_LOG(LogTemp,Display,TEXT("WLG_RAID citrus=2"));
         if (E.Fly) UE_LOG(LogTemp,Display,TEXT("WLG_RAID airborne"));
         if (E.Land) UE_LOG(LogTemp,Display,TEXT("WLG_RAID impact %s"),*Frame.GetLocation().ToString());
-        if (E.Place) Place(PC,Pawn);
         if (!E.Storm) return false;
         Release();
         UE_LOG(LogTemp,Display,TEXT("WLG_RAID finish"));

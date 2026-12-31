@@ -26,6 +26,67 @@ def _lamp(c,k=1.):
         t=pi*.5*a+.78
         axle(iron,c+k*(vec([cos(t),sin(t),0])*.076+Z*.16),Z,.006*k,.212*k,6)
     ball(_powder,c+Z*k*.325,(.087*k,.084*k,.034*k),10,5)
+def _pier_lamp(c,k):
+    """Fixed harbour light. Preserve the post footprint and the two lamp sockets."""
+    def turn(mat,profile,n=24):
+        z,r=vec(profile).T
+        tube(mat,c+k*z[:,None]*Z,k*r,n,basis=X)
+
+    turn(iron,[(0.,.101),(.008,.109),(.025,.109),(.032,.096),(.041,.089)])
+    turn(gold,[(.023,.107),(.027,.109),(.032,.105),(.036,.090)])
+    turn(iron,[(.036,.084),(.049,.085),(.061,.076),(.071,.064)])
+    # Rounded amber chimney inside an open storm cage. The point light
+    # at 1.35 m and the locator at 1.336 m both lie within the hot core.
+    turn(light,[(.062,.043),(.074,.056),(.096,.065),(.126,.067),
+                (.166,.063),(.205,.057),(.225,.053),(.241,.046),(.252,.038)])
+    for h,r in ((.069,.071),(.238,.062)):
+        turn(gold,[(h-.010,r-.008),(h-.006,r),(h+.002,r),(h+.006,r-.004)])
+    for j in range(4):
+        a=(j+.5)*pi/2
+        out=X*cos(a)+Y*sin(a)
+        rail=[c+k*(r*out+h*Z) for h,r in
+              ((.036,.084),(.062,.089),(.096,.090),(.211,.081),(.252,.086))]
+        tube(iron,rail,k*vec([.009,.006,.005,.005,.008]),8)
+        for h,r in ((.039,.091),(.247,.086)):
+            axle(gold,c+k*(r*out+h*Z),out,.008*k,.013*k,9)
+        # Diagonal retainers sit outside the curved chimney, leaving
+        # broad windows between them. Bright edge catches on the glass.
+        t=np.linspace(0,1,9)[:,None]
+        for s in (-1,1):
+            u=a+pi*.5*t
+            h=.147+s*(t-.5)*.136
+            d=(.089-.008*(h-.079)/.136)*(np.cos(u)*X+np.sin(u)*Y)
+            tube(gold,c+k*(d+h*Z),.0017*k,5,basis=Z)
+        turn_dir=X*cos(a+.28)+Y*sin(a+.28)
+        tube(_powder,[c+k*(turn_dir*r+Z*h) for h,r in
+                      ((.106,.066),(.126,.067),(.166,.063),(.192,.059))],
+             k*vec([.0008,.0018,.0015,.0006]),5)
+
+    # Rolled eave, radial ventilation slots, uneven snow and a lifting eye.
+    turn(iron,[(.242,.077),(.249,.105),(.258,.109),(.266,.105),(.286,.056)])
+    turn(gold,[(.250,.106),(.254,.109),(.258,.109)])
+    turn(iron,[(.278,.050),(.304,.049),(.309,.054),(.315,.046),(.321,.019)])
+    for j in range(12):
+        a=j*pi/6
+        out=X*cos(a)+Y*sin(a)
+        axle(gold,c+k*(out*.049+Z*.295),Z,.004*k,.019*k,6)
+    turn(gold,[(.305,.050),(.308,.055),(.312,.054),(.315,.047)])
+    angle=np.arange(32)*pi/16
+    drift=1.+.037*np.sin(3*angle)+.023*np.cos(7*angle)
+    rim=np.cos(angle[:,None])*X+np.sin(angle[:,None])*Y
+    # Snow sits on the slope, stopping short of the vent.
+    snow=[]
+    for r,h in ((.094,.268),(.101,.273),(.092,.283),(.074,.292),(.052,.290),(.047,.285)):
+        height=h+.004*np.sin(3*angle)+.002*np.cos(5*angle)
+        snow.append(c+k*((r*drift)[:,None]*rim+height[:,None]*Z))
+    snow=vec(snow)
+    snow=np.concatenate((snow,snow[:,:1]),axis=1)
+    n=unit(np.cross(np.gradient(snow,axis=1),np.gradient(snow,axis=0)))
+    uv=np.stack(np.meshgrid(np.linspace(0,1,33),np.linspace(0,1,len(snow))),-1)
+    grid(_powder,snow,n,uv)
+    axle(gold,c+.321*k*Z,Z,.014*k,.013*k,12)
+    ring(iron,c+.337*k*Z,Y,.018*k,.004*k,18,8)
+
 def _strand(a,b,sag,n=24):
     t=np.linspace(0,1,n+1)[:,None]
     return (1-t)*vec(a)+t*vec(b)-4*t*(1-t)*sag*Z
@@ -42,7 +103,7 @@ def Pier():
             a=np.linspace(0,6*pi,38)
             tube(_twine,p+np.stack((.113*np.cos(a),.113*np.sin(a),.96+a*.0045),1),.012,6)
             if x==-1.68:
-                _lamp(p+1.176*Z,.94)
+                _pier_lamp(p+1.176*Z,.94)
                 hook('Lamp_'+('L' if s>0 else 'R'),p+1.336*Z,'Root')
             else:
                 ball(_powder,p+1.183*Z,(.117,.12,.054),12,6)

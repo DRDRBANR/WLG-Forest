@@ -7,6 +7,8 @@
     {
         auto* Mug=LoadObject<UStaticMesh>(nullptr,
             TEXT("/Game/WLG_Story/Props/Cup/SM_WLG_Cup/StaticMeshes/SM_WLG_Cup.SM_WLG_Cup"));
+        auto* Coffee=LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/WLG_Story/Props/Loft/SM_WLG_Loft/Materials/M_Loft_Coffee.M_Loft_Coffee"));
         auto* Hearth=LoadObject<UStaticMesh>(nullptr,
             TEXT("/Game/WLG_Story/Props/Hearth/SM_WLG_Hearth/StaticMeshes/SM_WLG_Hearth.SM_WLG_Hearth"));
         auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -56,6 +58,8 @@
             {
                 auto* Cup=Part<UStaticMeshComponent>();
                 Cup->SetStaticMesh(Mug);
+                const int32 Liquid=Mug->GetMaterialIndex(TEXT("M_HmTea"));
+                if (Coffee && Liquid!=INDEX_NONE) Cup->SetMaterial(Liquid,Coffee);
                 Cup->RegisterComponent();
                 TeaCups[I]=Cup;
             }
@@ -83,6 +87,20 @@
                 Timber(Round,{20.*Side,-19.,55.},{4.,4.,110.});
                 Timber(Cube,{20.*Side,7.,20.},{3.,52.,3.});
             }
+            // Turned feet, apron below the seat and three carved back slats.
+            for (double Side : {-1.,1.})
+            {
+                for (double Y : {-19.,18.})
+                {
+                    Timber(Round,{20.*Side,Y,4.},{5.4,5.4,4.});
+                    Timber(Round,{20.*Side,Y,51.},{5.5,5.5,2.5});
+                }
+                Timber(Cube,{20.*Side,0.,54.},{3.,37.,7.});
+                Timber(Round,{20.*Side,-19.,111.},{5.7,5.7,2.5});
+            }
+            Timber(Cube,{0.,18.,54.},{40.,3.,7.});
+            for (double X : {-10.,0.,10.})
+                Timber(Round,{X,-19.,98.},{2.4,2.4,12.});
             Timber(Cube,{0.,33.,20.},{45.,5.,4.});
             Timber(Cube,{0.,-19.,91.},{42.,4.,6.});
             Timber(Cube,{0.,-19.,106.},{44.,5.,8.});

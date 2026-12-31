@@ -1,14 +1,15 @@
 """Capture the same PCM buffers and stop calls produced by the cabin scene."""
 from pathlib import Path
 import runpy
-import shutil
+import os
+import subprocess
+import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
 
 
 class JuiceAudioTest(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('clang++') or shutil.which('cl'), 'requires C++20')
     def test_knocks_door_picks_and_murmur(self):
         foley = (HERE / 'WLGFoley.h').read_text(encoding='utf-8')
         juice = (HERE / 'WLGJuiceAudio.h').read_text(encoding='utf-8')
@@ -47,12 +48,13 @@ struct USoundWaveProcedural {
     }
 };
 struct UAudioComponent {
-    int Stops=0, Fades=0;
-    float Delay=0;
+    bool bIsUISound=false;
+    int Stops=0, Fades=0, Bus=-1;
+    float Delay=0, FadeTime=0;
     std::vector<int16> Data;
     void Stop(){ ++Stops; }
     void StopDelayed(float d){ Delay=d; }
-    void FadeOut(float d,float v){ assert(d>0.f && v==0.f); ++Fades; }
+    void FadeOut(float d,float v){ assert(d>0.f && v==0.f); FadeTime=d; ++Fades; }
     double rms(int start=0,int end=0) const {
         if (!end) end=int(Data.size())/24;
         double sum=0;
@@ -64,10 +66,11 @@ UAudioComponent sounds[16];
 namespace WLGSoundMix {
     enum EBus { Effects, Voice, Music };
     void Track(UAudioComponent* c,EBus bus,float gain=1.f) {
-        assert(c && gain==(bus==Music ? .18f : 1.f));
+        assert(c && gain==(bus==Music ? .18f : c->bIsUISound ? .52f : 1.f));
+        c->Bus=bus;
     }
 }
-bool trackExists=false;
+bool trackExists=false, testingFront=false;
 int count=0, loads=0;
 namespace FPackageName {
     bool DoesPackageExist(const char* s) {
@@ -92,7 +95,8 @@ namespace UGameplayStatics {
         c.Data=w->Samples;
         assert(c.Data.front()==0 && c.Data.back()==0);
         for (int s:c.Data) assert(std::abs(s)<12500);
-        assert(c.rms()>400 && c.rms()<3200);
+        if(testingFront) assert(c.rms()>90 && c.rms()<200);
+        else assert(c.rms()>400 && c.rms()<3200);
         return &c;
     }
 }
@@ -103,8 +107,10 @@ int main() {
     UWorld w;
     FWLGJuiceAudio a;
     a.Knock(&w,0); a.Knock(&w,4); a.Line(&w,-1); a.Line(&w,4);
-    a.Open(nullptr); w.bIsTearingDown=true; a.Open(&w);
+    a.Open(nullptr); a.FrontDoor(nullptr);
+    w.bIsTearingDown=true; a.Open(&w); a.FrontDoor(&w);
     w.bIsTearingDown=false; w.bAllowAudioPlayback=false; a.Knock(&w,1); a.Keys(&w);
+    a.FrontDoor(&w);
     assert(count==0 && loads==0);
     w.bAllowAudioPlayback=true;
     for(int i=1;i<=3;i++) a.Knock(&w,i);
@@ -132,13 +138,45 @@ int main() {
     trackExists=true;
     a.Open(&w); a.Line(&w,0);
     assert(count==12 && loads==1 && sounds[10].Stops==0);
+    // Keep the front hinge separate from the bathroom, its optional track and voice.
+    testingFront=true;
+    a.FrontDoor(&w);
+    auto& fx=sounds[12];
+    assert(count==13 && loads==1 && fx.Bus==WLGSoundMix::Effects);
+    assert(fx.Data.size()==390*24 && fx.Delay>.39f && fx.Delay<.49f);
+    int peak=0, step=0, last=0;
+    for(int sample:fx.Data) {
+        peak=std::max(peak,std::abs(sample));
+        step=std::max(step,std::abs(sample-last));
+        last=sample;
+    }
+    assert(peak>250 && peak<550 && step<70);
+    assert(fx.rms(0,5)<5 && fx.rms(380,390)<5);
+    assert(fx.rms()*5<sounds[9].rms());
+    a.FrontDoor(&w);
+    assert(count==14 && loads==1 && !fx.Stops && fx.Fades==1 && fx.FadeTime<.04f);
+    assert(sounds[13].Bus==WLGSoundMix::Effects && sounds[13].Data==fx.Data);
+    for(int i=9;i<12;i++) assert(!sounds[i].Stops && !sounds[i].Fades);
     a.Finish();
     assert(sounds[10].Fades==1 && sounds[11].Fades==0);
     a.Reset();
     for(int i=9;i<12;i++) assert(sounds[i].Stops==1);
+    a.Reset();
+    assert(sounds[12].Fades==1 && sounds[13].Fades==1);
+    testingFront=false;
+    a.TitleDoor(&w);
+    assert(count==15 && loads==1 && sounds[14].bIsUISound);
+    assert(sounds[14].Bus==WLGSoundMix::Effects && sounds[14].Delay>1.65f && sounds[14].Delay<1.78f);
+    a.Reset(); assert(sounds[14].Stops==1);
 }
 """
-        runpy.run_path(str(HERE/'test_hands.py'))['run_cpp'](program)
+        compile_cpp = runpy.run_path(str(HERE/'test_hunt.py'))['compile_cpp']
+        with tempfile.TemporaryDirectory() as work:
+            src = Path(work)/'audio.cpp'
+            exe = Path(work)/('audio.exe' if os.name=='nt' else 'audio')
+            src.write_text(program,encoding='utf-8')
+            compile_cpp(src,exe)
+            subprocess.run([exe],cwd=work,check=True)
 
 
 if __name__ == '__main__':

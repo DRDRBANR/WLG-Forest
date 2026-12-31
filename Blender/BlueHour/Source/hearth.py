@@ -276,6 +276,87 @@ def Portal():
 def WC():
     _door(True)
 
+def _fir_wreath(c):
+    """Overlapping fir sprays on the room side of the moving leaf, in metres."""
+    rng=np.random.default_rng(7441)
+    jitter=rng.uniform
+    count=28
+    roots=[]
+    for i in range(count):
+        a=(i+jitter(-.17,.17))*2*pi/count
+        out=Y*cos(a)+Z*sin(a)
+        root=c+out*jitter(.188,.205)+X*jitter(-.019,-.015)
+        roots.append(root)
+    # The binding is tucked against the moulding. No exposed solid hoop.
+    tube(jade,roots+[roots[0]],.0045,5,False,basis=X)
+    # A small pin joins the top knot to the recessed centre panel.
+    peg=roots[count//4]
+    rod(gold,peg-X*(peg[0]-.055),peg+.007*X,.004,7)
+
+    starts,ends,radii,fresh=[],[],[],[]
+    def shoot(base,reach,depth,rows,young=False):
+        # A bowed spine fills in between the needles at walking distance.
+        # Sister shoots share an attachment point on the parent branch.
+        elbow=base+.46*reach+X*(depth*.65)
+        end=base+reach+X*depth
+        tube(tip if young else jade,[base,elbow,end],[.004,.012,.0014],4)
+        for k in range(rows):
+            t=(k+jitter(.2,.8))/rows
+            p,q=(base,elbow) if t<.5 else (elbow,end)
+            stem=p+(q-p)*(2*t if t<.5 else 2*t-1)
+            axis=unit(q-p)
+            side=unit(np.cross(axis,X))
+            front=np.cross(side,axis)
+            # Opposed ranks of needles with a third tuft above the twig.
+            # Close the fan and shorten the needles toward each growing tip.
+            for angle in (jitter(-.40,.56),pi+jitter(-.56,.40),pi/2+jitter(-.78,.78)):
+                fan=side*cos(angle)+front*sin(angle)
+                d=unit(axis*(.39+.95*t+jitter(-.12,.15))+fan)
+                start=stem+axis*jitter(-.0014,.0014)
+                size=jitter(.035,.052)*(1.-.49*t)
+                starts.append(start)
+                ends.append(start+d*size)
+                radii.append(jitter(.0016,.00285)*(1.-.26*t))
+                fresh.append(jitter(0,1)<.51+.37*t+(.12 if young else 0))
+        return elbow,end
+
+    for i,root in enumerate(roots):
+        out=unit((root-c)*[0,1,1])
+        along=np.cross(X,out)
+        # Long leaders follow the curve. Two pairs of side shoots fork
+        # outwards and inwards at different heights, breaking both edges.
+        bend,end=shoot(root,along*jitter(.102,.127)-out*jitter(.018,.036),
+                       jitter(.048,.068),15,i%3==0)
+        for s in (-1,1):
+            low=root+(bend-root)*jitter(.29,.50)
+            shoot(low,along*jitter(.033,.077)+out*(s*jitter(.055,.085)-.014),
+                  jitter(.013,.035),11,i%4==0)
+            high=bend+(end-bend)*jitter(.02,.31)
+            shoot(high,along*jitter(.032,.068)+out*(s*jitter(.032,.067)-.013),
+                  jitter(.019,.046),11,(i+s)%3!=0)
+        # Shorter return twigs hide the binding in profile.
+        back=root+(bend-root)*.35
+        shoot(back,along*.049+out*jitter(-.042,.035),-.008,7)
+
+    # Closed, tapered three-sided needles keep a silhouette as the panel
+    # swings past the eye. Batch by the existing balsam and fir-tip swatches.
+    p,q=vec(starts),vec(ends)
+    d=unit(q-p)
+    u=unit(np.cross(d,X))
+    v=np.cross(d,u)
+    r=vec(radii)[:,None]
+    a=p+r*u
+    b=p+r*(.866*v-.5*u)
+    f=p-r*(.866*v+.5*u)
+    needles=np.stack([np.stack(tri,axis=1) for tri in
+                      ((a,b,q),(b,f,q),(f,a,q),(a,f,b))],axis=1)
+    fresh=A(fresh)
+    for col,mask in ((jade,~fresh),(tip,fresh)):
+        faces=needles[mask].reshape(-1,3,3)
+        normals=unit(np.cross(faces[:,1]-faces[:,0],faces[:,2]-faces[:,0]))
+        emit(col,faces,np.repeat(normals,3,axis=0),
+             np.tile([[0,0],[1,0],[.5,1]],(len(faces),1)),np.arange(3*len(faces)))
+
 def _door(toilet):
     new('Root')
     for s in (-1,1):
@@ -313,15 +394,16 @@ def _door(toilet):
     else:
         # Wreath on the inside, tied to the swinging panel.
         c=vec((.119,0,1.501))
-        ring(jade,c,X,.204,.039,32,8)
-        for k in range(20):
-            a=k*.1*pi
-            d=vec((0,cos(a),sin(a)))
-            q=c+d*.195+.027*X
-            _evergreen(q,np.cross(X,d),.073,1)
-            if k%2==0:
-                ball(gold if k%4 else red,q+.012*X,.024,10,5)
-        _star(c+.037*X+.191*Z,.077)
+        # Seat the baubles among the upper forks, leaving space for the star.
+        for k in range(10):
+            a=pi/2+.49+k*(2*pi-.98)/9+.047*sin(4*k)
+            d=Y*cos(a)+Z*sin(a)
+            q=c+d*(.195+.018*cos(4*k))+X*(.064+.004*sin(2*k))
+            r=.022+.003*cos(3*k+.6)
+            ball(red if k%2 else gold,q,r,12,6)
+            axle(gold,q+Z*r,Z,.005,.007,6)
+        _star(c+.079*X+.197*Z,.077)
+        _fir_wreath(c)
     new('Handle',(.014,.376,1.042),'Door')
     for s in (-1,1):
         p=vec((.014,.376,1.042))

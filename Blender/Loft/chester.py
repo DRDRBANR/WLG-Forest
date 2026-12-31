@@ -181,61 +181,58 @@ def _base(m):
         m.ball('Brass',(390.+x,269.76,18.),(.64,.39,.64),n=7)
 
 
+def weave(folder):
+    # Match the cabin wool and colours, with two sets of medallions on the wider rug.
+    import runpy
+    from PIL import Image
+    wool = runpy.run_path(str(folder.parent/'Cabin'/'cabin_floor.py'))['wool']
+    rng = np.random.default_rng(4307)
+    a, b = wool(rng), wool(rng)
+    pixels = np.vstack((a, b[::-1, ::-1]))
+    Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8)).save(folder/'T_Loft_Wool.png')
+
+
 def _kilim(m):
-    # A muted field and nested diamonds reminiscent of a hand-woven northern
-    # runner. The pile stays below the feet and the collision floor.
-    m.box('Teal',(391.,259.5,.245),(314.,285.,.49),bevel=.18)
-    triangles = {}
-    def patch(mat,z,xy):
-        v,f = triangles.setdefault(mat,([],[]))
-        i = len(v)
-        v.extend((x,y,z) for x,y in xy)
-        f.extend((i,i+j,i+j+1) for j in range(1,len(xy)-1))
-    def rectangle(mat,z,x,y,w,h):
-        patch(mat,z,[(x-w,y-h),(x+w,y-h),(x+w,y+h),(x-w,y+h)])
-    def diamond(mat,z,x,y,w,h):
-        patch(mat,z,[(x-w,y),(x,y-h),(x+w,y),(x,y+h)])
-    for step,mat,d in [(.505,'Ochre',2.2),(.521,'Wine',3.65),(.538,'Cream',16.),
-                       (.552,'Teal',17.15),(.567,'Ochre',22.6),(.580,'Teal',23.6)]:
-        rectangle(mat,step,391.,259.5,157.-d,142.5-d)
+    # Retain the footprint, with one continuous pile above the backing.
+    m.box('Teal',(391.,259.5,.205),(313.8,284.8,.41),bevel=.16)
+    n = 30
+    grid = [(i/n,j/n) for j in range(n+1) for i in range(n+1)]
+    points = [(234.+314.*u,117.+285.*v,.61+.085*sin(16*u+v)*cos(13*v)
+               +.44*max(0.,1.-9.*(u+v))**2) for u,v in grid]
+    faces = [(q,q+1,q+n+2,q+n+1) for q in range(n*(n+1)) if q%(n+1)<n]
+    m.mesh('Wool',points,faces,True,[(.008+.984*u,.008+.984*v) for u,v in grid])
+    for i in range(n):
+        for a,b in [(i,i+1),(-i-1,-i-2),((i+1)*(n+1),i*(n+1)),
+                    (i*(n+1)+n,(i+1)*(n+1)+n)]:
+            p,q = points[a],points[b]
+            m.mesh('Wine',[p,(*p[:2],.03),(*q[:2],.03),q],[(0,1,2,3)],False)
     for side in (-1,1):
-        y = 259.5+side*132.7
-        x = 391.+side*147.
-        for i in range(-10,11):
-            diamond('Ochre',.547,391.+14.*i,y,5.6,4.2)
-            diamond('Wine',.573,391.+14.*i,y,2.4,2.)
-        for i in range(-8,9):
-            diamond('Ochre',.547,x,259.5+14.7*i,4.2,5.6)
-            diamond('Wine',.573,x,259.5+14.7*i,2.,2.4)
-        # Ragged clusters of wool fringe along the two short ends.
         for i in range(-62,63):
             x = 391.+2.45*i
-            dy = 1.65+.54*cos(i*68.)
-            rectangle('Cream',.114,x,259.5+side*(142.3+dy),.745,dy+.25)
-            rectangle('Ochre',.17,x+.12,259.5+side*(142.5+dy),.21,dy*.96)
-    for i in range(-2,3):
-        x = 391.+i*52.
-        for y in (203.,316.):
-            a,b,c = ('Wine','Ochre','Cream') if i%2==0 else ('Ochre','Wine','Ochre')
-            for mat,z,w,h in [(a,.594,25.5,50.),(b,.607,22.,44.),('Teal',.621,20.7,41.),
-                              (c,.636,15.2,27.),(a,.65,12.4,23.5),('Teal',.668,8.,14.)]:
-                diamond(mat,z,x,y,w,h)
-            for j in (-1,1):
-                diamond(c,.638,x,y+34.*j,2.2,3.8)
-                diamond('Cream',.68,x+j*4.,y,3.,2.)
-                diamond('Cream',.68,x,y+j*6.,1.8,5.)
-            diamond('Ochre',.691,x,y,1.8,2.3)
-    for i in range(-2,2):
-        x = 391.+(i+.5)*52.
-        for y in (156.,259.5,362.):
-            diamond('Wine',.611,x,y,12.,15.)
-            diamond('Ochre',.63,x,y,7.,10.)
-            diamond('Wine',.65,x,y,3.,6.)
-    for mat,(verts,faces) in triangles.items():
-        m.mesh(mat,verts,faces,smooth=False)
+            y = 259.5+side*142.5
+            end = (x+.46*sin(i*8.),y+side*(4.1+cos(i*68.)),.24)
+            m.tube('Cream' if i%5 else 'Ochre',(x,y-side*.54,.39),end,.39,n=5)
+
+
+def _remote(m):
+    # A two-piece remote on the right cushion. Soft keys sit above the lip.
+    x, y = 452.45, 302.4
+    m.box('Graphite', (x, y, 47.49), (5.5, 18.2, 1.8), .68)
+    m.box('Black', (x, y, 48.26), (5.32, 18, .47), .21)
+    m.box('Wine', (x, y-9.08, 47.6), (3.3, .32, .72), .12)
+    m.tube('Brass', (x, y-2, 48.45), (x, y-2, 48.78), 1.82, n=20)
+    m.tube('Graphite', (x, y-2, 48.76), (x, y-2, 48.92), 1.63, n=20)
+    m.tube('Cream', (x, y-2, 48.89), (x, y-2, 49.06), .82, n=16)
+    for i, mat in enumerate(('Wine', 'Ochre', 'Teal', 'Cobalt')):
+        m.box(mat, (x-1.89+1.26*i, y-5.22, 48.61), (.96, .8, .36), .15)
+    for row in range(4):
+        for col in (-1, 0, 1):
+            m.box('Graphite', (x+col*1.52, y+1.62+row*1.71, 48.61), (1.25, 1, .41), .18)
+    m.ball('Wine', (x-1.5, y-7.35, 48.51), (.69, .69, .32), n=10)
 
 
 def make(m):
+    _remote(m)
     _kilim(m)
     _base(m)
     _back(m)

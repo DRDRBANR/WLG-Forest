@@ -212,9 +212,9 @@ struct FWLGFrozenKey
             }
         }
         FWLGIceRim::Paint(C,MoveTemp(Tris));
-        Label(Click>.93 ? TEXT("Чаты объединены") : TEXT("Объединить чаты"),{0.,139.},35.,430.,Tint(0xfffbf3));
+        Label(Click>.93 ? TEXT("Чаты объединены") : TEXT("Объединить чаты"),{0.,141.},43.,482.,Tint(0xfffbf3));
         if (Click<.93)
             Label(Q.Assist>=Q.Reach ? TEXT("Вместе! Нажимай E") : TEXT("Быстро нажимай E"),
-                  {0.,175.},23.,397.,Tint(0xffda90,1.-Click));
+                  {0.,185.},28.,421.,Tint(0xffda90,1.-Click));
     }
 };

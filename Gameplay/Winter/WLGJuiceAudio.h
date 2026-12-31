@@ -13,7 +13,7 @@ namespace WLGJuiceDSP
     using WLGFoleyDSP::Rate;
     using WLGFoleyDSP::Sample;
     constexpr int SamplesPerMs=Rate/1000;
-    constexpr int KnockMs=310, DoorMs=1180, PicksMs=590;
+    constexpr int KnockMs=310, DoorMs=1180, PicksMs=590, FrontMs=390;
     constexpr int SpeechMs[]={2200,2500,1650,3100};
 
     // One knuckle, three takes. The low door panels ring longer than the
@@ -33,6 +33,30 @@ namespace WLGJuiceDSP
                 +(.21f+.067f*Number)*std::sin(618.f*A)*std::exp(-55.f*T);
             const float Tap=(.72f*std::sin(937.f*A)+1.2f*Grain.Filter(Noise.Next()))*std::exp(-168.f*T);
             Out[I]=Sample(Force*(Body+Tap)*Ease(I/18.f)*Ease((Count-1-I)/460.f));
+        }
+    }
+
+    // Exterior leaf only. Uneven friction excites the pin and the heavy
+    // timber. No latch transient or impact at the end of the swing.
+    inline void FrontHinge(int16* Out,int Count)
+    {
+        FNoise Noise{0x71bc9u};
+        FBand Timber,Pin;
+        Timber.Tune(184.f,101.f);
+        float Phase=0.f,Drift=0.f;
+        for (int I=0;I<Count;++I)
+        {
+            const float T=float(I)/Rate;
+            const float Load=Ease(T/.068f)*Ease((.36f-T)/.24f);
+            const float Rub=.71f+.18f*std::sin(39.f*T)+.11f*std::sin(94.f*T);
+            const float Hz=93.f+37.f*Load+9.f*Rub+Drift;
+            Phase+=Hz/Rate;
+            if (Phase>=1.f) { Phase-=1.f; Drift=Noise.Next()*13.f; }
+            if (I%48==0) Pin.Tune(385.f+65.f*Load+27.f*Rub,106.f);
+            const float Slip=Phase-.5f+.34f*Noise.Next();
+            const float Tone=.57f*Timber.Filter(Slip)+.63f*Pin.Filter(Slip);
+            const float Fade=Ease(T/.046f)*Ease(float(Count-1-I)/(.18f*Rate));
+            Out[I]=Sample(.145f*Tone*Rub*Fade);
         }
     }
 
@@ -108,7 +132,13 @@ namespace WLGJuiceDSP
 class FWLGJuiceAudio
 {
     using FSource=TWeakObjectPtr<UAudioComponent>;
-    FSource Hand[3],Hinge,Voice,Ring,Music;
+    FSource Hand[3],Hinge,Voice,Ring,Music,Front;
+
+    void FadeFront()
+    {
+        if (auto* C=Front.Get()) C->FadeOut(.025f,0.f);
+        Front.Reset();
+    }
 
     static void Clear(FSource& Slot)
     {
@@ -122,7 +152,7 @@ class FWLGJuiceAudio
     }
 
     template<class FRender>
-    void Play(UWorld* W,FSource& Slot,int Ms,FRender Render)
+    void Play(UWorld* W,FSource& Slot,int Ms,FRender Render,bool Title=false)
     {
         if (!Audible(W)) return;
         const int Count=Ms*WLGJuiceDSP::SamplesPerMs;
@@ -136,10 +166,13 @@ class FWLGJuiceAudio
         Wave->Duration=float(Count)/WLGFoleyDSP::Rate;
         Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),Count*int(sizeof(int16)));
         Clear(Slot);
-        if (auto* C=UGameplayStatics::SpawnSound2D(W,Wave,1.f,1.f,0.f,nullptr,false,true))
+        const float Pitch=Title ? .71f : 1.f;
+        const float Level=Title ? .52f : 1.f;
+        if (auto* C=UGameplayStatics::SpawnSound2D(W,Wave,Level,Pitch,0.f,nullptr,false,true))
         {
-            C->StopDelayed(Wave->Duration+.06f);
-            WLGSoundMix::Track(C,&Slot==&Voice ? WLGSoundMix::Voice : WLGSoundMix::Effects);
+            if (Title) C->bIsUISound=true;
+            C->StopDelayed(Wave->Duration/Pitch+.06f);
+            WLGSoundMix::Track(C,&Slot==&Voice ? WLGSoundMix::Voice : WLGSoundMix::Effects,Level);
             Slot=C;
         }
     }
@@ -150,6 +183,20 @@ public:
         if (Number<1 || Number>3) return;
         Play(W,Hand[Number-1],WLGJuiceDSP::KnockMs,
             [Number](int16* Out,int Count){ WLGJuiceDSP::Knock(Out,Count,Number); });
+    }
+
+    void FrontDoor(UWorld* W)
+    {
+        if (!Audible(W)) return;
+        // A quick close and re-open can land inside the first tail.
+        FadeFront();
+        Play(W,Front,WLGJuiceDSP::FrontMs,WLGJuiceDSP::FrontHinge);
+    }
+
+    void TitleDoor(UWorld* W)
+    {
+        // Only the wooden latch and hinge. The cabin music is scene-specific.
+        Play(W,Hinge,WLGJuiceDSP::DoorMs,WLGJuiceDSP::Door,true);
     }
 
     void Open(UWorld* W)
@@ -183,6 +230,7 @@ public:
     void Reset()
     {
         for (auto& Tap : Hand) Clear(Tap);
+        FadeFront();
         Clear(Hinge);
         Clear(Voice);
         Clear(Ring);

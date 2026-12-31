@@ -20,6 +20,8 @@ import native
 import player_install
 import story_install
 
+LOFT = runpy.run_path(str(HERE / "stage_loft.py"))
+
 
 def prepare(project, engine):
     source = project / "Source/WLGForest"
@@ -66,6 +68,16 @@ def put_audio(player):
     for name in ("Voices", "Foley"):
         with (exports / name / (name + ".csv")).open(encoding="utf-8-sig") as file:
             clips.update(ROOT / row["file"] for row in csv.DictReader(file, delimiter=";"))
+    for rel in ("LS_Raid/Audio/FX_Guards_01.wav", "LS_Raid/Audio/FX_Siren_01.wav",
+                "LS_Apartment/Audio/VO_02b_Denis_Ten.wav",
+                "LS_Apartment/Audio/VO_12f_Denis_Signal.wav",
+                "LS_Apartment/Audio/VO_12g_Denis_Hope.wav",
+                "LS_Apartment/Audio/VO_12h_Denis_Locked.wav",
+                "LS_Chatters/Audio/VO_12d_Sled_Tiny.wav",
+                "LS_Chatters/Audio/VO_12e_Sled_Logs.wav"):
+        path = exports / rel
+        if path.is_file():
+            clips.add(path)
     # Forest and Whiteout are cooked SoundWaves. Bells are rendered at runtime.
     clips.update(p for p in exports.glob("LS_*/Audio/MX_*.wav") if p.stem != "MX_Whiteout")
     for path in clips:
@@ -73,20 +85,59 @@ def put_audio(player):
         with wave.open(str(path), "rb") as wav:
             if wav.getframerate() != 48000 or wav.getsampwidth() != 2 or wav.getnchannels() not in (1, 2):
                 raise ValueError(path)
-    for path in clips | {exports / "Voices/Voices.csv"}:
+    for path in clips | {exports / "Voices/Voices.csv", exports / "LS_Apartment/Art/Title.png",
+                         exports / "LS_Apartment/Art/TitleRoom.png", exports / "LS_Apartment/Art/TitleLeaf.png",
+                         exports / "LS_Apartment/Art/GitHub.png", exports / "LS_Apartment/Art/GitHub-MIT.txt",
+                         exports / "LS_Apartment/Art/Flour.png",
+                         exports / "LS_Apartment/Art/Bonus.png", exports / "LS_Apartment/Art/Bricks.png",
+                         exports / "LS_Apartment/Art/Stream.png", exports / "LS_Apartment/Art/Nunito-Regular.ttf",
+                         exports / "LS_Apartment/Art/Logo.png", exports / "LS_Apartment/Art/Retro.png",
+                         exports / "LS_Apartment/Art/Tabula.png", exports / "LS_Apartment/Art/Fireplace.zlib",
+                         exports / "LS_Apartment/Art/Nunito-Bold.ttf", exports / "LS_Apartment/Art/Nunito-OFL.txt"}:
         dest = player / "WLGForest" / path.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
 
 
-def package(engine):
+def put_tv(player):
+    """Use only the five reviewed clips. Never ship a local test playlist."""
+    source = ROOT / "Design/Exports/LS_Apartment/TV"
+    manifest = json.loads((source / "channels.json").read_text(encoding="utf-8"))
+    if len(manifest) != 5:
+        raise ValueError("Expected five TV channels")
+    target = player / "WLGForest/TV"
+    target.mkdir(exist_ok=True)
+    for i, clip in enumerate(manifest, 1):
+        name = f"{i:02} {clip['title']} — {clip['author']}.mp4"
+        if clip["channel"] != i or name != Path(name).name or name != clip["name"]:
+            raise ValueError(f"Invalid channel {i}")
+        path = source / name
+        if path.is_symlink() or path.resolve().parent != source.resolve():
+            raise ValueError(name)
+        with path.open("rb") as stream:
+            checksum = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                checksum.update(chunk)
+        if checksum.hexdigest() != clip["sha256"]:
+            raise ValueError(f"TV file missing or changed. Check Git LFS for {name}")
+        shutil.copyfile(path, target / name)
+
+
+def package(engine, loft=None):
     # A new directory keeps test logs, saved settings and stale archives out.
     import tempfile
     (ROOT / "Local").mkdir(exist_ok=True)
     job = Path(tempfile.mkdtemp(prefix="Player-", dir=ROOT / "Local"))
     project = job / "WLGForest"
     print("Working folder", job, flush=True)
+    if loft is None:
+        candidates = sorted((ROOT / "Local").glob("WLG-Loft-*/verified.json"),
+                            key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        if not candidates:
+            raise RuntimeError(r"First run .\WLG-UE.cmd --python Setup\Windows\Contest\stage_loft.py")
+        loft = candidates[0].parent
     prepare(project, engine)
+    LOFT["install"](loft, project)
     params = [str(engine / "Engine/Build/BatchFiles/RunUAT.bat"), "-nocompile",
               "BuildCookRun", "-installed", "-utf8output", f"-project={project / 'WLGForest.uproject'}",
               "-platform=Win64", "-clientconfig=Development", "-build", "-cook",
@@ -97,6 +148,14 @@ def package(engine):
     subprocess.run(params, cwd=ROOT, check=True)
     player = job / "Ready/Windows"
     put_audio(player)
+    tv = player / "WLGForest/TV"
+    put_tv(player)
+    (tv / "Links.txt").touch()
+    (tv / "Как смотреть.txt").write_text(
+        "Пять каналов уже в игре. Для новых каналов скопируйте сюда видео MP4 (H.264, AAC) или внесите в Links.txt прямые HTTPS-ссылки на MP4, каждую с новой строки.\n"
+        "Имя 06 Зимний день.mp4 даст название Зимний день. В Links.txt перед прямой ссылкой можно указать название и символ |.\n"
+        "Сядьте на диван клавишей E. Стрелки переключают каналы, T включает и выключает экран, F меняет размер, E позволяет встать.\n",
+        encoding="utf-8-sig")
     archive = job / "WLG-Forest-Windows.zip"
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as out:
         for name in ("WLGForest.exe", "NOTICES.txt"):
@@ -117,8 +176,9 @@ def package(engine):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", type=Path, default=Path.home() / "Epic Games/UE_5.9")
+    parser.add_argument("--loft", type=Path, help="Verified isolated UE loft import")
     opts = parser.parse_args()
     if os.name != "nt" or not (opts.engine / "Engine/Build/InstalledBuild.txt").is_file():
         parser.error("Use an installed Windows engine")
     with ue_queue.turn("WLG Windows player"):
-        package(opts.engine.resolve())
+        package(opts.engine.resolve(), opts.loft)

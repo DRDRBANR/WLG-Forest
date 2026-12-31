@@ -108,12 +108,17 @@ struct Hit {
 struct Movement { struct { Hit HitResult; } CurrentFloor; } movement;
 namespace WLGRecordings {
     std::string cue;
-    bool Fx(UWorld*, const char* name, int) {assert(cue.empty()); cue=name; return true;}
+    bool Fx(UWorld*, const char* name, int, float gain) {assert(gain>.89f && gain<.90f); assert(cue.empty()); cue=name; return true;}
 """ + choose + r"""
 }
 int main() {
     auto* M=&movement;
     auto* Pawn=&player;
+    bool IceSurface=false;
+    int IceTake=0;
+    struct IceSteps {
+        void IceStep(UWorld*,int,bool running){WLGRecordings::cue=running ? "IceRun" : "IceWalk";}
+    } Steps;
     bool Footsteps=true;
     double D=1.;
     int Foot=0;
@@ -129,6 +134,13 @@ int main() {
     Gait.Running=1.;
     check(&hall,true,"WoodRun");  // Same mesh behind the grille.
     check(&snow,true,"SnowRun");
+    IceSurface=true;
+    check(&snow,true,"IceRun");
+    Gait.Running=0.;
+    check(&snow,true,"IceWalk");
+    assert(IceTake==2);
+    IceSurface=false;
+    Gait.Running=1.;
     check(nullptr,false,"WoodRun"); // Existing interior rule.
     Gait.Running=0.;
     check(nullptr,true,"SnowWalk");
@@ -149,5 +161,8 @@ int main() {
             self.assertIn(b'WalkSpeed = 155.0f', result)
             self.assertIn(b'BriskSpeed = 380.0f', result)
             self.assertEqual(patch['story_floor'](source,old_speed=True),
-                             result.replace(b'BriskSpeed = 380.0f', b'BriskSpeed = 300.0f'))
+                             patch['story_floor'](source,old_reset=True).replace(
+                                 b'BriskSpeed = 380.0f', b'BriskSpeed = 300.0f'))
+            self.assertNotIn(b'WasInputKeyJustPressed(EKeys::R)',result)
+            self.assertIn(b'At.Z < -300.0 && !bStoryRoom',result)
         self.assertTrue({'WLGWalkView.h','WLGContact.h','WLGGait.h'} <= set(patch['WINTER_HEADERS']))

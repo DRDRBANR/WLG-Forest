@@ -58,7 +58,7 @@ class LoftTest(unittest.TestCase):
         doc, data = reader(root/'SM_WLG_Loft.glb')
         self.assertEqual(len(doc['meshes']),1)
         slots = {m['name']:m for m in doc['materials']}
-        for key in ('Brick','Honey','Saddle','Walnut','Oak'):
+        for key in ('Brick','Honey','Saddle','Walnut','Oak','Wool','Peel'):
             mat = slots['M_Loft_'+key]['pbrMetallicRoughness']
             self.assertIn('baseColorTexture',mat)
         skyline = slots['M_Loft_Dusk']['emissiveTexture']['index']
@@ -181,6 +181,40 @@ class LoftTest(unittest.TestCase):
             cords = [x+(lamp-x)*(depth-y)/(-192.-y) for lamp in (99.,215.)]
             self.assertLess(cords[0], left)
             self.assertGreater(cords[1], right)
+
+    def test_warm_lamps_and_bathroom_clearance(self):
+        lights = HEADER.split("static void WarmSpot(", 1)[1].split("static void Room(", 1)[0]
+        self.assertEqual(lights.count("WarmSpot(D,"), 2)
+        self.assertIn("ReadingSconce(D,P);", HEADER)
+        self.assertIn("BathLantern(D,P);", HEADER)
+        self.assertIn("SetIntensityUnits(ELightUnits::Candelas)", lights)
+        cd = float(re.search(r"SetIntensity\(([.0-9]+)f\)", lights)[1])
+        self.assertAlmostEqual(cd, .45 * 1.20)
+        rgb = re.search(r"SetLightColor\(\{([^}]+)\}", lights)[1]
+        r, g, b = [float(x.rstrip("f")) for x in rgb.split(",")]
+        self.assertTrue(r > g > b > 0)
+
+        # The walnut lintel is 16 cm high, immediately above the door leaf.
+        plan = (HERE.parents[1]/"Blender/Loft/architecture.py").read_text("utf-8")
+        self.assertIn("B('Walnut',(735,690,220),(21,102,16))", plan)
+        lamp = lights.split("static void BathLantern(", 1)[1]
+        self.assertIn("Mount(565.-724.5,450.-690.,222.)", lamp)
+        self.assertNotIn("D.Block(", lamp)
+        reach = float(re.search(r"Arm=Mount\+FVector\(([.0-9]+),", lamp)[1])
+        drop, trim = [float(x) for x in re.findall(r"-FVector\(0\.,0\.,([.0-9]+)\);", lamp)[:2]]
+        foot = (565.-724.5+reach, 450.-690., 222.-drop-trim)
+        self.assertGreater(foot[2]-.93, 212.)
+        self.assertLess(222.+4.4, 228.)
+        self.assertIn("WarmSpot(D,Foot,(Centre-Foot).Rotation(),12.f,23.f,3.f)", lamp)
+        # Both ends of the moving lever stay inside the soft core of the beam.
+        axis = (-155.-foot[0], -211.7-foot[1], 101.-foot[2])
+        for angle in (0., math.radians(3.1)):
+            for offset in (0., 15.95):
+                ray = (axis[0], -204.-offset*math.cos(angle)-foot[1],
+                       101.-offset*math.sin(angle)-foot[2])
+                self.assertLess(math.hypot(*ray), 145.)
+                self.assertGreater(sum(a*b for a,b in zip(axis,ray)),
+                                   math.cos(math.radians(12))*math.hypot(*axis)*math.hypot(*ray))
 
     def test_hall_and_stove(self):
         # Exercise the actual Solid calls against a capsule on the new walking route.

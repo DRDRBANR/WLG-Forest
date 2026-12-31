@@ -97,7 +97,6 @@ cool=(.376,.626,1.)
 for y in (208,450):
     light('Winter light',(-8,y,153),cool,93,2,(327,y,118),1.2)
     light('Sky reflection',(70,y,176),cool,14,.46)
-for y in (158,459,778): light('Pendant',(369,y,317),warm,24,.31)
 light('Kitchen bounce',(395,775,247),warm,36,2.4,(407,884,125),.5)
 for x in (350,466): light('Island light',(x,642,189),warm,17,.19)
 for x in (302,364):
@@ -113,9 +112,9 @@ light('Hall',(725,445,177),warm,19,.45)
 light('Bath',(909,734,202),(.8,.92,1),88,1.82,(885,748,10))
 light('TV glow',(390,41,131),cool,18,1.9,(389,321,103),.9)
 light('Sofa softbox',(362,176,302),(1,.74,.5),69,2.15,(373,327,68))
-light('Ridge bounce',(456,430,266),(1,.72,.48),47,3.8,(420,435,486))
+light('Roof bounce',(456,430,266),(1,.72,.48),47,3.8,(434,430,381))
 light('Partition',(543,470,232),warm,39,1.9,(640,355,128))
-light('Northern gable',(386,137,251),warm,37,2.25,(398,0,205),.57)
+light('North wall',(386,137,251),warm,37,2.25,(398,0,205),.57)
 light('Window side',(168,270,238),(1,.77,.62),34,1.8,(4,275,218),1.52)
 
 cams={}
@@ -141,6 +140,8 @@ camera('TV',(415,356,126),(445,23,131),91)
 camera('Shelf',(594,192,154),(843,78,123),92)
 camera('Window',(183,103,158),(89,336,191),92)
 camera('Plan',(532.5,450,1500),None)
+if 'Roof' in args:
+    camera('Roof',(1000,425,165),(370,455,308),96)
 sc.camera=cams['Loft']
 sc.render.resolution_x=1536
 sc.render.resolution_y=864

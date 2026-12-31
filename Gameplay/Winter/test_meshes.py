@@ -61,8 +61,8 @@ class MeshTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             jobs = MODULE["prepare"](Path(temp))
             self.assertEqual(len(jobs), 62)
-            self.assertEqual(sum(job[3] for job in jobs.values()), 487178)
-            self.assertEqual(sum(job[4] for job in jobs.values()), 414)
+            self.assertEqual(sum(job[3] for job in jobs.values()), 536226)
+            self.assertEqual(sum(job[4] for job in jobs.values()), 415)
             for key, (path, lo, hi, triangles, slots) in jobs.items():
                 with self.subTest(key=key):
                     doc, data = MODULE["_read"](path)
@@ -125,7 +125,8 @@ class MeshTest(unittest.TestCase):
             for name, (path, _, _, _, slots) in jobs.items():
                 doc, data = MODULE["_read"](path)
                 leaf = name == "PortalLeaf"
-                self.assertEqual(slots, 4 if leaf else 3)
+                self.assertEqual(slots, 5 if leaf else 3)
+                self.assertEqual("M_HmFirTip" in {m["name"] for m in doc["materials"]}, leaf)
                 if leaf:
                     self.assertNotIn("images", doc)
                 else:

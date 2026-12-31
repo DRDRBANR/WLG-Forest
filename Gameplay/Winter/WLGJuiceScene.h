@@ -22,7 +22,13 @@
 class FWLGJuiceScene
 {
     FWLGKnock Beat;
-    FWLGJuiceAudio Sound;
+    FWLGJuiceAudio Sound,FallbackVoice;
+    TWeakObjectPtr<UAudioComponent> Stinger;
+    void EndCue()
+    {
+        if (auto* C=Stinger.Get()) C->FadeOut(.18f,0.f);
+        Stinger.Reset();
+    }
     FTransform Room=FTransform::Identity;
     TWeakObjectPtr<UStaticMeshComponent> Door;
     TWeakObjectPtr<UPoseableMeshComponent> Figure;
@@ -257,6 +263,8 @@ public:
     {
         Unlock();
         Sound.Reset();
+        FallbackVoice.Reset();
+        EndCue();
         *this=FWLGJuiceScene{};
     }
     const FWLGKnock& State() const { return Beat; }
@@ -271,7 +279,7 @@ public:
         if (Beat.Done) return;
         if (Beat.Playing() && (PC!=Locked.Get() || Pawn!=Walker.Get() || !Door.IsValid() || !Figure.IsValid()))
         {
-            Unlock(); Sound.Reset(); Beat.Interrupt();
+            Unlock(); Sound.Reset(); FallbackVoice.Reset(); EndCue(); Beat.Interrupt();
             if (Door.IsValid()) Door->SetRelativeRotation(FRotator::ZeroRotator);
             if (Ring.IsValid()) Ring->SetVisibility(false);
             Pose(0.);
@@ -285,7 +293,9 @@ public:
         PC->GetPlayerViewPoint(Eye,Look);
         const FVector Aim=Room.TransformPosition({-230.,129.,139.})-Eye;
         const bool Facing=FVector::DotProduct(Look.Vector(),Aim.GetSafeNormal())>.70;
-        const auto Event=Beat.Tick(Dt,Near,Facing,Down,Pressed);
+        const bool Next=WLGRecordings::Bank().Advance && Beat.Caption()>=0;
+        if (Next) FallbackVoice.Reset();
+        const auto Event=Beat.Tick(Dt,Near,Facing,Down,Pressed,Next);
         UWorld* W=Pawn->GetWorld();
         if (Event.Knock)
         {
@@ -294,14 +304,20 @@ public:
             if (Event.Knock==3) Lock(PC,Pawn,P);
         }
         if (!Beat.Playing() && !Event.Finish) return;
-        if (Event.Open) Sound.Open(W);
-        if (Event.Line>=0 && !WLGRecordings::Say(W,44+Event.Line)) Sound.Line(W,Event.Line);
+        if (Event.Open)
+        {
+            Sound.Open(W);
+            // The recording's pickup coincides with the half-open door.
+            // Unlike the dialogue, this single cue follows the physical hinge.
+            Stinger=WLGRecordings::Play(W,TEXT("MX_Juice_Appearance"),WLGSoundMix::Music);
+        }
+        if (Event.Line>=0 && !WLGRecordings::Say(W,44+Event.Line)) FallbackVoice.Line(W,Event.Line);
         if (Event.Keys)
         {
             Sound.Keys(W);
             UE_LOG(LogTemp,Display,TEXT("WLG_JUICE received picks"));
         }
-        if (Event.Fade) Sound.Finish();
+        if (Event.Fade) { Sound.Finish(); EndCue(); }
         Door->SetRelativeRotation(FRotator(0.,Beat.Angle(),0.));
         Pose(Beat.Time);
         FrameShot(PC,Pawn,Beat.Time);
@@ -318,7 +334,7 @@ public:
         if (Beat.Prompt)
         {
             WLGStream::Text(Canvas,FString::Printf(TEXT("[ E ]   Постучать    %d / 3"),Beat.Hits),
-                {W*.5,H*.77},H*.036,W*.83,WLGStream::Snow,true,true);
+                {W*.5,H*.811},H*.036,W*.45,WLGStream::Snow,true,true);
             return true;
         }
         if (!Beat.Playing()) return false;
@@ -331,8 +347,8 @@ public:
         const int I=Beat.Caption();
         if (I>=0)
         {
-            WLGStream::Text(Canvas,TEXT("ДЖУС"),{W*.5,H*.811},H*.029,W*.3,{1.f,.63f,.19f},true,true);
-            WLGStream::Text(Canvas,Lines[I],{W*.5,H*.866},H*.042,W*.91,WLGStream::Snow,true,true);
+            WLGStream::Text(Canvas,TEXT("ДЖУС"),{W*.5,H*.824},H*.029,W*.3,FLinearColor(.75f,.91f,1.f),true,true);
+            WLGStream::Text(Canvas,Lines[I],{W*.5,H*.903},H*.042,W*.86,WLGStream::Snow,true,true);
         }
         return true;
     }

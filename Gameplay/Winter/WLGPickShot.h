@@ -94,7 +94,7 @@ class FWLGPickShot
             // Fold the learner's fins back at impact so the hand reads
             // against the hair rather than disappearing behind a wing.
             const double Flutter=FMath::Sin(47.*T);
-            const double Tuck=Left ? Pulse(4.79,4.98,5.30,T) : 0.;
+            const double Tuck=Left ? Pulse(-.21,-.02,.30,T-Beat::Bonk) : 0.;
             const double Sweep=FMath::Lerp(36.*Flutter,54.,Tuck);
             Rotate(TEXT("Fin_L"),FRotator(0.,Sweep,9.+33.*Tuck).Quaternion());
             Rotate(TEXT("Fin_R"),FRotator(0.,-Sweep,-9.-33.*Tuck).Quaternion());
@@ -115,7 +115,7 @@ class FWLGPickShot
         }
     };
 
-    FFlyer Learner, Expert;
+    FFlyer Learner, Helper;
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<APlayerController> Viewer;
     TWeakObjectPtr<UStaticMeshComponent> Parts[11];
@@ -134,18 +134,20 @@ class FWLGPickShot
         }
     }
 
-    void Pick(V Grip,double T)
+    void Pick(V Grip,const Beat& Lock,double Seat,double Twist)
     {
-        const double Since=T-(T>=4. ? 4. : 2.);
-        const bool Broken=Since>=0. && (Since<.56 || (T>=4. && T<5.72));
-        const double Pull=Ease(Beat::Unlock,7.03,T);
-        V Key=V(-.55,0.,0.);
-        Key+=V(3.2,3.,-1.1)*(1.-Ease(.20,.80,T));
-        Key+=V(4.,-4.,4.)*(1.-Ease(5.72,6.14,T))*double(T>=5.72);
+        const double T=Lock.Time,Since=Lock.SinceSnap();
+        const bool Expert=T>=Beat::TakeOver;
+        const bool Broken=!Expert && Since>=0. && (Since<.28 || Lock.ChatBroken==Beat::Tries);
+        const double Pull=Ease(Beat::Unlock,Beat::Unlock+.33,T);
+        V Key(-.55,0.,0.);
+        Key+=(Expert ? V(4.,-4.,4.) : V(3.2,3.,-1.1))*(1.-Seat);
         Key+=V(6.,-4.,.7)*Pull;
         // The hook travels with its owner on approach and departure. Once
         // inserted, the brass cylinder conceals the unused shaft length.
-        Key=Grip+(Key-Grip).GetClampedToMaxSize(11.6);
+        // The short learner has less reach than the helper. Let his pick
+        // meet the keyway even at the outermost turn of his wrist.
+        Key=Grip+(Key-Grip).GetClampedToMaxSize(Expert ? 11.6 : 13.8);
         const V Direction=(Grip-Key).GetSafeNormal();
         const V Neck=Grip-Direction*2.35;
         const V End=Grip+Direction*1.35;
@@ -155,12 +157,18 @@ class FWLGPickShot
         if (!Broken)
         {
             Rod(3,Neck,Key,.195);
-            Rod(4,Key,Key+V(.34,0.,.61),.18);
+            Rod(4,Key,Key+V(.34,.61*FMath::Sin(Twist),.61*FMath::Cos(Twist)),.18);
             Rod(5,Key,Key,0.);
         }
         else
         {
             Rod(3,Neck,Neck-1.1*Direction,.20);
+            if (Since>.40)
+            {
+                Rod(4,Neck,Neck,0.);
+                Rod(5,Neck,Neck,0.);
+                return;
+            }
             const V Falling(1.+Since*7.,Since*9.,2.*Since-185.*Since*Since);
             const V Shard(2.4*FMath::Cos(23.*Since),1.1,2.4*FMath::Sin(23.*Since));
             Rod(4,Falling,Falling+Shard,.2);
@@ -181,7 +189,7 @@ public:
         Cam->GetCameraComponent()->bConstrainAspectRatio=false;
         Cam->GetCameraComponent()->PostProcessBlendWeight=0.f;
         Learner.Create(Cam,TEXT("EmberGold"),9.6);
-        Expert.Create(Cam,TEXT("Ember1001"),11.2);
+        Helper.Create(Cam,TEXT("Ember1001"),11.2);
         auto* Metal=Lock->FindComponentByClass<UStaticMeshComponent>();
         auto* Tube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
         for (int I=0;I<11;++I)
@@ -217,67 +225,80 @@ public:
         PC->SetViewTarget(Cam);
     }
 
-    void Tick(double T)
+    void Tick(const Beat& Lock)
     {
+        const double T=Lock.Time;
         auto* Cam=Camera.Get();
         if (!Cam) return;
         // The camera manager still holds the previous POV on the handoff
         // frame. Don't show the miniature cast from the walking camera.
         if (Learner.Body.IsValid()) Learner.Body->SetVisibility(T>0.);
-        if (Expert.Body.IsValid()) Expert.Body->SetVisibility(T>0.);
-        const double Snap=Pulse(2.,2.105,2.57,T)+Pulse(4.,4.10,4.59,T);
-        const double Wind=Pulse(4.41,4.81,Beat::Bonk,T);
-        const double Hit=Pulse(5.045,5.20,5.77,T);
-        const double Away=Ease(5.02,5.68,T);
-        const double Look=Pulse(2.08,2.39,2.76,T)+Pulse(4.09,4.42,4.92,T);
-        const double Exit=Ease(6.76,7.50,T);
-        const double Fuss=FMath::Sin(T*19.)*(1.-Ease(3.95,4.,T));
+        if (Helper.Body.IsValid()) Helper.Body->SetVisibility(T>=Beat::Arrival);
+        const double Since=Lock.SinceSnap(), Tap=T-Beat::Bonk;
+        const bool Trying=Lock.ChatBroken<Beat::Tries;
+        const double Start=Lock.ChatBroken ? T-Since : 0.;
+        const double Stop=Beat::Snaps[Lock.Attempt()-1];
+        const double Seat=Trying ? Ease(Start+(Lock.ChatBroken ? .28 : .20),
+                                       Start+(Lock.ChatBroken ? .49 : .80),T) : 1.;
+        const double Wind=Pulse(-.59,-.19,0.,Tap);
+        const double Snap=Pulse(0.,.085,.36,Since);
+        const double Hit=Pulse(.035,.18,.58,Tap);
+        const double Away=Ease(.05,.70,Tap);
+        const double Look=Pulse(.08,.27,Trying ? .49 : .88,Since);
+        const double Exit=Ease(Beat::Unlock+.06,Beat::Finish,T);
+        const double Side=Lock.ChatBroken%2 ? -1. : 1.;
+        const double Recoil=Lock.ChatBroken ? 1.-Ease(0.,.18,Since) : 0.;
+        const double Torque=Side*((Trying ? Ease(Stop-.41,Stop-.04,T) : 0.)-Recoil);
+        const double Fuss=Trying ? FMath::Sin((T-Start)*23.)*Seat*(1.-Ease(Stop-.29,Stop,T)) : 0.;
         V A(9.7,12.,.08);
         A+=V(14.,33.,-10.)*(1.-Ease(0.,.66,T))+V(2.,2.6,1.3)*Snap;
-        A+=V(.33*Fuss,0.,.55*FMath::Sin(5.9*T));
-        A+=V(-1.1,-2.,-5.3)*Hit+V(2.,14.,-4.)*Away+V(6.,26.,7.)*Exit;
-        const V Hook=A+V(-3.,-6.,1.15+.66*Fuss+3.4*Snap);
-        const V Hand=Learner.Animate(Origin,A,FRotator(-8.-37.*Hit,-88.+77.*Look+19.*Away,10.*Snap+18.*Hit),
-            T,7.*Look-10.*Hit,Hook,true,Hit+Snap);
+        A+=V(.23*Fuss,-.73*Torque,.52*FMath::Sin(5.9*T)+.61*Torque);
+        A+=V(-.6,-.9,-2.3)*Hit+V(2.,14.,-4.)*Away+V(6.,26.,7.)*Exit;
+        const V Hook=A+V(-3.+.54*Torque,-6.-.56*Fuss,1.15+.66*Fuss+2.6*Snap+1.55*Torque);
+        const V Hand=Learner.Animate(Origin,A,FRotator(-8.-17.*Hit,-88.+56.*Look+19.*Away,
+            11.*Snap+9.*Hit+9.*Torque),T,7.*Look-6.*Hit,Hook,true,Hit*.55+Snap);
 
-        const double Arrive=Ease(Beat::Arrival,4.79,T);
-        const double Cross=Ease(5.16,6.07,T);
+        // A short tap on the crown, then one unhurried turn. Move the
+        // whole flyer in the last centimetre to preserve the forearm length.
+        const double Arrive=Ease(Beat::Arrival,Beat::Bonk-.21,T);
+        const double Cross=Ease(.16,1.07,Tap);
         const double Arc=FMath::Sin(UE_DOUBLE_PI*Cross);
-        const double Swing=Ease(4.78,4.99,T)*(1.-Ease(5.09,5.35,T));
-        const double Turn=Ease(6.21,6.66,T);
+        const double Swing=Ease(-.22,-.01,Tap)*(1.-Ease(.09,.35,Tap));
+        const double Turn=Ease(Beat::Unlock-.49,Beat::Unlock-.04,T);
         V B=FMath::Lerp(V(18.,54.,19.),V(11.,23.7,7.5),Arrive);
         B=FMath::Lerp(B,V(9.,-12.6,.24),Cross)+V(6.,0.,9.)*Arc;
         B+=V(.4,-3.9,-3.1)*Swing+V(0.,0.,.39*FMath::Sin(5.1*T))+V(8.,-27.,10.)*Exit;
-        const V Strike=A+V(1.38,.67,4.35);
-        const V Palm=FMath::Lerp(B+V(3.4,-5.+8.*Wind,2.+7.*Wind),Strike,Swing);
+        const V Strike=Learner.Body.IsValid() ?
+            Learner.Frame.TransformPosition(FMath::Lerp(Learner.Joint(TEXT("Head")),
+                Learner.Joint(TEXT("Flame")),.62))+V(.9,.45,0.) : A+V(1.38,.67,4.35);
+        const V Palm=FMath::Lerp(B+V(3.4,-5.+8.*Wind,2.+5.*Wind),Strike,Swing);
         const V Work=B+V(-3.2,6.,2.2-4.8*Turn);
-        const V Hand2=Expert.Animate(Origin,B,FRotator(-9.+7.*Wind-10.*Swing,-71.+157.*Cross,11.*Turn),
-            T+.17,-14.*Swing+6.*Turn,FMath::Lerp(Palm,Work,Cross),false,Swing);
-        // Move the flying body into the stroke instead of stretching the
-        // forearm. Keep the fingertip in contact for the first reaction frames.
-        const double Contact=Ease(4.82,4.985,T)*(1.-Ease(5.065,5.21,T));
-        if (Contact>0. && Expert.Body.IsValid())
-            Expert.Body->AddWorldOffset(Origin.TransformVector((Strike-Hand2)*Contact));
+        const V Hand2=Helper.Animate(Origin,B,FRotator(-9.+7.*Wind-10.*Swing,-71.+157.*Cross,11.*Turn),
+            T+.17,-10.*Swing+6.*Turn,FMath::Lerp(Palm,Work,Cross),false,Swing*.5);
+        const double Contact=Ease(-.18,-.015,Tap)*(1.-Ease(.10,.24,Tap));
+        if (Contact>0. && Helper.Body.IsValid())
+            Helper.Body->AddWorldOffset(Origin.TransformVector((Strike-Hand2)*Contact));
         const double Impact=FMath::Clamp((T-Beat::Bonk)/.28,0.,1.);
         for (int I=0;I<5;++I)
         {
             const double R=.56+I*.71;
             const V Dir(.23,FMath::Cos(R),FMath::Sin(R));
-            const V Tip=V(13.5,12.95,4.55)+Dir*(1.9+Impact*4.85);
+            const V Tip=Strike+Dir*(1.3+Impact*3.4);
             Rod(6+I,Tip,Tip+Dir*((1.-Impact)*1.62*Ease(0.,.09,Impact)),.115);
         }
-        if (T>0.) Pick(T<5.72 ? Hand : Hand2,T);
+        if (T>=Beat::TakeOver) Pick(Hand2,Lock,Ease(Beat::TakeOver,Beat::TakeOver+.42,T),1.55*Turn);
+        else if (T>0.) Pick(Hand,Lock,Seat,Torque);
         else for (auto& Part : Parts) if (Part.IsValid()) Part->SetVisibility(false);
         // Keep the broken stub with the embarrassed flyer until he leaves.
-        if (T>=5.72) Rod(5,Hand+V(-.9,-1.7,-.5),Hand+V(.9,1.7,.5),.44);
+        if (T>=Beat::TakeOver) Rod(5,Hand+V(-.9,-1.7,-.5),Hand+V(.9,1.7,.5),.44);
 
-        const double Wide=Ease(3.76,4.70,T);
-        const double Close=Ease(5.22,6.17,T);
-        const double Kick=Pulse(5.,5.055,5.26,T);
+        const double Wide=Ease(Beat::LastSnap-.24,Beat::Arrival+.60,T);
+        const double Close=Ease(.22,1.17,Tap);
+        const double Kick=Pulse(0.,.07,.26,Tap);
         V Eye(69.+18.*Wide-23.*Close+24.*Exit,-8.+19.*Close,8.+5.*Wide);
-        const V Target(5.,4.+6.*Wide-14.*Close,2.8+1.6*Wide+1.1*Kick-7.*Exit);
+        const V Target(5.,4.+6.*Wide-14.*Close,2.8+1.6*Wide+.35*Kick-7.*Exit);
         Cam->SetActorLocationAndRotation(Origin.TransformPosition(Eye),Origin.TransformRotation((Target-Eye).Rotation().Quaternion()));
-        Cam->GetCameraComponent()->SetFieldOfView(float(44.-3.*Ease(.2,3.8,T)+4.*Wide-3.*Close+15.*Exit));
+        Cam->GetCameraComponent()->SetFieldOfView(float(44.-3.*Ease(.2,Beat::LastSnap-.20,T)+4.*Wide-3.*Close+15.*Exit));
     }
 
     void Reset()

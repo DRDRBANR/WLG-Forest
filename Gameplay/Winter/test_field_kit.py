@@ -215,6 +215,29 @@ int main() {
     assert(b.Catch(33,true,1.));
     b.Finish(false);
     assert(b.Stored==2 && !b.Busy() && !b.ShowNet());
+
+    // A press shakes the jar once. Looking at the catch never changes it.
+    auto jar=[&](Keys keys,bool control=true){
+        keys.CanJar=true;
+        b.Tick(dt,true,true,control,keys);
+        b.MoveJar(dt,true);
+    };
+    int shakes=0;
+    for (int j=0;j<2;++j) {
+        double previous=b.ShakePhase;
+        for (int i=0;i<2/dt;++i) {
+            jar({.Jar=i==0});
+            assert(b.ShowJar() && !b.ShowNet() && !b.ShowRadio());
+            if (previous>b.ShakePhase) ++shakes;
+            previous=b.ShakePhase;
+        }
+        assert(b.ShakePhase==1. && b.JarLift==1. && shakes==j+1);
+    }
+    jar({.Radio=true});
+    assert(!b.ShowJar() && b.ShowRadio());
+    jar({.Jar=true});
+    jar({},false);
+    assert(b.JarLift==0. && !b.ShowJar() && b.Stored==2 && b.Reds==2);
  }
 }
 """)

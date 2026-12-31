@@ -70,7 +70,7 @@ struct UAudioComponent {
         return std::sqrt(sum/(b-a));
     }
 };
-UAudioComponent sounds[20];
+UAudioComponent sounds[23];
 namespace WLGSoundMix {
     enum EBus { Effects, Voice };
     void Track(UAudioComponent* c,EBus,float gain) { assert(c->Gain==gain); }
@@ -179,6 +179,13 @@ int main() {
     assert(hiss.Rms(4200,6800)>4*hiss.Rms(22000,25000));
     f.Reset();
     assert(hiss.Stops==1);
+    f.IceStep(&w,0,false); f.IceStep(&w,1,true); f.LakeSplit(&w);
+    assert(count==23 && sounds[20].Stops==1 && sounds[21].Stops==0);
+    assert(sounds[20].Samples!=sounds[21].Samples && sounds[20].Gain<sounds[21].Gain);
+    assert(sounds[21].Samples.size()==5880 && sounds[22].Samples.size()==23040);
+    assert(sounds[20].Rms(100,560)>3*sounds[20].Rms(3360,5700));
+    assert(sounds[22].Rms(6400,9600)>sounds[22].Rms(21500,23040)*4);
+    f.Reset();
 }
 """
         source = code.replace("// FOLEY", HEADER[HEADER.index("#include <algorithm>"):])

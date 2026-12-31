@@ -8,7 +8,7 @@ struct FWLGKnock
     static constexpr double Starts[]={2.20,4.80,7.70,9.85};
     static constexpr double Durations[]={2.46,2.77,2.03,3.35};
     int Hits=0, Pending=0;
-    double Tap=-1., Time=-1.;
+    double Tap=-1., Time=-1., SpeechLead=0.;
     bool Held=false, Prompt=false, Given=false, Done=false;
 
     bool Playing() const { return Hits==3 && !Done; }
@@ -30,8 +30,9 @@ struct FWLGKnock
     }
     int Caption() const
     {
+        const double Speech=Time+SpeechLead;
         for (int I=0;I<4;++I)
-            if (Time>=Starts[I] && Time<Starts[I]+Durations[I]) return I;
+            if (Speech>=Starts[I] && Speech<Starts[I]+Durations[I]) return I;
         return -1;
     }
     struct FEvents
@@ -46,7 +47,7 @@ struct FWLGKnock
         Done=Given=Keep;
         Held=true;
     }
-    FEvents Tick(double Dt,bool InReach,bool Facing,bool Down,bool Pressed)
+    FEvents Tick(double Dt,bool InReach,bool Facing,bool Down,bool Pressed,bool Advance=false)
     {
         FEvents Out;
         const bool Edge=!Held && (Down || Pressed);
@@ -80,10 +81,16 @@ struct FWLGKnock
         if (Playing() && !Out.Knock)
         {
             const double Previous=Time;
+            const double BeforeSpeech=Time+SpeechLead;
+            const int Line=Caption();
+            // Only speech moves forward. Keep the door, handoff and
+            // camera on the third knock's uninterrupted time base.
+            if (Advance && Line>=0) SpeechLead=(Line<3 ? Starts[Line+1] : 13.46)-Time;
             Time+=Dt;
             auto Crossed=[&](double T){return Previous<T && Time>=T;};
             Out.Open=Crossed(Hinge);
-            for (int I=0;I<4;++I) if (Crossed(Starts[I])) Out.Line=I;
+            for (int I=0;I<4;++I)
+                if (BeforeSpeech<Starts[I] && Time+SpeechLead>=Starts[I]) Out.Line=I;
             if (Crossed(Receive)) Out.Keys=Given=true;
             Out.Fade=Crossed(End-.5);
             if (Time>=End) Out.Finish=Done=true;

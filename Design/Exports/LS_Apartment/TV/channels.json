@@ -1,0 +1,42 @@
+[
+  {
+    "channel": 1,
+    "name": "01 123 — kuromimio.mp4",
+    "title": "123",
+    "author": "kuromimio",
+    "link": "https://www.twitch.tv/welovegames/clip/BraveBlatantFriseeKeepo-P3lyDDfFA5Fq4YwL",
+    "sha256": "9c41f81c882c42962423685b1d8870131cb5da4dbaed5e91488f9a653a245e94"
+  },
+  {
+    "channel": 2,
+    "name": "02 Денитреска — husseinsaddam.mp4",
+    "title": "Денитреска",
+    "author": "husseinsaddam",
+    "link": "https://www.twitch.tv/welovegames/clip/CourteousCrypticSwanRalpherZ-GK0OSsBeER-NTQ3Z",
+    "sha256": "e5fdf15d2031e7f5934307add41cbf109e58568b3972013880666f27ec58690e"
+  },
+  {
+    "channel": 3,
+    "name": "03 Теперь вы знаете почему у Дениса нету девушки — elnar88.mp4",
+    "title": "Теперь вы знаете почему у Дениса нету девушки",
+    "author": "elnar88",
+    "link": "https://www.twitch.tv/welovegames/clip/MushyElatedVelociraptorPogChamp-ydnq77usU3xCBxvI",
+    "sha256": "3f922fb00b5f2f38c73a7ba254a49f972aa1ec0ba00a7ecadd7495cd24ecc2b9"
+  },
+  {
+    "channel": 4,
+    "name": "04 Всем мы немножечко Денис =) — pro_godl1ke.mp4",
+    "title": "Всем мы немножечко Денис =)",
+    "author": "pro_godl1ke",
+    "link": "https://www.twitch.tv/welovegames/clip/ExcitedBitterClamEleGiggle-SLXV0SaFXNxlozCE",
+    "sha256": "3d136d07b91c4834ce932ac83caf33c30056b7e47d4da77aae2b7c8a9d5deb4e"
+  },
+  {
+    "channel": 5,
+    "name": "05 На лицо! — pipboymini42.mp4",
+    "title": "На лицо!",
+    "author": "pipboymini42",
+    "link": "https://www.twitch.tv/welovegames/clip/SpicyFuriousCrocodileBIRB-V82DLoqD7lL4L2e2",
+    "sha256": "52a3f16edcce0333a7a807854180d982c51bc60599bd396c5876f698fff69c29"
+  }
+]
