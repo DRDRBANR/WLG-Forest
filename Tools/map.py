@@ -8,7 +8,7 @@ s=['''<svg xmlns="http://www.w3.org/2000/svg" width="1540" height="1200" viewBox
 <defs><clipPath id="crop"><rect x="50" y="130" width="1152" height="960" rx="14"/></clipPath></defs>
 <style>text{font-family:Arial,Helvetica,sans-serif;fill:#123746}.t{font-size:21px;font-weight:bold}.b{font-size:17px}.k{font-size:15px;letter-spacing:1.3px;font-weight:bold;fill:#386674}</style>
 <rect width="1540" height="1200" fill="#F6FAFB"/>
-<text x="50" y="54" class="k">WLG  /  Я НА ПЯТЬ МИНУТ</text>
+<text x="50" y="54" class="k">WLG  /  ЗА ДРОВАМИ С ОГОНЬКОМ</text>
 <text x="50" y="102" font-size="38" font-weight="bold">От крыльца до лесопилки</text>
 <text x="1490" y="99" text-anchor="end" class="k">ПЛАН ЛОКАЦИИ    /    0.1</text>
 <g clip-path="url(#crop)"><rect x="50" y="130" width="1152" height="960" fill="#DEEBF0"/>''']

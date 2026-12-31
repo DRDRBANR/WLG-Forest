@@ -23,7 +23,8 @@ class FWLGMenu
     bool Ending=false, Leaving=false;
     enum class ECover { None, Title, Options, About };
     ECover Cover=ECover::None;
-    TStrongObjectPtr<UTexture2D> Card;
+    static constexpr const TCHAR* GameTitle=TEXT("За дровами с огоньком");
+    TStrongObjectPtr<UTexture2D> Card,Logo;
     int Choice=0;
     FString Version;
     static constexpr int TitleItems=6;
@@ -66,6 +67,8 @@ class FWLGMenu
             if (FPaths::FileExists(Path))
             {
                 Card.Reset(FImageUtils::ImportFileAsTexture2D(Path));
+                const FString LogoPath=FPaths::GetPath(Path)/TEXT("Logo.png");
+                if (FPaths::FileExists(LogoPath)) Logo.Reset(FImageUtils::ImportFileAsTexture2D(LogoPath));
                 break;
             }
             Root=FPaths::GetPath(Root);
@@ -289,12 +292,13 @@ public:
             Show(PC);
             Cover=ECover::Title;
             Choice=0;
-            UE_LOG(LogTemp,Display,TEXT("WLG_MENU title art=%d"),int32(Card.IsValid()));
+            UE_LOG(LogTemp,Display,TEXT("WLG_MENU title art=%d logo=%d"),int32(Card.IsValid()),int32(Logo.IsValid()));
         }
     }
     void Reset()
     {
         Card.Reset();
+        Logo.Reset();
         Cover=ECover::None;
         if (Open && Viewer.IsValid() && Viewer->GetWorld() && !Viewer->GetWorld()->bIsTearingDown) Close();
         Settings.Release();
@@ -341,7 +345,7 @@ public:
                 const int Pick=Key(EKeys::LeftMouseButton) ? Over : Key(EKeys::Enter) ? Choice : -1;
                 if (Pick<0) return;
                 UE_LOG(LogTemp,Display,TEXT("WLG_MENU title pick=%d"),Pick);
-                if (Pick==0) { Cover=ECover::None; Card.Reset(); Close(); }
+                if (Pick==0) { Cover=ECover::None; Card.Reset(); Logo.Reset(); Close(); }
                 else if (Pick==1)
                 {
                     Cover=ECover::Options;
@@ -590,8 +594,14 @@ public:
             if (Cover==ECover::Title)
             {
                 const double K=L.K;
-                if (!Card.IsValid())
-                    WLGStream::RawText(C,T(TEXT("Я на пять минут"),TEXT("Back in five")),{L.X,H*.31},60*K,W*.45,P.Color(White),false);
+                if (auto* Mark=Logo.Get())
+                {
+                    const double LogoW=620.*K;
+                    const double LogoH=LogoW*Mark->GetSizeY()/Mark->GetSizeX();
+                    C->K2_DrawTexture(Mark,{(W-1280.*K)*.5+42.*K,(H-720.*K)*.5+41.*K},
+                                      {LogoW,LogoH},{0.,0.},{1.,1.},FLinearColor::White,BLEND_Translucent);
+                }
+                else WLGStream::RawText(C,GameTitle,{L.X,H*.31},54*K,541.*K,P.Color(White),false);
                 const FString Labels[]={T(TEXT("Начать игру"),TEXT("Start game")),T(TEXT("Настройки"),TEXT("Settings")),
                     T(TEXT("Авторы и о проекте"),TEXT("About & credits")),T(TEXT("Выйти"),TEXT("Exit"))};
                 for (int I=0;I<4;++I)
@@ -637,7 +647,7 @@ public:
             if (Cover==ECover::About)
             {
                 Shade(0x061025e9);
-                P.Label(T(TEXT("Я на пять минут"),TEXT("Back in five")),560,116,52,785,White,true);
+                P.Label(GameTitle,560,116,52,846,White,true);
                 P.Label(T(TEXT("Новогодняя игра-открытка для WELOVEGAMES"),TEXT("A New Year’s game for WELOVEGAMES")),560,192,25,885,Gold,true);
                 P.Label(T(TEXT("Денис отлучился за дровами. Чат пошёл с ним."),TEXT("Denis went for firewood. Chat came along.")),560,243,24,905,White,true);
                 P.Label(T(TEXT("Автор игры  ·  DRDR_BANR"),TEXT("Game by DRDR_BANR")),560,345,29,730,White,true);
@@ -659,7 +669,7 @@ public:
             P.Line(403,116,513,116,1.,Stroke);
             P.Line(607,116,717,116,1.,Stroke);
             P.Flake(560,116,26,Gold);
-            P.Label(T(TEXT("Я на пять минут"),TEXT("Back in five")),560,206,62,755,White,true);
+            P.Label(GameTitle,560,206,58,810,White,true);
             P.Label(T(TEXT("Спасибо, что были с нами!"),TEXT("Thank you for joining us!")),560,262,25,550,Ice,true);
             for (int I=0;I<2;++I)
             {

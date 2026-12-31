@@ -62,6 +62,9 @@ def prepare(engine):
     project.write_text(json.dumps(settings), encoding="utf-8")
     (stage / "Content").mkdir()
     (stage / "Config").mkdir()
+    # -USERDIR redirects UE's Saved directory, but import_loft writes its
+    # flattened mesh beneath the isolated project before calling Interchange.
+    (stage / "Saved").mkdir()
     config = (HERE / "Config/DefaultEngine.ini").read_text(encoding="utf-8")
     config = config.split("[/Script/EngineSettings.GameMapsSettings]")[0]
     (stage / "Config/DefaultEngine.ini").write_text(config, encoding="utf-8")

@@ -82,7 +82,7 @@ def put_audio(player):
             if wav.getframerate() != 48000 or wav.getsampwidth() != 2 or wav.getnchannels() not in (1, 2):
                 raise ValueError(path)
     for path in clips | {exports / "Voices/Voices.csv", exports / "LS_Apartment/Art/Title.png",
-                         exports / "LS_Apartment/Art/Fireplace.zlib"}:
+                         exports / "LS_Apartment/Art/Logo.png", exports / "LS_Apartment/Art/Fireplace.zlib"}:
         dest = player / "WLGForest" / path.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)

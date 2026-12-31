@@ -10,6 +10,26 @@ HERE = Path(__file__).resolve().parent
 
 
 class StoryUpdate(unittest.TestCase):
+    def test_title_and_packaged_art(self):
+        root = HERE.parents[1]
+        title = 'За дровами с огоньком'
+        menu = (HERE / 'WLGMenu.h').read_text(encoding='utf-8')
+        self.assertIn(f'GameTitle=TEXT("{title}")', menu)
+        for path in ('README.md', 'Route.svg', 'Tools/map.py', 'Unreal/Config/DefaultGame.ini',
+                     'Setup/Windows/Contest/Config/DefaultGame.ini'):
+            self.assertIn(title.casefold(), (root / path).read_text(encoding='utf-8').casefold(), path)
+        package = (root / 'Setup/Windows/Contest/package_player.py').read_text(encoding='utf-8')
+        for filename in ('Title.png', 'Logo.png'):
+            self.assertIn(filename, menu)
+            self.assertIn('LS_Apartment/Art/' + filename, package)
+            with (root / 'Design/Exports/LS_Apartment/Art' / filename).open('rb') as image:
+                header = image.read(26)
+            self.assertEqual(header[:8], b'\x89PNG\r\n\x1a\n')
+            if filename == 'Logo.png':
+                self.assertEqual(header[25], 6)  # RGBA
+                width, height = (int.from_bytes(header[i:i+4], 'big') for i in (16, 20))
+                self.assertLess(41 + 620 * height / width, 385 - 57 * .46)
+
     def test_skip_preserves_actions_and_title_hitboxes(self):
         menu = (HERE / "WLGMenu.h").read_text(encoding="utf-8")
         layout = menu[menu.index("    struct FTitleLayout"):menu.index("    void ReadCard()")]
